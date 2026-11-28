@@ -297,11 +297,16 @@ struct PrivacyBlurTreeIndex {
 enum PrivacyBlurWhatsAppRules {
     /// Where a chat row's parts sit, as fractions of the row's height (69 pt
     /// in WhatsApp): the photo a square on the left, the name the top line,
-    /// the preview the bottom line. Generous on purpose: blurring a little
-    /// past the text never shows it.
+    /// the preview the bottom line. Measured on WhatsApp 26 against its
+    /// pixels (the photo 47 pt, 7 pt into the content); generous on purpose:
+    /// blurring a little past the text never shows it.
     struct RowRules: Equatable {
-        var avatarSide = 0.72, avatarMaxSide: CGFloat = 56, avatarInset = 0.19, avatarMinInset: CGFloat = 8
-        var textGap = 0.17
+        /// The photo: a square this share of the row's height (at most
+        /// `avatarMaxSide`), centred this share of the row's height past the
+        /// content's leading edge.
+        var avatarSide = 0.78, avatarMaxSide: CGFloat = 56, avatarCenter = 0.44
+        /// The content's leading edge past the row's, when no search field shows it.
+        var contentInset: CGFloat = 16
         var nameTop = 0.14, nameHeight = 0.36, nameTrailing: CGFloat = 64
         var previewTop = 0.5, previewHeight = 0.38, previewTrailing: CGFloat = 12
         static let standard = RowRules()
@@ -334,15 +339,24 @@ enum PrivacyBlurWhatsAppRules {
 
         if let list {
             let container = tree.entries[list]
-            let top = header(tree, over: list, window: window).map { tree.entries[$0].frame.maxY } ?? window.minY
-            let clip = PrivacyBlurGeometry.band(container.frame.intersection(window), top: top, bottom: window.maxY)
+            let head = header(tree, over: list, window: window)
+            let top = head.map { tree.entries[$0].frame.maxY } ?? window.minY
+            // WhatsApp's navigation strip floats over the list's leading edge:
+            // its rows start under it, their content past it.
+            let leading = uncoveredLeading(tree, of: list)
+            var clip = PrivacyBlurGeometry.band(container.frame.intersection(window), top: top, bottom: window.maxY)
+            if !clip.isNull, leading > clip.minX {
+                clip = leading < clip.maxX ? CGRect(x: leading, y: clip.minY, width: clip.maxX - leading, height: clip.height) : .null
+            }
+            let content = head.flatMap { searchFieldLeading(tree, in: $0, after: leading) } ?? leading + rows.contentInset
             if !clip.isNull {
                 areas.append(PrivacyBlurScrollArea(id: listArea, rect: PrivacyBlurGeometry.local(clip, in: window),
                                                    nodeID: container.node.id))
                 for row in container.children where isRow(tree.entries[row], in: container.frame) {
                     let frame = tree.entries[row].frame
-                    guard PrivacyBlurGeometry.visible(frame, in: clip) != nil else { continue }
-                    for part in rowParts(frame) {
+                    guard let shownRow = PrivacyBlurGeometry.visible(frame, in: clip) else { continue }
+                    let uncovered = CGRect(x: shownRow.minX, y: frame.minY, width: frame.maxX - shownRow.minX, height: frame.height)
+                    for part in rowParts(uncovered, contentLeading: content) {
                         guard let shown = PrivacyBlurGeometry.visible(part.rect, in: clip) else { continue }
                         items.append(PrivacyBlurItem(kind: part.kind, rect: PrivacyBlurGeometry.local(shown, in: window),
                                                      cornerRadius: part.radius, area: listArea))
@@ -407,13 +421,45 @@ enum PrivacyBlurWhatsAppRules {
         return best?.index
     }
 
-    /// A row's photo, name and preview, in the window server's space.
-    static func rowParts(_ row: CGRect) -> [(kind: PrivacyBlurItemKind, rect: CGRect, radius: CGFloat)] {
+    /// Where a column starts showing: past any narrow column drawn over its
+    /// leading edge. WhatsApp 26's navigation strip floats over the chat
+    /// list, and Accessibility gives the list and its rows the window's
+    /// left edge, under the strip.
+    static func uncoveredLeading(_ tree: PrivacyBlurTreeIndex, of container: Int) -> CGFloat {
+        let span = tree.entries[container].frame
+        var leading = span.minX
+        for (index, entry) in tree.entries.enumerated() where !tree.related(index, container) {
+            let frame = entry.frame
+            guard frame.width >= 24, frame.width < minimumColumn, frame.height >= span.height * 0.6,
+                  frame.minY < span.maxY, frame.maxY > span.minY,
+                  frame.minX <= span.minX + 2, frame.maxX > leading, frame.maxX <= span.maxX - minimumColumn else { continue }
+            leading = frame.maxX
+        }
+        return leading
+    }
+
+    /// The left edge of the search field in a list's header, which the
+    /// rows' content lines up with; nil when the header has none past `leading`.
+    static func searchFieldLeading(_ tree: PrivacyBlurTreeIndex, in header: Int, after leading: CGFloat) -> CGFloat? {
+        tree.entries.indices
+            .filter { tree.entries[$0].node.subrole == PrivacyBlurRole.searchField && tree.isAncestor(header, of: $0) }
+            .map { tree.entries[$0].frame.minX }
+            .filter { $0 >= leading && $0 <= leading + 60 }
+            .min()
+    }
+
+    /// A row's photo, name and preview, in the window server's space: `row`
+    /// is its uncovered part, `contentLeading` where its content starts
+    /// (its own left edge plus `contentInset` when not given).
+    static func rowParts(_ row: CGRect, contentLeading: CGFloat? = nil)
+        -> [(kind: PrivacyBlurItemKind, rect: CGRect, radius: CGFloat)] {
         let r = rows, h = row.height
         let side = min(h * r.avatarSide, r.avatarMaxSide)
-        let avatarX = row.minX + max(r.avatarMinInset, h * r.avatarInset)
+        let leading = contentLeading ?? row.minX + r.contentInset
+        let avatarX = max(row.minX, leading + h * r.avatarCenter - side / 2)
         let avatar = CGRect(x: avatarX, y: row.midY - side / 2, width: side, height: side)
-        let textX = avatar.maxX + max(8, h * r.textGap)
+        // WhatsApp's text starts about 6 pt past the photo's blur: the lines start where it ends.
+        let textX = avatar.maxX
         let nameWidth = row.maxX - r.nameTrailing - textX
         let previewWidth = row.maxX - r.previewTrailing - textX
         var parts: [(PrivacyBlurItemKind, CGRect, CGFloat)] = [(.avatar, avatar, side / 2)]
@@ -613,6 +659,58 @@ enum PrivacyBlurScrolling {
             if abs(moved) >= 0.01 { result[area] = moved }
         }
         return result
+    }
+
+    /// The pane is drawn about a frame after the app (another window, another
+    /// process), so while an area scrolls its items are drawn this far ahead
+    /// of the wheel's total, and reach further along the way they move.
+    static let lead: TimeInterval = 1.0 / 60
+    static let reachTime: TimeInterval = 0.04
+    static let maximumReach: CGFloat = 96
+    /// Behind an item, a share of its reach: a read a hair ahead never shows its tail.
+    static let trailShare: CGFloat = 0.35
+    /// A wheel without precise deltas (a notched mouse) scrolls by lines the
+    /// app sizes: its items reach this far both ways until the next read.
+    static let notchedReach: CGFloat = 44
+    /// A scroll's speed is this old at most, or it stopped.
+    static let motionLife: TimeInterval = 0.07
+
+    /// Points a second, y down, from a wheel delta `dt` after the last one;
+    /// smoothed with the speed before, so one odd event doesn't jolt it.
+    static func velocity(delta: CGFloat, dt: TimeInterval, previous: CGFloat?) -> CGFloat {
+        let instant = delta / CGFloat(min(max(dt, 1.0 / 240), 0.1))
+        guard let previous, previous.sign == instant.sign else { return instant }
+        return previous * 0.4 + instant * 0.6
+    }
+
+    /// `items` of `area` moved ahead by `velocity` (nil: a notched wheel,
+    /// direction unknown) and stretched along their way, clipped to the area.
+    static func moving(_ items: [PrivacyBlurItem], areas: [PrivacyBlurScrollArea], area: Int,
+                       velocity: CGFloat?) -> [PrivacyBlurItem] {
+        guard let rect = areas.first(where: { $0.id == area })?.rect else { return items }
+        let lead: CGFloat, ahead: CGFloat, behind: CGFloat
+        if let velocity {
+            guard velocity.isFinite, velocity != 0 else { return items }
+            let reach = min(abs(velocity) * CGFloat(reachTime), maximumReach)
+            lead = velocity * CGFloat(Self.lead)
+            ahead = reach
+            behind = reach * trailShare
+        } else {
+            lead = 0
+            ahead = notchedReach
+            behind = notchedReach
+        }
+        let down = (velocity ?? 1) > 0
+        return items.compactMap { item in
+            guard item.area == area else { return item }
+            var moved = item.rect.offsetBy(dx: 0, dy: lead)
+            let up = down ? behind : ahead, under = down ? ahead : behind
+            moved = CGRect(x: moved.minX, y: moved.minY - up, width: moved.width, height: moved.height + up + under)
+            guard let shown = PrivacyBlurGeometry.visible(moved, in: rect) else { return nil }
+            var copy = item
+            copy.rect = shown
+            return copy
+        }
     }
 
     /// `items` with each area's moved by its offset and clipped to it.

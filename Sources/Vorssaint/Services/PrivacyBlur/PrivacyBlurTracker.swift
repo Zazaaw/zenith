@@ -24,8 +24,10 @@ import ApplicationServices
 // frontmost, for what no notification told. Reads are coalesced: one at a
 // time per window, at most every `readInterval`. While the pointer is over
 // a chat window a scroll-wheel monitor is up: each wheel event moves the
-// scrolled area's items at once by the wheel's delta (so the blur stays on
-// its bubble), and that area alone is read again, up to 60 times a second,
+// scrolled area's items at once by the wheel's delta, a frame ahead and
+// stretched along their way by the scroll's speed (the pane is drawn about a
+// frame after the app, and a fast scroll would show the text the blur hasn't
+// caught up with), and that area alone is read again, up to 60 times a second,
 // to put them where the app has them. Whole reads wait until the scroll
 // ends. Nothing runs while the blur is off or no chat window is on screen.
 //
@@ -369,7 +371,10 @@ final class PrivacyBlurTracker {
         let shown = PrivacyBlurItems.shown(scene: content.scene, mode: mode, options: preferences.options, windowSize: size)
         guard mode == .items, let scene = content.scene, scene.recognized else { return shown }
         let offsets = PrivacyBlurScrolling.residual(now: content.ledger.snapshot(), atRead: content.totalsAtRead)
-        return PrivacyBlurScrolling.shifted(shown, areas: scene.areas, offsets: offsets)
+        let shifted = PrivacyBlurScrolling.shifted(shown, areas: scene.areas, offsets: offsets)
+        guard let motion = content.motion,
+              ProcessInfo.processInfo.systemUptime - motion.at <= PrivacyBlurScrolling.motionLife else { return shifted }
+        return PrivacyBlurScrolling.moving(shifted, areas: scene.areas, area: motion.area, velocity: motion.velocity)
     }
 
     /// Lays a window's pane out again from what is known, without a list read.
@@ -516,13 +521,32 @@ final class PrivacyBlurTracker {
         let point = PrivacyBlurPlacement.localPoint(NSEvent.mouseLocation, inWindow: overlay.frame, mainDisplayHeight: mainHeight)
         guard let area = PrivacyBlurScrolling.area(at: point, in: scene.areas) else { return }
         content.scrolling = true
-        if let dy = PrivacyBlurScrolling.contentDelta(scrollingDeltaY: delta, precise: precise) {
-            content.ledger.add(area.id, dy)
-            render(overlay.targetID)
-            applyReveal()
-        }
-        requestPartRead(overlay.targetID, area: area.id)
         let id = overlay.targetID
+        let now = ProcessInfo.processInfo.systemUptime
+        if let dy = PrivacyBlurScrolling.contentDelta(scrollingDeltaY: delta, precise: precise) {
+            let last = content.motion.flatMap { $0.area == area.id && now - $0.at <= PrivacyBlurScrolling.motionLife ? $0 : nil }
+            let velocity = PrivacyBlurScrolling.velocity(delta: dy, dt: last.map { now - $0.at } ?? 1.0 / 60,
+                                                         previous: last?.velocity)
+            content.motion = PrivacyBlurScrollMotion(area: area.id, velocity: velocity, at: now)
+            content.ledger.add(area.id, dy)
+        } else if delta != 0 {
+            content.motion = PrivacyBlurScrollMotion(area: area.id, velocity: nil, at: now)
+        }
+        render(id)
+        applyReveal()
+        // Once the wheel goes quiet the items close back on what they cover.
+        content.settleTimer?.invalidate()
+        let settle = Timer(timeInterval: PrivacyBlurScrolling.motionLife + 0.01, repeats: false) { [weak self, weak content] _ in
+            MainActor.assumeIsolated {
+                content?.settleTimer = nil
+                content?.motion = nil
+                self?.render(id)
+                self?.applyReveal()
+            }
+        }
+        RunLoop.main.add(settle, forMode: .common)
+        content.settleTimer = settle
+        requestPartRead(id, area: area.id)
         content.scrollTimer?.invalidate()
         let timer = Timer(timeInterval: Self.scrollIdle, repeats: false) { [weak self, weak content] _ in
             MainActor.assumeIsolated {
@@ -711,6 +735,14 @@ final class PrivacyBlurTracker {
 
 // MARK: - A window's items
 
+/// The last wheel event over a window: the area it scrolled, its speed in
+/// points a second (nil for a notched wheel) and when.
+struct PrivacyBlurScrollMotion {
+    let area: Int
+    let velocity: CGFloat?
+    let at: TimeInterval
+}
+
 /// What is known of one chat window's content: its last tree and scene,
 /// the scroll since, and the reads in flight.
 @MainActor
@@ -734,6 +766,9 @@ final class PrivacyBlurWindowContent {
     var lastPartRead: TimeInterval = 0
     var scrolling = false
     var scrollTimer: Timer?
+    /// The scroll under way, while the wheel is busy.
+    var motion: PrivacyBlurScrollMotion?
+    var settleTimer: Timer?
 
     init(pid: pid_t, app: String) {
         self.pid = pid
@@ -776,6 +811,9 @@ final class PrivacyBlurWindowContent {
     func cancel() {
         scrollTimer?.invalidate()
         scrollTimer = nil
+        settleTimer?.invalidate()
+        settleTimer = nil
+        motion = nil
     }
 }
 

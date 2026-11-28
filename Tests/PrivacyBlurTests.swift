@@ -75,13 +75,21 @@ enum PrivacyBlurTests {
                      "every item lies inside the window")
         let list = scene.areas.first { $0.id == PrivacyBlurWhatsAppRules.listArea }
         let conversation = scene.areas.first { $0.id == PrivacyBlurWhatsAppRules.conversationArea }
-        suite.expect(list?.rect == CGRect(x: 0, y: 110, width: 506, height: 619),
-                     "the chat list scrolls under its search header, to the window's bottom")
+        suite.expect(list?.rect == CGRect(x: 186, y: 110, width: 320, height: 619),
+                     "the chat list scrolls under its search header, to the window's bottom, right of the navigation strip")
         suite.expect(conversation?.rect == CGRect(x: 507, y: 56, width: 419, height: 625),
                      "the conversation scrolls between its header and the typing row")
         suite.expect(scene.items.filter { [.avatar, .name, .preview].contains($0.kind) && $0.area == PrivacyBlurWhatsAppRules.listArea }
-                        .allSatisfy { $0.rect.maxX <= 506 && $0.rect.minY >= 110 },
-                     "the rows' parts stay in the chat list, under its header")
+                        .allSatisfy { $0.rect.minX >= 186 && $0.rect.maxX <= 506 && $0.rect.minY >= 110 },
+                     "the rows' parts stay in the chat list, under its header and past the navigation strip over its edge")
+        // WhatsApp 26 reports its rows from the window's left edge, under the floating
+        // navigation strip; their content lines up with the search field (202).
+        let photos = scene.items.filter { $0.kind == .avatar && $0.area == PrivacyBlurWhatsAppRules.listArea }
+        suite.expect(!photos.isEmpty && photos.allSatisfy { $0.rect.minX >= 202 && $0.rect.minX <= 210 && $0.rect.maxX >= 252 },
+                     "each row's photo sits where WhatsApp draws it: 7 pt into the content, 47 pt wide")
+        let names = scene.items.filter { $0.kind == .name && $0.area == PrivacyBlurWhatsAppRules.listArea }
+        suite.expect(names.allSatisfy { name in photos.contains { abs($0.rect.maxX - name.rect.minX) < 0.01 } },
+                     "a row's name starts where its photo's blur ends")
         // The navigation strip's labels (Chats, Updates, Communities) are 166 pt wide texts in a 186 pt column:
         // neither rows nor bubbles.
         suite.expect(!scene.items.contains { $0.rect.width == 166 && $0.rect.height == 32 },
@@ -117,7 +125,7 @@ enum PrivacyBlurTests {
                      "the photo is a circle about WhatsApp's 49 pt")
         suite.expect(abs(avatar.rect.midY - row.midY) < 0.01 && avatar.rect.minX >= row.minX + 8 && avatar.rect.minX <= row.minX + 20,
                      "the photo sits at the row's left, centred")
-        suite.expect(name.rect.minX > avatar.rect.maxX && preview.rect.minX == name.rect.minX,
+        suite.expect(name.rect.minX >= avatar.rect.maxX && preview.rect.minX == name.rect.minX,
                      "name and preview start after the photo, aligned")
         suite.expect(name.rect.maxY <= preview.rect.minY + 0.01 && name.rect.minY > row.minY && preview.rect.maxY < row.maxY,
                      "the name is the top line, the preview the bottom one, inside the row")
@@ -127,6 +135,9 @@ enum PrivacyBlurTests {
         let tall = PrivacyBlurWhatsAppRules.rowParts(CGRect(x: 100, y: 0, width: 400, height: 90))
         suite.expect(tall.count == 3 && tall.allSatisfy { CGRect(x: 100, y: 0, width: 400, height: 90).contains($0.rect) },
                      "a taller row's parts still fit in it")
+        let lined = PrivacyBlurWhatsAppRules.rowParts(row, contentLeading: 202)
+        suite.expect(lined.first { $0.kind == .avatar }.map { $0.rect.minX >= 202 && $0.rect.minX <= 210 } ?? false,
+                     "with the content's edge given, the photo lines up with it")
         let narrow = PrivacyBlurWhatsAppRules.rowParts(CGRect(x: 0, y: 0, width: 120, height: 69))
         suite.expect(narrow.contains { $0.kind == .avatar } && !narrow.contains { $0.kind == .name },
                      "a row too narrow for a name keeps its photo")
@@ -322,6 +333,34 @@ enum PrivacyBlurTests {
                      "a bubble pushed under the header is cut or dropped")
         suite.expect(PrivacyBlurScrolling.shifted(scene.items, areas: scene.areas, offsets: [:]) == scene.items,
                      "nothing scrolled, nothing moves")
+        // Ahead of the pane's frame of lag, and stretched along the way.
+        let fast = PrivacyBlurScrolling.moving(scene.items, areas: scene.areas, area: conversation, velocity: -1200)
+        let pairs = zip(scene.items, fast).filter { $0.0.area == conversation && $0.0.rect.minY > 120 && $0.0.rect.maxY < 600 }
+        suite.expect(!pairs.isEmpty && pairs.allSatisfy { was, now in
+                        now.rect.minY < was.rect.minY - 40 && now.rect.maxY > was.rect.maxY - 20 && now.rect.maxY < was.rect.maxY },
+                     "content moving up: each bubble's blur leads a frame and reaches further up, with a short tail below")
+        let down = PrivacyBlurScrolling.moving(scene.items, areas: scene.areas, area: conversation, velocity: 600)
+        let downPairs = zip(scene.items, down).filter { $0.0.area == conversation && $0.0.rect.minY > 120 && $0.0.rect.maxY < 600 }
+        suite.expect(downPairs.allSatisfy { was, now in now.rect.maxY > was.rect.maxY + 20 && abs(now.rect.minY - was.rect.minY) < 10 },
+                     "content moving down: the blur reaches down")
+        suite.expect(fast.filter { $0.area != conversation } == scene.items.filter { $0.area != conversation }
+                        && fast.filter { $0.area == conversation }.allSatisfy { $0.rect.minY >= 56 && $0.rect.maxY <= 681 },
+                     "only the scrolled area stretches, and inside it")
+        let huge = PrivacyBlurScrolling.moving(scene.items, areas: scene.areas, area: conversation, velocity: -90_000)
+        suite.expect(zip(scene.items, huge).allSatisfy { was, now in now.rect.height <= was.rect.height + PrivacyBlurScrolling.maximumReach * 1.35 + 0.01 },
+                     "a flick's stretch is capped")
+        let notched = PrivacyBlurScrolling.moving(scene.items, areas: scene.areas, area: list, velocity: nil)
+        suite.expect(zip(scene.items, notched).filter { $0.0.area == list }.allSatisfy { was, now in
+                        now.rect.minY <= was.rect.minY && now.rect.maxY >= was.rect.maxY && now.rect.height > was.rect.height },
+                     "a notched wheel, direction unknown: the blur reaches both ways")
+        suite.expect(PrivacyBlurScrolling.moving(scene.items, areas: scene.areas, area: list, velocity: 0) == scene.items,
+                     "no speed, no stretch")
+        let v1 = PrivacyBlurScrolling.velocity(delta: -10, dt: 1.0 / 120, previous: nil)
+        let v2 = PrivacyBlurScrolling.velocity(delta: -10, dt: 1.0 / 120, previous: -600)
+        let flip = PrivacyBlurScrolling.velocity(delta: 10, dt: 1.0 / 120, previous: -1200)
+        suite.expect(abs(v1 + 1200) < 0.01 && v2 < -600 && v2 > -1200 && flip > 0
+                        && PrivacyBlurScrolling.velocity(delta: 5, dt: 0, previous: nil).isFinite,
+                     "speed: points a second, smoothed, a turn starts fresh, never infinite")
         let ledger = PrivacyBlurScrollLedger()
         ledger.add(1, 5)
         ledger.add(1, 7)
@@ -374,13 +413,13 @@ enum PrivacyBlurTests {
         guard case .item(let index) = reveal(onBubble) else { return suite.expect(false, "hovering a bubble reveals an item") }
         suite.expect(items[index].kind == .message && items[index].rect.contains(onBubble),
                      "hovering a bubble reveals that bubble alone")
-        let onAvatar = CGPoint(x: 13 + 25, y: 215)
+        let onAvatar = CGPoint(x: 202 + 30, y: 215)
         if case .item(let avatar) = reveal(onAvatar) {
             suite.expect(items[avatar].kind == .avatar, "hovering a row's photo reveals the photo, not the row")
         } else {
             suite.expect(false, "hovering a row's photo reveals it")
         }
-        suite.expect(reveal(CGPoint(x: 68, y: 400)) == .none, "between a photo and its name nothing clears")
+        suite.expect(reveal(CGPoint(x: 100, y: 400)) == .none, "over the navigation strip, where no item is, nothing clears")
         suite.expect(reveal(onBubble, hover: false) == .none, "with hovering off the pointer reveals nothing")
         suite.expect(reveal(CGPoint(x: -5, y: 10)) == .none && reveal(nil) == .none, "a pointer outside reveals nothing")
         suite.expect(reveal(nil, hover: false, holding: true) == .all, "holding the key reveals everything")
