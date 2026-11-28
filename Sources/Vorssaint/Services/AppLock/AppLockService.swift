@@ -3,7 +3,6 @@
 
 import AppKit
 import Combine
-import LocalAuthentication
 
 // Zenith fork: App Lock in the running app. While it is on with an app to
 // lock, it listens to the workspace (an app coming to the front, launching or
@@ -26,9 +25,16 @@ final class AppLockService: ObservableObject {
     private let prompt = AppLockPrompt()
     /// The app the shield covers.
     private var covered: NSRunningApplication?
-    /// Bumped by every step of an unlock, so a late answer from an earlier
-    /// step (a face scan cancelled for Touch ID) changes nothing.
-    private var attempt = 0
+    /// Bumped by every shield, so a late answer for an earlier one changes nothing.
+    private var session = 0
+    /// Bumped by every face scan, so only the latest one answers.
+    private var faceAttempt = 0
+    /// The Touch ID round on the shield, if one waits for a finger.
+    private var touch: AppLockTouchIDRound?
+    /// Zenith came forward once for a Touch ID macOS turned down in the background.
+    private var activatedForTouchID = false
+    /// Wrong passwords in a row, across shields; the wait after each grows.
+    private var passwordFailures = 0
     private var lockedNowWork: DispatchWorkItem?
 
     private init() {}
@@ -215,65 +221,185 @@ final class AppLockService: ObservableObject {
         }
         if covered != nil { takeShieldDown() }
         covered = app
+        session &+= 1
         let info = AppLockAppInfo(app: app)
         let model = AppLockShieldModel(name: info.name, icon: info.icon)
-        model.onUnlock = { [weak self] in self?.unlockPressed() }
+        model.onSubmit = { [weak self] in self?.submitPassword() }
         model.onCancel = { [weak self] in self?.cancelUnlock() }
+        model.onRetryFace = { [weak self] in self?.scanFace() }
+        model.onKeyboard = { [weak self] in self?.resumeTouchID() }
         shield.show(model, coveringProcess: app.processIdentifier)
-        beginUnlock(tryFace: true)
+        startTouchID()
+        if preferences.faceUnlock, Self.faceUnlockReady { scanFace() }
     }
 
-    private func beginUnlock(tryFace: Bool) {
-        guard covered != nil else { return }
-        attempt &+= 1
-        let current = attempt
-        let preferences = preferences
-        let plan = AppLockMethod.plan(preferFace: tryFace && preferences.faceUnlock, faceUnlockReady: Self.faceUnlockReady)
-        if plan.first == .face {
-            shield.model?.status = .face
-            let service = FaceUnlockRecognitionService.shared
-            service.scan(timeout: FaceUnlockRecognition.scanTimeout,
-                         while: { [weak self] in self?.attempt == current && self?.covered != nil }) { [weak self] outcome in
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        guard let self, self.attempt == current, self.covered != nil else { return }
-                        if case .matched = outcome { return self.unlocked() }
-                        // The Mac locked meanwhile: no prompt on the lock screen.
-                        if FaceUnlockScreenLock.isLocked() { return self.cancelUnlock() }
-                        self.askSystem(faceMissed: true)
-                    }
+    private var reason: String {
+        ZenithStrings.appLock(.enUS).reason(covered.map { AppLockAppInfo(app: $0).name } ?? "")
+    }
+
+    // MARK: Face
+
+    /// Zenith's Face Unlock, beside Touch ID and the password: Glance's
+    /// scanning animation on the shield while it looks.
+    private func scanFace() {
+        guard covered != nil, let model = shield.model, !model.unlocked, model.face != .scanning,
+              Self.faceUnlockReady else { return }
+        faceAttempt &+= 1
+        let current = faceAttempt, session = self.session
+        model.face = .scanning
+        model.note = .lookingForFace
+        FaceUnlockRecognitionService.shared.scan(
+            timeout: FaceUnlockRecognition.scanTimeout,
+            while: { [weak self] in
+                self?.faceAttempt == current && self?.session == session && self?.shield.model?.unlocked == false
+            }) { [weak self] outcome in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.faceAttempt == current, self.session == session,
+                          let model = self.shield.model, !model.unlocked else { return }
+                    if case .matched = outcome { return self.succeed(byFace: true) }
+                    // The Mac locked meanwhile: nothing to ask on the lock screen.
+                    if FaceUnlockScreenLock.isLocked() { return self.cancelUnlock() }
+                    model.face = .missed
+                    if model.note == .lookingForFace { model.note = .faceMissed }
                 }
             }
+        }
+    }
+
+    // MARK: Touch ID
+
+    /// A round of Touch ID on the shield: touching the sensor unlocks, with
+    /// no prompt. A miss starts a new round; a lockout leaves the password.
+    private func startTouchID() {
+        touch?.stop()
+        touch = nil
+        guard covered != nil, let model = shield.model, !model.unlocked else { return }
+        guard AppLockTouchIDRound.isAvailable else {
+            model.touch = .unavailable
+            model.touchView = nil
             return
         }
-        askSystem(faceMissed: false)
-    }
-
-    private func askSystem(faceMissed: Bool) {
-        guard let covered else { return }
-        attempt &+= 1
-        let current = attempt
-        shield.model?.status = faceMissed ? .faceMissed : .waiting
-        let name = AppLockAppInfo(app: covered).name
-        prompt.ask(reason: ZenithStrings.appLock(.enUS).reason(name)) { [weak self] result in
-            MainActor.assumeIsolated {
-                guard let self, self.attempt == current, self.covered != nil else { return }
-                switch result {
-                case .passed: self.unlocked()
-                case .cancelled: self.cancelUnlock()
-                case .failed:
-                    self.shield.model?.status = .failed
+        let round = AppLockTouchIDRound()
+        touch = round
+        model.touchView = round.view
+        model.touch = .ready
+        let session = self.session, started = ProcessInfo.processInfo.systemUptime
+        round.start(reason: reason) { [weak self, weak round] next in
+            guard let self, let round, self.touch === round, self.session == session,
+                  let model = self.shield.model, !model.unlocked else { return }
+            switch next {
+            case .unlocked:
+                self.succeed(byFace: false)
+            case .retry:
+                model.touch = .retry
+                model.note = .touchRetry
+                DispatchQueue.main.asyncAfter(deadline: .now() + AppLockTouchID.retryDelay) { [weak self, weak round] in
+                    MainActor.assumeIsolated {
+                        guard let self, let round, self.touch === round else { return }
+                        self.startTouchID()
+                    }
+                }
+            case .lockedOut:
+                self.touch = nil
+                model.touch = .lockedOut
+                model.note = .touchLocked
+            case .paused:
+                self.touch = nil
+                model.touch = .paused
+                // Turned down at once: macOS wants Zenith in front for it.
+                if ProcessInfo.processInfo.systemUptime - started < 0.5, !self.activatedForTouchID {
+                    self.activatedForTouchID = true
+                    NSApp.activate(ignoringOtherApps: true)
                     self.shield.focus()
                 }
+            case .unavailable:
+                self.touch = nil
+                model.touch = .unavailable
+                model.touchView = nil
             }
         }
     }
 
-    /// The shield's Unlock button: Touch ID or the password, now. A running
-    /// face scan sees the new attempt and stops on its next frame.
-    private func unlockPressed() {
-        guard covered != nil, shield.model?.status.isPrompting != true else { return }
-        askSystem(faceMissed: false)
+    /// The shield has the keyboard again: a paused Touch ID starts over.
+    private func resumeTouchID() {
+        guard touch == nil, shield.model?.touch == .paused else { return }
+        startTouchID()
+    }
+
+    // MARK: Password
+
+    /// The Mac password typed on the shield (Return or the arrow).
+    private func submitPassword() {
+        guard covered != nil, let model = shield.model, !model.unlocked, !model.checking, !model.passwordPaused,
+              !model.password.isEmpty else { return }
+        let password = model.password
+        model.checking = true
+        let session = self.session
+        AppLockPassword.check(password) { [weak self] result in
+            guard let self, self.session == session, let model = self.shield.model, !model.unlocked else { return }
+            model.checking = false
+            model.password = ""
+            switch result {
+            case .passed:
+                self.succeed(byFace: false)
+            case .wrong:
+                self.passwordFailures += 1
+                model.wrongPasswords += 1
+                model.note = .wrongPassword
+                let wait = AppLockPasswordThrottle.wait(afterFailures: self.passwordFailures)
+                guard wait > 0 else { return model.focusRequest += 1 }
+                model.passwordPaused = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.session == session, let model = self.shield.model else { return }
+                        model.passwordPaused = false
+                        model.focusRequest += 1
+                    }
+                }
+            case .unavailable:
+                self.askSystem()
+            }
+        }
+    }
+
+    /// macOS's own prompt, only when the account can't be checked here.
+    private func askSystem() {
+        guard covered != nil, let model = shield.model else { return }
+        let session = self.session
+        model.systemPrompting = true
+        prompt.ask(reason: reason) { [weak self] result in
+            MainActor.assumeIsolated {
+                guard let self, self.session == session, let model = self.shield.model else { return }
+                model.systemPrompting = false
+                if result == .passed { return self.succeed(byFace: false) }
+                if result == .failed { model.note = .wrongPassword }
+                self.shield.focus()
+            }
+        }
+    }
+
+    // MARK: Unlocking
+
+    /// It's you: the padlock opens (after Glance's unlock animation for a
+    /// face), then the shield goes and the app comes forward.
+    private func succeed(byFace: Bool) {
+        guard let model = shield.model, !model.unlocked else { return }
+        model.unlocked = true
+        model.note = nil
+        if byFace { model.face = .matched } else if model.face == .scanning { model.face = .off }
+        touch?.stop()
+        touch = nil
+        prompt.cancel()
+        passwordFailures = 0
+        let delay = byFace ? FaceUnlockIslandTiming.successVideo + FaceUnlockIslandTiming.successBeat : 0.4
+        let session = self.session
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.session == session else { return }
+                self.unlocked()
+            }
+        }
     }
 
     private func unlocked() {
@@ -291,10 +417,14 @@ final class AppLockService: ObservableObject {
     }
 
     /// A face scan of ours stops by itself on its next frame (its `while`
-    /// sees the new attempt). It is never cancelled from here: by now it may
+    /// sees the new session). It is never cancelled from here: by now it may
     /// be the lock screen's scan that runs.
     private func takeShieldDown() {
-        attempt &+= 1
+        session &+= 1
+        faceAttempt &+= 1
+        touch?.stop()
+        touch = nil
+        activatedForTouchID = false
         prompt.cancel()
         covered = nil
         shield.dismiss()
@@ -333,42 +463,5 @@ struct AppLockAppInfo {
 
     static func name(of url: URL) -> String {
         (FileManager.default.displayName(atPath: url.path) as NSString).deletingPathExtension
-    }
-}
-
-// MARK: - Touch ID or the password
-
-/// One LocalAuthentication prompt at a time: Touch ID with the Mac password
-/// as its fallback (`.deviceOwnerAuthentication`). Answers on the main thread.
-final class AppLockPrompt {
-    enum Result { case passed, cancelled, failed }
-
-    private var context: LAContext?
-
-    func ask(reason: String, completion: @escaping (Result) -> Void) {
-        cancel()
-        let context = LAContext()
-        self.context = context
-        var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            DispatchQueue.main.async { completion(.failed) }
-            return
-        }
-        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { passed, error in
-            let code = (error as? LAError)?.code
-            DispatchQueue.main.async {
-                if passed { return completion(.passed) }
-                switch code {
-                case .userCancel, .appCancel, .systemCancel, .userFallback: completion(.cancelled)
-                default: completion(.failed)
-                }
-            }
-        }
-    }
-
-    /// Takes an open prompt down (the app quit, the person went elsewhere).
-    func cancel() {
-        context?.invalidate()
-        context = nil
     }
 }

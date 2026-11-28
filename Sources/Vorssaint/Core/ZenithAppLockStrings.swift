@@ -36,12 +36,12 @@ struct ZenithAppLockStrings {
     // Unlocking.
     let unlockSection = "Unlocking"
     let coverTitle = "Covers only the app’s windows"
-    let coverCaption = "A blur sits on each window of the locked app and follows it as it moves, resizes or changes Space; the rest of the screen stays yours, and clicking another app hides the locked one. Typing goes to the shield: Return unlocks, Esc hides the app. With Accessibility allowed for Zenith the blur follows at once, otherwise a moment later."
+    let coverCaption = "A blur sits on each window of the locked app and follows it as it moves, resizes or changes Space; the rest of the screen stays yours, and clicking another app hides the locked one. Typing goes to the shield: your password and Return unlock, Esc hides the app. With Accessibility allowed for Zenith the blur follows at once, otherwise a moment later."
     let systemMethod = "Touch ID or password"
-    let systemMethodCaption = "macOS asks with Touch ID, or your Mac password where Touch ID is not available or you choose Use Password."
+    let systemMethodCaption = "Right on the lock, with no prompt: touch the sensor (or approve on your Apple Watch), or type your Mac password and press Return."
     let always = "Always"
     let faceMethod = "Try Face Unlock first"
-    let faceMethodCaption = "Zenith’s own Face Unlock looks for your face before Touch ID asks. It needs Face Unlock on and set up, with Touch ID opened once since Zenith started."
+    let faceMethodCaption = "Zenith’s own Face Unlock looks for your face while Touch ID and the password wait beside it. It needs Face Unlock on and set up, with Touch ID opened once since Zenith started."
     let faceNotSetUp = "Set up Face Unlock to use your face here."
     let faceUnsupported = "Face Unlock needs macOS 15 or later."
     let openFaceUnlock = "Set Up"
@@ -70,18 +70,27 @@ struct ZenithAppLockStrings {
     let lockedBy = "Locked by Zenith"
     let unlock = "Unlock"
     let cancel = "Cancel"
-    let usePassword = "Use Touch ID or Password"
+    func lockedTitle(_ app: String) -> String { "\(app) Is Locked" }
+    let hintTouch = "Touch ID or enter your password to unlock."
+    let hintFaceTouch = "Look at the camera, use Touch ID or enter your password."
+    let hintFace = "Look at the camera or enter your password."
+    let hintPassword = "Enter your password to unlock."
+    let unlockedHint = "Unlocked."
+    let passwordPlaceholder = "Enter Password"
+    let touchIDLabel = "Touch ID: touch the sensor to unlock"
     let lookingForFace = "Looking for your face…"
-    let waiting = "Waiting for Touch ID or your password…"
-    let faceNotRecognized = "Face not recognized. Use Touch ID or your password."
-    let failed = "Not unlocked. Try again, or cancel to hide it."
+    let faceNotRecognized = "Face not recognized."
+    let faceTryAgain = "Try Face Unlock again"
+    let touchRetry = "Not recognized. Try Touch ID again."
+    let touchLocked = "Touch ID is locked. Enter your password."
+    let wrongPassword = "Incorrect password. Try again."
 
     // Chips.
     func appCount(_ count: Int) -> String { count == 1 ? "1 app" : "\(count) apps" }
     let chipFace = "Face Unlock"
     let chipTouchID = "Touch ID"
 
-    /// The reason macOS shows in its Touch ID or password prompt.
+    /// The reason LocalAuthentication is given (macOS shows it only in its own prompt).
     func reason(_ app: String) -> String { "unlock \(app)" }
 
     func relockTitle(_ relock: AppLockRelock) -> String {

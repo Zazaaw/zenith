@@ -411,11 +411,19 @@ enum AppLockTests {
     // MARK: Methods
 
     private static func methods(_ suite: TestSuite) {
-        suite.expect(AppLockMethod.plan(preferFace: true, faceUnlockReady: true) == [.face, .system],
-                     "Face Unlock first when it is on and ready, Touch ID or the password after")
-        suite.expect(AppLockMethod.plan(preferFace: true, faceUnlockReady: false) == [.system]
-                        && AppLockMethod.plan(preferFace: false, faceUnlockReady: true) == [.system],
-                     "Touch ID or the password always, and alone without a ready Face Unlock")
+        suite.expect(AppLockTouchID.next(passed: true, code: nil) == .unlocked, "a finger that matches unlocks")
+        suite.expect(AppLockTouchID.next(passed: false, code: -1) == .retry, "a miss starts a new round")
+        suite.expect(AppLockTouchID.next(passed: false, code: -8) == .lockedOut, "a lockout leaves the password")
+        suite.expect([-2, -3, -4, -9, -1004].allSatisfy { AppLockTouchID.next(passed: false, code: $0) == .paused },
+                     "cancelled or not in front: Touch ID waits for the card to have the keyboard again")
+        suite.expect([-6, -7, -5, -10, nil].allSatisfy { AppLockTouchID.next(passed: false, code: $0) == .unavailable },
+                     "no Touch ID here: the fingerprint goes and the password stays")
+        suite.expect(AppLockTouchID.retryDelay > 0.2 && AppLockTouchID.retryDelay < 1.5, "a short beat between rounds")
+        suite.expect((0...2).allSatisfy { AppLockPasswordThrottle.wait(afterFailures: $0) == 0 },
+                     "the first wrong passwords cost nothing")
+        suite.expect(AppLockPasswordThrottle.wait(afterFailures: 3) == 1 && AppLockPasswordThrottle.wait(afterFailures: 5) == 4
+                        && AppLockPasswordThrottle.wait(afterFailures: 40) == 30,
+                     "then each try waits longer, up to half a minute")
     }
 
     // MARK: Preferences

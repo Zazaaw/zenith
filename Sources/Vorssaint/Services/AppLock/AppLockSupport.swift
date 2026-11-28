@@ -268,13 +268,42 @@ struct AppLockSessions: Equatable {
     }
 }
 
-/// How App Lock asks: Zenith's own Face Unlock first when it is on, set up
-/// and has a face to match, then Touch ID or the Mac password.
-enum AppLockMethod: Equatable {
-    case face, system
+/// Touch ID on the shield itself (LocalAuthentication's embedded view, no
+/// system prompt): what an evaluation's end means. Codes are `LAError`'s.
+enum AppLockTouchID {
+    enum Next: Equatable {
+        case unlocked
+        /// Not matched this round: a new round starts after a beat.
+        case retry
+        /// Too many misses: Touch ID waits for the password.
+        case lockedOut
+        /// Interrupted (the card lost the keyboard, cancelled): starts again
+        /// when the card has the keyboard back.
+        case paused
+        /// No Touch ID or Watch here (none, not enrolled, lid closed).
+        case unavailable
+    }
 
-    static func plan(preferFace: Bool, faceUnlockReady: Bool) -> [AppLockMethod] {
-        preferFace && faceUnlockReady ? [.face, .system] : [.system]
+    static func next(passed: Bool, code: Int?) -> Next {
+        if passed { return .unlocked }
+        switch code {
+        case -1: return .retry // authenticationFailed
+        case -8: return .lockedOut // biometryLockout
+        case -2, -3, -4, -9, -1004: return .paused // userCancel, userFallback, systemCancel, appCancel, notInteractive
+        default: return .unavailable
+        }
+    }
+
+    /// A beat between a miss and the next round, so the glyph's shake reads.
+    static let retryDelay: TimeInterval = 0.6
+}
+
+/// The Mac password typed on the shield: after a few misses each try waits
+/// longer, as the login window does.
+enum AppLockPasswordThrottle {
+    static func wait(afterFailures failures: Int) -> TimeInterval {
+        guard failures >= 3 else { return 0 }
+        return min(30, pow(2, Double(failures - 3)))
     }
 }
 
@@ -283,7 +312,7 @@ enum AppLockMethod: Equatable {
 enum AppLockShieldKey: Equatable {
     /// Esc: Cancel, the app hides.
     case cancel
-    /// Return or Enter: Unlock.
+    /// Return or Enter: the password typed is tried.
     case unlock
     /// Tab and Space: move between the card's buttons and press one.
     case pass

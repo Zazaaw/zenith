@@ -22,40 +22,77 @@ import SwiftUI
 /// What the shield's card shows.
 @MainActor
 final class AppLockShieldModel: ObservableObject {
-    enum Status: Equatable {
-        case idle
-        /// Zenith's Face Unlock is looking for a face.
-        case face
-        /// macOS asks for Touch ID or the password.
-        case waiting
-        /// The face was not matched and macOS asks now.
-        case faceMissed
-        /// Not unlocked; Unlock tries again.
-        case failed
+    /// Zenith's Face Unlock on the shield.
+    enum Face: Equatable {
+        case off, scanning, matched, missed
 
-        /// A Touch ID or password prompt is open.
-        var isPrompting: Bool { self == .waiting || self == .faceMissed }
+        var media: FaceUnlockIslandMedia {
+            switch self {
+            case .off, .scanning: return .idle
+            case .matched: return .success
+            case .missed: return .failure
+            }
+        }
+    }
+
+    /// Touch ID (or a Watch) on the shield.
+    enum Touch: Equatable {
+        case unavailable, ready, retry, lockedOut, paused
+    }
+
+    /// The line under the password field.
+    enum Note: Equatable {
+        case lookingForFace, faceMissed, touchRetry, touchLocked, wrongPassword
     }
 
     let name: String
     let icon: NSImage
-    @Published var status: Status = .idle
-    var onUnlock: (() -> Void)?
-    var onCancel: (() -> Void)?
+    @Published var face: Face = .off
+    @Published var touch: Touch = .unavailable
+    /// The fingerprint LocalAuthentication draws for the round under way.
+    @Published var touchView: NSView?
+    @Published var note: Note?
+    @Published var password = ""
+    @Published var checking = false
+    /// Waiting out the pause after a few wrong passwords.
+    @Published var passwordPaused = false
+    /// Bumped by each wrong password: the field shakes.
+    @Published var wrongPasswords = 0
+    /// Bumped when the field should take the keyboard again.
+    @Published var focusRequest = 0
+    @Published var unlocked = false
+    /// macOS's own prompt is open (the shield couldn't check the password itself).
+    @Published var systemPrompting = false
+    /// Stills instead of video (the catalog).
+    var stills = false
 
-    init(name: String, icon: NSImage, status: Status = .idle) {
+    var onSubmit: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var onRetryFace: (() -> Void)?
+    /// The card took the keyboard.
+    var onKeyboard: (() -> Void)?
+
+    init(name: String, icon: NSImage) {
         self.name = name
         self.icon = icon
-        self.status = status
     }
 
-    func line(_ text: ZenithAppLockStrings) -> String? {
-        switch status {
-        case .idle: return nil
-        case .face: return text.lookingForFace
-        case .waiting: return text.waiting
+    var touchReady: Bool { touch == .ready || touch == .retry }
+
+    func hint(_ text: ZenithAppLockStrings) -> String {
+        if unlocked { return text.unlockedHint }
+        if face == .scanning { return touchReady ? text.hintFaceTouch : text.hintFace }
+        return touchReady ? text.hintTouch : text.hintPassword
+    }
+
+    func noteLine(_ text: ZenithAppLockStrings) -> String? {
+        switch note {
+        case .lookingForFace: return text.lookingForFace
         case .faceMissed: return text.faceNotRecognized
-        case .failed: return text.failed
+        case .touchRetry: return text.touchRetry
+        case .touchLocked: return text.touchLocked
+        case .wrongPassword: return text.wrongPassword
+        case nil: return nil
         }
     }
 }
@@ -244,13 +281,15 @@ final class AppLockShieldController {
     /// comes forward for it, which still leaves the locked app's windows
     /// under their panes.
     private func takeKeyboard() {
-        guard let card, card.isVisible, model?.status.isPrompting != true else { return }
+        guard let card, card.isVisible, model?.systemPrompting != true else { return }
         card.makeKey()
+        model?.focusRequest += 1
+        model?.onKeyboard?()
         let current = generation
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.generation == current, let card = self.card, card.isVisible,
-                      self.model?.status.isPrompting != true, !card.isKeyWindow else { return }
+                      self.model?.systemPrompting != true, !card.isKeyWindow else { return }
                 NSApp.activate(ignoringOtherApps: true)
                 card.makeKey()
             }
@@ -415,7 +454,7 @@ final class AppLockPaneView: NSView {
 /// between the buttons, and the rest (shortcuts included) is dropped.
 final class AppLockCardPanel: OverlayPanel {
     /// Room for the card at its tallest and its shadow.
-    static let size = CGSize(width: 440, height: 460)
+    static let size = CGSize(width: 440, height: 540)
 
     private let onKey: @MainActor (AppLockShieldKey) -> Void
 
@@ -428,7 +467,7 @@ final class AppLockCardPanel: OverlayPanel {
         onKey = { [weak model] key in
             switch key {
             case .cancel: model?.onCancel?()
-            case .unlock: model?.onUnlock?()
+            case .unlock: model?.onSubmit?()
             case .pass, .swallow: break
             }
         }
@@ -453,10 +492,26 @@ final class AppLockCardPanel: OverlayPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if super.performKeyEquivalent(with: event) { return true } // the card's own buttons
+        // Zenith has no Edit menu: the field's paste and select all, by hand.
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, firstResponder is NSText,
+           let action = Self.editAction(event.charactersIgnoringModifiers) {
+            NSApp.sendAction(action, to: nil, from: self)
+            return true
+        }
         let key = AppLockShieldKey.action(keyCode: event.keyCode)
         guard key != .pass else { return false }
         onKey(key)
         return true
+    }
+
+    private static func editAction(_ key: String?) -> Selector? {
+        switch key {
+        case "v": return #selector(NSText.paste(_:))
+        case "a": return #selector(NSText.selectAll(_:))
+        case "x": return #selector(NSText.cut(_:))
+        case "z": return Selector(("undo:"))
+        default: return nil
+        }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -470,57 +525,217 @@ final class AppLockCardPanel: OverlayPanel {
     }
 }
 
-/// The card: the app's icon with a padlock, its name, what is happening, and
-/// Cancel (hides the app) beside Unlock.
+/// The card, as Apple's own apps lock: the app's icon with a padlock, "Name
+/// Is Locked", a line on how to unlock, Glance's Face ID animation while
+/// Face Unlock looks, and the password field with the Touch ID fingerprint
+/// at its end (touch the sensor, no prompt). Cancel hides the app.
 struct AppLockShieldCard: View {
     @ObservedObject var model: AppLockShieldModel
     let text: ZenithAppLockStrings
+    @FocusState private var fieldFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let width: CGFloat = 340
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
                 Image(nsImage: model.icon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 96, height: 96)
-                AppLockPadlockBadge(size: 34)
-                    .offset(x: 6, y: 4)
+                    .frame(width: 72, height: 72)
+                AppLockPadlockBadge(size: 28, open: model.unlocked)
+                    .offset(x: 5, y: 4)
             }
             .accessibilityHidden(true)
-            Text(model.name)
-                .font(.system(size: 22, weight: .bold))
+            Text(text.lockedTitle(model.name))
+                .font(.system(size: 20, weight: .bold))
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Text(text.lockedBy)
+                .padding(.top, 14)
+            Text(model.hint(text))
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
-            if let line = model.line(text) {
-                Text(line)
-                    .font(.system(size: 12))
-                    .foregroundStyle(model.status == .failed ? ZenithStatus.warning : .secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 260)
-                    .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+                .contentTransition(.opacity)
+            if model.face != .off {
+                faceTile
+                    .padding(.top, 18)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             }
-            HStack(spacing: 10) {
-                Button(text.cancel) { model.onCancel?() }
-                    .keyboardShortcut(.cancelAction)
-                Button(model.status == .face ? text.usePassword : text.unlock) { model.onUnlock?() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.status.isPrompting)
-            }
-            .controlSize(.large)
-            .padding(.top, 6)
+            passwordField
+                .padding(.top, 18)
+                .keyframeAnimator(initialValue: CGFloat(0), trigger: model.wrongPasswords) { field, x in
+                    field.offset(x: reduceMotion ? 0 : x)
+                } keyframes: { _ in
+                    // A wrong password: side to side, as macOS's login does.
+                    KeyframeTrack {
+                        for x in [-8, 7, -5, 4, -2, 0] as [CGFloat] { CubicKeyframe(x, duration: 0.065) }
+                    }
+                }
+            Text(model.noteLine(text) ?? " ")
+                .font(.system(size: 12))
+                .foregroundStyle(model.note == .wrongPassword ? ZenithStatus.warning : .secondary)
+                .lineLimit(1)
+                .frame(height: 16)
+                .padding(.top, 8)
+                .contentTransition(.opacity)
+                .accessibilityHidden(model.note == nil)
+            Button(text.cancel) { model.onCancel?() }
+                .buttonStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .keyboardShortcut(.cancelAction)
+                .padding(.top, 6)
         }
-        .padding(.horizontal, 30)
-        .padding(.vertical, 28)
-        .frame(width: 340)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+        .padding(.horizontal, 28)
+        .padding(.top, 28)
+        .padding(.bottom, 20)
+        .frame(width: Self.width)
+        // The desktop's blur behind the card, opaque to the card's own
+        // shadow (a SwiftUI material would show the shadow through it).
+        .background(AppLockCardMaterial(cornerRadius: 26))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.3), radius: 28, y: 12)
+        .animation(reduceMotion ? nil : IslandMotion.smooth(0.35), value: model.face)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.note)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.unlocked)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(model.name), \(text.lockedBy)")
+        .accessibilityLabel(text.lockedTitle(model.name))
+        .onAppear { fieldFocused = true }
+        .onChange(of: model.focusRequest) { _, _ in fieldFocused = true }
+    }
+
+    /// Glance's Face ID animation in a small dark tile, like the island it
+    /// plays in on the lock screen. After a miss, a click looks again.
+    private var faceTile: some View {
+        Button { model.onRetryFace?() } label: {
+            FaceUnlockMediaView(media: model.face.media, plays: true, still: model.stills)
+                .frame(width: 76, height: 76)
+                .background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.face != .missed)
+        .help(model.face == .missed ? text.faceTryAgain : "")
+        .accessibilityLabel(model.face == .missed ? text.faceTryAgain : text.lookingForFace)
+    }
+
+    /// The Mac password, with the arrow once something is typed and the
+    /// Touch ID fingerprint at the end while it waits for a finger.
+    private var passwordField: some View {
+        HStack(spacing: 8) {
+            SecureField(text.passwordPlaceholder, text: $model.password)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($fieldFocused)
+                .focusEffectDisabled()
+                .onSubmit { model.onSubmit?() }
+                .disabled(model.unlocked || model.passwordPaused || model.systemPrompting)
+                .accessibilityLabel(text.passwordPlaceholder)
+            if model.checking {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 18, height: 18)
+            } else if !model.password.isEmpty {
+                Button { model.onSubmit?() } label: {
+                    Image(systemName: "arrow.right.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(text.unlock)
+                .transition(.scale.combined(with: .opacity))
+            }
+            if let view = model.touchView, model.touchReady {
+                AppLockTouchIDGlyph(view: view)
+                    .frame(width: 18, height: 18)
+                    .accessibilityLabel(text.touchIDLabel)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .frame(width: 250, height: 36)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.quaternary.opacity(0.7))
+                AppLockFieldRing(width: 1.5)
+                    .fill(Color.accentColor.opacity(fieldFocused ? 0.7 : 0), style: FillStyle(eoFill: true))
+            }
+        }
+        // The text field's own focus ring is wider than the field and gets
+        // cut at its ends; the field's border above shows the focus instead.
+        .focusEffectDisabled()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.password.isEmpty)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.checking)
+    }
+}
+
+/// The card's backdrop: the system's behind-window blur, rounded on its own
+/// layer (SwiftUI's clip doesn't reach a behind-window effect).
+private struct AppLockCardMaterial: NSViewRepresentable {
+    let cornerRadius: CGFloat
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.wantsLayer = true
+        view.layer?.cornerRadius = cornerRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+/// The password field's focus ring: a capsule band `width` wide, filled
+/// (a stroked capsule left flat slivers at its ends).
+struct AppLockFieldRing: Shape {
+    var width: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addRoundedRect(in: rect, cornerSize: CGSize(width: rect.height / 2, height: rect.height / 2))
+        let inner = rect.insetBy(dx: width, dy: width)
+        path.addRoundedRect(in: inner, cornerSize: CGSize(width: inner.height / 2, height: inner.height / 2))
+        return path
+    }
+}
+
+/// LocalAuthentication's fingerprint for the round under way: the view
+/// paired with the round's context, swapped in when a new round starts.
+struct AppLockTouchIDGlyph: NSViewRepresentable {
+    let view: NSView
+
+    func makeNSView(context: Context) -> NSView {
+        let host = NSView()
+        place(in: host)
+        return host
+    }
+
+    func updateNSView(_ host: NSView, context: Context) {
+        guard host.subviews.first !== view else { return }
+        place(in: host)
+    }
+
+    private func place(in host: NSView) {
+        host.subviews.forEach { $0.removeFromSuperview() }
+        view.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(view)
+        // Its own size (16 pt at .mini), centred.
+        NSLayoutConstraint.activate([
+            view.centerXAnchor.constraint(equalTo: host.centerXAnchor),
+            view.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+        ])
     }
 }
 
@@ -537,6 +752,7 @@ struct AppLockPadlockBadge: View {
             Image(systemName: open ? "lock.open.fill" : "lock.fill")
                 .font(.system(size: size * 0.48, weight: .bold))
                 .foregroundStyle(Color(red: 0.2, green: 0.26, blue: 0.42))
+                .contentTransition(.symbolEffect(.replace.downUp))
         }
         .frame(width: size, height: size)
     }
