@@ -40,8 +40,8 @@ enum CapsLockIslandTests {
                         && CapsLockIslandSupport.glowOpacity.lowerBound > 0 && CapsLockIslandSupport.glowOpacity.lowerBound <= 0.1,
                      "a faint light: 20% at the top of a breath")
         suite.expect(CapsLockIslandSupport.breath == 1.8 && CapsLockIslandSupport.label == "A↑"
-                        && CapsLockIslandSupport.dotSize == 8 && CapsLockIslandSupport.greenHex == 0x34D399,
-                     "the approved mockup: a breath of 1.8 s, A↑, an 8 pt dot in the island's green")
+                        && CapsLockIslandSupport.dotSize == 8 && CapsLockIslandSupport.greenHex == 0x3CE84A,
+                     "the approved mockup: a breath of 1.8 s, A↑, an 8 pt dot in the Caps Lock light's green")
         suite.expect(NotchCompactActivity.capsLock.symbol == "capslock.fill"
                         && NotchCompactActivity.capsLock.title(.enUS) == "Caps Lock",
                      "named and drawn as Caps Lock wherever the island lists it")

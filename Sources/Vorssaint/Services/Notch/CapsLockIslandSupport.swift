@@ -12,8 +12,8 @@ import Foundation
 // listens, CapsLockStrip draws.
 
 enum CapsLockIslandSupport {
-    /// The island's status green (charging's), on the island's black.
-    static let greenHex: UInt32 = 0x34D399
+    /// The green of the MacBook's Caps Lock light, on the island's black.
+    static let greenHex: UInt32 = 0x3CE84A
     /// The dot's side and the label, as the approved mockup has them.
     static let dotSize: CGFloat = 8
     static let label = "A↑"
