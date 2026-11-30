@@ -568,11 +568,11 @@ struct AppLockShieldCard: View {
             passwordField
                 .padding(.top, 18)
                 .keyframeAnimator(initialValue: CGFloat(0), trigger: model.wrongPasswords) { field, x in
-                    field.offset(x: reduceMotion ? 0 : x)
-                } keyframes: { _ in
+                    field.offset(x: x)
+                } keyframes: { [travel = reduceMotion ? CGFloat(0) : 1] _ in
                     // A wrong password: side to side, as macOS's login does.
                     KeyframeTrack {
-                        for x in [-8, 7, -5, 4, -2, 0] as [CGFloat] { CubicKeyframe(x, duration: 0.065) }
+                        for x in [-8, 7, -5, 4, -2, 0] as [CGFloat] { CubicKeyframe(x * travel, duration: 0.065) }
                     }
                 }
             Text(model.noteLine(text) ?? " ")
