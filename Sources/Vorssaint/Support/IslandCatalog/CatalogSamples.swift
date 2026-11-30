@@ -15,6 +15,7 @@ enum CatalogSamples {
     /// Every service back to nothing going on, before each shot.
     static func reset() {
         NotchTimerService.shared.catalogPose(NotchTimerSession())
+        CapsLockIslandService.shared.catalogPose(isOn: false) // Zenith fork
         NotchMusicService.shared.catalogPose(playback: nil, artwork: nil, tint: nil)
         NotchDownloadService.shared.catalogPose(items: [], folderName: nil)
         AgentUsageService.shared.catalogPose(AgentUsageSnapshot())

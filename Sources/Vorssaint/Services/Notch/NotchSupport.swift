@@ -954,6 +954,8 @@ enum NotchCompactActivity: String, Identifiable {
     case batteries
     /// Zenith fork: a call under way, with its mic (MeetingsService).
     case meeting
+    /// Zenith fork: Caps Lock on, over whatever else shows (CapsLockIslandService).
+    case capsLock
 
     var id: String { rawValue }
 
@@ -976,6 +978,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .git: return ZenithStrings.git(language).title // Zenith fork
         case .batteries: return ZenithStrings.batteriesIsland(language).title // Zenith fork
         case .meeting: return ZenithStrings.meetings(language).title // Zenith fork
+        case .capsLock: return CapsLockIslandText.title // Zenith fork
         }
     }
 
@@ -999,6 +1002,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .git: return .git // Zenith fork
         case .batteries: return .batteries // Zenith fork
         case .meeting: return .calendar // Zenith fork: a click brings the call forward instead
+        case .capsLock: return .controls // Zenith fork
         }
     }
 
@@ -1009,6 +1013,7 @@ enum NotchCompactActivity: String, Identifiable {
         if self == .prayer { return "moon.stars.fill" } // Zenith fork
         if self == .golden { return "sun.horizon.fill" } // Zenith fork
         if self == .meeting { return "video.fill" } // Zenith fork
+        if self == .capsLock { return "capslock.fill" } // Zenith fork
         return self == .keepAwake ? NotchControlItem.keepAwake.symbol : module.symbol
     }
 }

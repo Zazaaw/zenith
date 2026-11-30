@@ -1171,6 +1171,8 @@ enum DefaultsKey {
     static let notchQuickAccessThird = "notchQuickAccessThird"
     static let notchVolume = "notchVolume"
     static let notchInputSource = "notchInputSource"
+    /// Zenith fork: Caps Lock in the closed island while it is on (CapsLockIslandService).
+    static let notchCapsLock = "notchCapsLock"
     static let notchMicrophone = "notchMicrophone"
     static let notchBrightness = "notchBrightness"
     static let notchBattery = "notchBattery"
@@ -1940,6 +1942,7 @@ enum Defaults {
         DefaultsKey.notchQuickAccessLayout: Data(),
         DefaultsKey.notchVolume: true,
         DefaultsKey.notchInputSource: true,
+        DefaultsKey.notchCapsLock: true, // Zenith fork
         DefaultsKey.notchMicrophone: true,
         DefaultsKey.notchBrightness: true,
         DefaultsKey.notchBattery: true,

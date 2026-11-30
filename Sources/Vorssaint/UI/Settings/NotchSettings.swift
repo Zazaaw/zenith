@@ -53,6 +53,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchModuleOrder) private var order = ""
     @AppStorage(DefaultsKey.notchVolume) private var volume = true
     @AppStorage(DefaultsKey.notchInputSource) private var inputSource = true
+    @AppStorage(DefaultsKey.notchCapsLock) private var capsLock = true // Zenith fork
     @AppStorage(DefaultsKey.notchMicrophone) private var microphone = true
     @AppStorage(DefaultsKey.notchBrightness) private var brightness = true
     @AppStorage(DefaultsKey.notchBattery) private var battery = true
@@ -119,7 +120,7 @@ struct NotchSettings: View {
          String(shelfWindow), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
          String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
          String(hoverInFullscreen), String(coversMenus),
-         display, silhouette, String(hover), hidden, order, String(volume), String(inputSource),
+         display, silhouette, String(hover), hidden, order, String(volume), String(inputSource), String(capsLock),
          String(brightness), String(keyboardLight),
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
          String(capture), String(trackChange), captureAction, String(showInCaptures),
@@ -619,6 +620,9 @@ struct NotchSettings: View {
                     // A layout change is read straight from the system, so
                     // this card never waits on another feature.
                     toggleCard(text.inputSource, symbol: "keyboard", value: $inputSource,
+                               available: true, reservesReason: reserves)
+                    // Zenith fork: Caps Lock is read from the system too, so it never waits either.
+                    toggleCard(CapsLockIslandText.title, symbol: "capslock", value: $capsLock,
                                available: true, reservesReason: reserves)
                 }
                 .padding(.vertical, 10)

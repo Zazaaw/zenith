@@ -704,14 +704,22 @@ final class NotchService: ObservableObject {
         MeetingsService.shared.call != nil
     }
 
+    /// Zenith fork: Caps Lock on, while the island shows it.
+    var hasCapsLockActivity: Bool {
+        CapsLockIslandService.shared.isOn
+    }
+
     var compactActivity: NotchCompactActivity? {
         // A new song waiting for its notice is not drawn yet.
-        activitySelection.current(available: awaitsTrackNotice ? compactActivities.filter { $0 != .music } : compactActivities)
+        // Zenith fork: Caps Lock on takes the wings over whatever was picked.
+        CapsLockIslandSupport.activity(capsLockOn: hasCapsLockActivity, otherwise:
+            activitySelection.current(available: awaitsTrackNotice ? compactActivities.filter { $0 != .music } : compactActivities))
     }
 
     var compactActivities: [NotchCompactActivity] {
-        // Zenith fork: a live call comes before everything else.
-        (hasMeetingActivity ? [NotchCompactActivity.meeting] : []) + NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
+        // Zenith fork: Caps Lock on, then a live call, come before everything else.
+        (hasCapsLockActivity ? [NotchCompactActivity.capsLock] : [])
+            + (hasMeetingActivity ? [NotchCompactActivity.meeting] : []) + NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
                                       agents: hasAgentActivity, calendar: hasCalendarActivity,
                                       music: hasMusicActivity, keepAwake: hasKeepAwakeActivity,
                                       vercel: hasVercelActivity, command: hasCommandActivity,
@@ -725,6 +733,7 @@ final class NotchService: ObservableObject {
         (inside || activityPickerMenuOpen) && !hiddenInFullscreen && !hiddenUntilHover && !expanded && !peeking
             && !dragPlaceholder && notice == nil && captureControls == nil
             && compactActivities.count > 1
+            && !hasCapsLockActivity // Zenith fork: nothing to pick while Caps Lock holds the wings
     }
 
     var compactActivityPickerLayout: NotchActivityPickerLayout {
@@ -855,6 +864,8 @@ final class NotchService: ObservableObject {
         case .git: return geometry.compactWatchGeometry(wing: gitStripWing(in: geometry)) // Zenith fork
         case .batteries: return geometry.compactWatchGeometry(wing: batteriesStripWing(in: geometry)) // Zenith fork
         case .meeting: return geometry.compactWatchGeometry(wing: meetingStripWing(in: geometry)) // Zenith fork
+        // Zenith fork: a dot and two characters, in the narrowest wings (the timer's).
+        case .capsLock: return geometry.compactTimerGeometry(showsDownloads: false, wing: capsLockStripWing(in: geometry))
         default: return geometry
         }
     }
@@ -911,6 +922,11 @@ final class NotchService: ObservableObject {
     /// Zenith fork: the call's glyph and title on one side, its clock and mic on the other.
     private func meetingStripWing(in geometry: NotchGeometry) -> CGFloat {
         MeetingsStripLayout.stripWing(MeetingsService.shared.call, in: geometry)
+    }
+
+    /// Zenith fork: the dot on one side, "A↑" on the other.
+    private func capsLockStripWing(in geometry: NotchGeometry) -> CGFloat {
+        CapsLockStripLayout.stripWing(in: geometry)
     }
 
     /// Zenith fork: the device's symbol on one side, the red battery and its level on the other.
@@ -1382,6 +1398,8 @@ final class NotchService: ObservableObject {
             return BatteriesStripLayout.capsuleSurface(BatteriesIslandService.shared.indicator, geometry: geometry)
         case .meeting: // Zenith fork
             return MeetingsStripLayout.capsuleSurface(MeetingsService.shared.call, geometry: geometry)
+        case .capsLock: // Zenith fork
+            return CapsLockStripLayout.capsuleSurface(geometry: geometry)
         }
     }
 
@@ -1484,6 +1502,7 @@ final class NotchService: ObservableObject {
         SkyService.shared.syncWithPreferences() // Zenith fork: one timer for the next prayer and golden hour.
         BatteriesMonitor.shared.syncWithPreferences() // Zenith fork: Batteries scans only while it is on.
         MeetingsService.shared.syncWithPreferences() // Zenith fork: one timer for the next call; listens only near one.
+        CapsLockIslandService.shared.syncWithPreferences() // Zenith fork: one modifier-keys monitor, no timer.
         ClaudeHooksService.shared.syncWithPreferences() // Zenith fork: Claude Code's hooks, while Claude shows.
         followsPointer = displayPreference == .pointer || displayPreference == .all
         showsOnAllDisplays = displayPreference == .all
@@ -1597,6 +1616,7 @@ final class NotchService: ObservableObject {
         SkyService.shared.stop() // Zenith fork
         BatteriesMonitor.shared.stop() // Zenith fork
         MeetingsService.shared.stop() // Zenith fork
+        CapsLockIslandService.shared.stop() // Zenith fork
         let cancelCapture = captureControlsCancel
         endCaptureControls()
         cancelCapture?()
@@ -4893,6 +4913,14 @@ final class NotchService: ObservableObject {
             }.store(in: &subscriptions)
         // Zenith fork: a call's strip showing, changing or going.
         MeetingsService.shared.$call.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.syncMenuSpaceMonitoring()
+                self?.objectWillChange.send()
+                self?.refreshPresentation()
+            }.store(in: &subscriptions)
+        // Zenith fork: Caps Lock turning on or off. Not past the first value:
+        // Caps Lock already on when the island starts shows at once.
+        CapsLockIslandService.shared.$isOn.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.syncMenuSpaceMonitoring()
                 self?.objectWillChange.send()

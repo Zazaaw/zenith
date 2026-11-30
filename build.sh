@@ -752,6 +752,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/ZenithTranslateStrings.swift
         # Zenith fork: Meetings' link parser, schedule and call tracker, and its words.
         Sources/Vorssaint/Services/Meetings/MeetingsSupport.swift
+        Sources/Vorssaint/Services/Notch/CapsLockIslandSupport.swift
         Sources/Vorssaint/Core/ZenithMeetingsStrings.swift
         # Zenith fork: Orbit wave 2, Remove Background, the Emoji Picker and the Calculator.
         Sources/Vorssaint/Services/RemoveBackground/RemoveBackgroundSupport.swift

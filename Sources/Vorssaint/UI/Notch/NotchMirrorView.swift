@@ -60,6 +60,7 @@ struct NotchMirrorView: View {
             case .git: GitCapsuleStrip(service: service, size: size, displayGeometry: geometry) // Zenith fork
             case .batteries: BatteriesCapsuleStrip(service: service, size: size, displayGeometry: geometry) // Zenith fork
             case .meeting: MeetingsCapsuleStrip(service: service, size: size, displayGeometry: geometry) // Zenith fork
+            case .capsLock: CapsLockCapsuleStrip(service: service, size: size, displayGeometry: geometry) // Zenith fork
             }
         } else {
             switch activity {
@@ -80,6 +81,7 @@ struct NotchMirrorView: View {
             case .git: GitActivityStrip(service: service, displayGeometry: mirror.strip) // Zenith fork
             case .batteries: BatteriesActivityStrip(service: service, displayGeometry: mirror.strip) // Zenith fork
             case .meeting: MeetingsActivityStrip(service: service, displayGeometry: mirror.strip) // Zenith fork
+            case .capsLock: CapsLockActivityStrip(service: service, displayGeometry: mirror.strip) // Zenith fork
             }
         }
     }

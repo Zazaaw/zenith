@@ -322,6 +322,7 @@ struct MetricsTests {
             ("pocket-mac", { PocketMacTests.run(suite) }), // Zenith fork: Zenith Pocket's Mac tab
             ("translate", { TranslateTests.run(suite) }), // Zenith fork: Translate's language choice, text and clipboard
             ("meetings", { MeetingsTests.run(suite) }), // Zenith fork: call links, the next meeting, notice timing
+            ("caps-lock-island", { CapsLockIslandTests.run(suite) }), // Zenith fork: Caps Lock in the island
             ("orbit-catalog", { OrbitCatalogTests.run(suite) }), // Zenith fork: the Features page's catalog, routing and search
             ("appearance", { AppearanceSettingsTests.run(suite) }), // Zenith fork: Settings → Appearance, its glass and battery saver
             ("remove-background", { RemoveBackgroundTests.run(suite) }), // Zenith fork: naming, sources, crop bounds

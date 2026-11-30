@@ -193,6 +193,13 @@ enum CatalogShots {
             activity("compact-battery-low-headphones") { S.batteryLow("sample-headphones") }, // Zenith fork
             activity("compact-battery-low-capsule", preferences: [DefaultsKey.notchSilhouette: NotchSilhouette.capsule.rawValue],
                      geometry: capsule) { S.batteryLow() }, // Zenith fork
+            // Zenith fork: Caps Lock on, alone, over a song, and in the floating capsule.
+            activity("compact-caps-lock") { CapsLockIslandService.shared.catalogPose(isOn: true) },
+            activity("compact-caps-lock-over-music", preferences: music) {
+                S.music(); CapsLockIslandService.shared.catalogPose(isOn: true)
+            },
+            activity("compact-caps-lock-capsule", preferences: [DefaultsKey.notchSilhouette: NotchSilhouette.capsule.rawValue],
+                     geometry: capsule) { CapsLockIslandService.shared.catalogPose(isOn: true) },
             activity("compact-picker", preferences: music, inside: true) { S.timer(); S.music(); S.downloads(); S.gitBranch() },
         ]
     }

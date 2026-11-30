@@ -105,6 +105,7 @@ enum NotchMusicVisibilityTests {
         var hasGitActivity = false // Zenith fork
         var hasBatteriesActivity = false // Zenith fork
         var hasMeetingActivity = false // Zenith fork
+        var hasCapsLockActivity = false // Zenith fork
         var awaitsTrackNotice = false
         var timerStripWing: CGFloat = 44
         func timerStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry) -> CGFloat { timerStripWing }
@@ -139,6 +140,8 @@ enum NotchMusicVisibilityTests {
         func batteriesStripWing(in geometry: NotchGeometry) -> CGFloat { batteriesStripWing }
         var meetingStripWing: CGFloat = 110 // Zenith fork
         func meetingStripWing(in geometry: NotchGeometry) -> CGFloat { meetingStripWing }
+        var capsLockStripWing: CGFloat = 44 // Zenith fork
+        func capsLockStripWing(in geometry: NotchGeometry) -> CGFloat { capsLockStripWing }
         var notchNeedsMonitor = false
         var heldDrag = false
         var pinned = false
@@ -341,6 +344,15 @@ enum NotchMusicVisibilityTests {
                    "a new song waiting for its notice leaves the closed island at rest, cover included")
             service.awaitsTrackNotice = false
             suite.expect(service.compactActivity == .music, "once released, the playing song takes the strip")
+            // Zenith fork: Caps Lock on takes the wings over the song, even one picked, and gives them back.
+            service.activitySelection.select(.music, available: service.compactActivities)
+            service.hasCapsLockActivity = true
+            suite.expect(service.compactActivity == .capsLock && service.compactActivities.first == .capsLock
+                            && service.surfaceSize.width > closed.width,
+                         "Caps Lock on takes the closed island's wings, over a song chosen in the picker")
+            suite.expect(service.compactCompanion == nil, "Caps Lock never shares its wings")
+            service.hasCapsLockActivity = false
+            suite.expect(service.compactActivity == .music, "Caps Lock off gives the wings back to the song")
             defaults.set(true, forKey: DefaultsKey.notchOpenOnHover)
             defaults.set(true, forKey: DefaultsKey.notchHideUntilHover)
             service.syncVisibleConsumers()

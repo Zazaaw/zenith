@@ -128,6 +128,7 @@ enum NotchHoverTests {
         func refreshCapsuleMusic() { capsuleMusicRefreshes += 1 }
         var compactActivity: NotchCompactActivity?
         var compactActivities: [NotchCompactActivity] = []
+        var hasCapsLockActivity = false // Zenith fork
         var activityPickerMenuOpen = false
         var hoverState = NotchHoverState()
         var hiddenHoverMonitors: [Any] = []
@@ -218,6 +219,10 @@ enum NotchHoverTests {
                 picker.hover(true)
                 suite.expect(picker.showsCompactActivityPicker && picker.hoverWork == nil,
                              "hover exposes named choices without an automatic opening deadline, including Reduce Motion")
+                // Zenith fork: Caps Lock holds the wings while on, so there is nothing to pick.
+                picker.hasCapsLockActivity = true
+                suite.expect(!picker.showsCompactActivityPicker, "no activity picker while Caps Lock holds the wings")
+                picker.hasCapsLockActivity = false
                 DispatchQueue.main.advance(2)
                 suite.expect(picker.openings == 0, "the activity chooser stays available while the person decides")
                 picker.activityPickerMenuOpen = true
