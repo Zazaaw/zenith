@@ -37,7 +37,7 @@ enum CapsLockIslandTests {
                      "Battery Saver leaves the bare dot")
 
         suite.expect(CapsLockIslandSupport.glow == 0.2 && CapsLockIslandSupport.glowOpacity.upperBound == 0.2
-                        && CapsLockIslandSupport.glowOpacity.lowerBound > 0 && CapsLockIslandSupport.glowOpacity.lowerBound < 0.1,
+                        && CapsLockIslandSupport.glowOpacity.lowerBound > 0 && CapsLockIslandSupport.glowOpacity.lowerBound <= 0.1,
                      "a faint light: 20% at the top of a breath")
         suite.expect(CapsLockIslandSupport.breath == 1.8 && CapsLockIslandSupport.label == "A↑"
                         && CapsLockIslandSupport.dotSize == 8 && CapsLockIslandSupport.greenHex == 0x34D399,

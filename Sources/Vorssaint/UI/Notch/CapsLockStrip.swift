@@ -7,27 +7,23 @@ import SwiftUI
 
 // Zenith fork: Caps Lock in the closed island (CapsLockIslandSupport). Left
 // of the camera, a flat green dot with a faint light breathing around it;
-// right of it, "A↑". In the floating capsule, both in one row. The light is
-// a Core Animation loop, run by the render server and stopped with the
+// right of it, "A↑", each in the middle of its wing. In the floating
+// capsule, both in one row. The light is a Core Animation loop, run by the render server and stopped with the
 // window, so it costs the app nothing per frame; Battery Saver leaves the
 // bare dot and Reduce Motion a still light.
 
 enum CapsLockStripLayout {
     static let labelFont = NSFont.systemFont(ofSize: CapsLockIslandSupport.labelSize, weight: .semibold)
-    /// The dot's slot: the dot and its light's reach at rest.
-    static let dotSlot: CGFloat = 14
+    /// The dot's slot, its light's reach at the top of a breath around it.
+    static let dotSlot: CGFloat = 24
+    /// The wings: wide enough that the dot and "A↑" sit in their middle,
+    /// clear of the island's rounded ends, as the approved mockup has them.
+    static let wing: CGFloat = 56
 
     static var labelWidth: CGFloat { NotchCapsuleLayout.width(CapsLockIslandSupport.label, font: labelFont) }
 
-    /// The wider side, measured as the strip draws it.
     static func stripWing(in geometry: NotchGeometry) -> CGFloat {
-        let provisional = geometry.compactTimerGeometry(showsDownloads: false,
-                                                        wing: NotchTimerSupport.stripWingRange.lowerBound)
-        let dot = CapsLockIslandSupport.dotSize
-        let left = provisional.compactActivityEdgeInset(boxHeight: dot, radius: dot / 2) + dotSlot
-        let right = provisional.compactActivityEdgeInset(boxHeight: CapsLockIslandSupport.labelSize * 0.72, radius: 0)
-            + labelWidth
-        return max(left, right) + NotchTimerSupport.stripCameraGap
+        max(wing, labelWidth + 24) + NotchTimerSupport.stripCameraGap
     }
 
     /// The floating capsule's row: the dot, then "A↑".
@@ -53,11 +49,20 @@ struct CapsLockDot: NSViewRepresentable {
     }
 }
 
+/// The light is a radial gradient of the dot's green fading to nothing,
+/// as wide as the light reaches at the top of a breath; a breath scales it
+/// up and raises its opacity, then lets both back down.
 final class CapsLockDotView: NSView {
-    private let glow = CALayer()
+    private let glow = CAGradientLayer()
     private let dot = CALayer()
     var motion: CapsLockIslandSupport.Motion = .breathing {
         didSet { if motion != oldValue { applyMotion() } }
+    }
+
+    /// The light's side at the top of a breath: the grown dot with its blur.
+    static var glowSide: CGFloat {
+        CapsLockIslandSupport.dotSize * CapsLockIslandSupport.glowScale.upperBound
+            + CapsLockIslandSupport.glowRadius.upperBound * 2
     }
 
     override init(frame frameRect: NSRect) {
@@ -67,14 +72,16 @@ final class CapsLockDotView: NSView {
         let hex = CapsLockIslandSupport.greenHex
         let green = CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                             blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-        let side = CapsLockIslandSupport.dotSize
-        // The light: a shadow cast by the dot's circle with nothing drawn in it.
+        let side = Self.glowSide
+        glow.type = .radial
         glow.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        glow.shadowPath = CGPath(ellipseIn: glow.bounds, transform: nil)
-        glow.shadowColor = green
-        glow.shadowOffset = .zero
-        dot.bounds = glow.bounds
-        dot.cornerRadius = side / 2
+        glow.colors = [green, green.copy(alpha: 0.9) ?? green, green.copy(alpha: 0) ?? green]
+        glow.locations = [0, 0.5, 1]
+        glow.startPoint = CGPoint(x: 0.5, y: 0.5)
+        glow.endPoint = CGPoint(x: 1, y: 1)
+        let dotSide = CapsLockIslandSupport.dotSize
+        dot.bounds = CGRect(x: 0, y: 0, width: dotSide, height: dotSide)
+        dot.cornerRadius = dotSide / 2
         dot.backgroundColor = green
         layer?.addSublayer(glow)
         layer?.addSublayer(dot)
@@ -84,7 +91,6 @@ final class CapsLockDotView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: CapsLockStripLayout.dotSlot, height: CapsLockStripLayout.dotSlot) }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func layout() {
@@ -105,28 +111,25 @@ final class CapsLockDotView: NSView {
 
     private func applyMotion() {
         let opacity = CapsLockIslandSupport.glowOpacity
-        let radius = CapsLockIslandSupport.glowRadius
-        let scale = CapsLockIslandSupport.glowScale
+        // At rest the light is the smaller dot's, as a share of its top size.
+        let rest = (CapsLockIslandSupport.dotSize * CapsLockIslandSupport.glowScale.lowerBound
+            + CapsLockIslandSupport.glowRadius.lowerBound * 2) / Self.glowSide
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         glow.removeAllAnimations()
         switch motion {
         case .bare:
-            glow.shadowOpacity = 0
+            glow.opacity = 0
         case .still:
-            glow.shadowOpacity = Float((opacity.lowerBound + opacity.upperBound) / 2)
-            glow.shadowRadius = (radius.lowerBound + radius.upperBound) / 2
-            glow.transform = CATransform3DMakeScale((scale.lowerBound + scale.upperBound) / 2,
-                                                    (scale.lowerBound + scale.upperBound) / 2, 1)
+            glow.opacity = Float((opacity.lowerBound + opacity.upperBound) / 2)
+            glow.transform = CATransform3DMakeScale((rest + 1) / 2, (rest + 1) / 2, 1)
         case .breathing:
-            glow.shadowOpacity = Float(opacity.lowerBound)
-            glow.shadowRadius = radius.lowerBound
-            glow.transform = CATransform3DMakeScale(scale.lowerBound, scale.lowerBound, 1)
+            glow.opacity = Float(opacity.lowerBound)
+            glow.transform = CATransform3DMakeScale(rest, rest, 1)
             let breathe = CAAnimationGroup()
             breathe.animations = [
-                Self.swing("shadowOpacity", from: Float(opacity.lowerBound), to: Float(opacity.upperBound)),
-                Self.swing("shadowRadius", from: radius.lowerBound, to: radius.upperBound),
-                Self.swing("transform.scale", from: scale.lowerBound, to: scale.upperBound),
+                Self.swing("opacity", from: Float(opacity.lowerBound), to: Float(opacity.upperBound)),
+                Self.swing("transform.scale", from: rest, to: 1),
             ]
             // Up and back in one breath.
             breathe.duration = CapsLockIslandSupport.breath / 2
@@ -185,16 +188,13 @@ struct CapsLockActivityStrip: View {
         let geometry = displayGeometry ?? service.compactActivityGeometry
         let height = geometry.compactActivityContentHeight
         let wing = geometry.compactActivityWingWidth
-        let dot = CapsLockIslandSupport.dotSize
+        // Each in the middle of its wing, clear of the island's rounded ends.
         return HStack(spacing: 0) {
             CapsLockDotSlot()
-                .padding(.leading, geometry.compactActivityEdgeInset(boxHeight: dot, radius: dot / 2)
-                    - (CapsLockStripLayout.dotSlot - dot) / 2)
-                .frame(width: wing, height: height, alignment: .leading)
+                .frame(width: wing, height: height)
             Color.clear.frame(width: geometry.compactActivityCameraGap)
             CapsLockLabel()
-                .padding(.trailing, geometry.compactActivityEdgeInset(boxHeight: CapsLockIslandSupport.labelSize * 0.72, radius: 0))
-                .frame(width: wing, height: height, alignment: .trailing)
+                .frame(width: wing, height: height)
         }
         .frame(height: height)
         .padding(.horizontal, geometry.compactActivityHorizontalPadding)
@@ -222,7 +222,7 @@ struct CapsLockCapsuleStrip: View {
         let side = layout.side(geometry)
         return HStack(spacing: layout.spacing) {
             CapsLockDotSlot()
-                .frame(width: layout.symbolWidth)
+                .frame(width: layout.symbolWidth, height: layout.symbolWidth)
             CapsLockLabel()
             Spacer(minLength: 0)
         }

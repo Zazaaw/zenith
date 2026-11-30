@@ -22,8 +22,8 @@ enum CapsLockIslandSupport {
     static let glow: Double = 0.2
     static let breath: TimeInterval = 1.8
     /// The light at rest and at the top of a breath, as shares of `glow`,
-    /// with its spread (a shadow's radius) and how far it grows past the dot.
-    static let glowRest: Double = 0.35
+    /// with its soft edge and how far it grows past the dot.
+    static let glowRest: Double = 0.5
     static let glowRadius: ClosedRange<CGFloat> = 3...5
     static let glowScale: ClosedRange<CGFloat> = 1.6...2.6
 
