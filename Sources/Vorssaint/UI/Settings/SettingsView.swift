@@ -139,7 +139,8 @@ struct SettingsView: View {
                                             .screenshot, .screenRecording, .textCapture, .colorPicker, .cameraPreview,
                                             .removeBackground, .emojiPicker, .calculator, // Zenith fork: Orbit wave 2
                                             .appLock, // Zenith fork: App Lock
-                                            .privacyBlur] // Zenith fork: Privacy
+                                            .privacyBlur, // Zenith fork: Privacy
+                                            .lidFold] // Zenith fork: Lid Fold
         if ownHeader.contains(router.page) { return nil }
         if router.page == .translate { return nil } // Zenith fork: Translate opens with its own header
         // Zenith fork: the Everyday pages open with their own hero.
@@ -220,6 +221,7 @@ struct SettingsView: View {
         case .calculator: CalculatorSettingsPage()
         case .appLock: AppLockSettingsPage() // Zenith fork
         case .privacyBlur: PrivacyBlurSettingsPage() // Zenith fork: Privacy
+        case .lidFold: LidFoldSettingsPage() // Zenith fork
         case .volumeMixer: VolumeMixerSettingsPage() // Zenith fork: the sound tools, a page each
         case .soundOutput: SoundOutputSettingsPage()
         case .musicBlocker: MusicBlockerSettingsPage()

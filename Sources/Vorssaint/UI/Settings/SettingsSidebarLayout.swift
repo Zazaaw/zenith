@@ -63,6 +63,7 @@ enum SettingsSidebarGroup: Int, CaseIterable, Identifiable {
         case .scrolling, .pointer, .mouseButtons, .keyDebounce, .superKey: return .input
         case .monitor: return .system
         case .sleep, .brightness, .fanControl, .menuBar: return .system // Zenith fork
+        case .lidFold: return .system // Zenith fork: the desktop folds with the lid
         case .cleaner, .uninstaller, .homebrew, .appUpdates, .killProcess, .portManager: return .apps
         case .remote, .pocket, .faceUnlock, .batteries: return .devices
         case .appLock: return .privacy // Zenith fork: App Lock
