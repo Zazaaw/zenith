@@ -288,5 +288,20 @@ enum PocketExpiryTests {
         suite.expect(PocketDefaults.expiryReminder.hasPrefix("zenithPocket") && PocketDefaults.expiry.hasPrefix("zenithPocket"),
                      "Pocket's own keys")
         suite.expect(!SettingsBackupSupport.exportKeys().contains(PocketDefaults.expiry), "the date never goes in a backup")
+
+        suite.expect(SettingsSectionAnchor.zenithPocketExpiry.page == .pocket, "the section lands on iPhone & Watch")
+        let state = SettingsSearchState(defaults: defaults, hardware: .init(
+            battery: true, notchedDisplay: true, plainDisplay: false,
+            keyboardLight: true, bluetoothSleep: true, brightnessOSD: true))
+        let all: (AppFeature) -> Bool = { _ in true }
+        let target = FeatureSettingsDestination(.pocket, sectionAnchor: .zenithPocketExpiry)
+        for query in ["pocket expires", "remind me before pocket expires", "kedaluwarsa", "install ulang", "free apple id"] {
+            let items = SettingsDirectory.searchItems(Strings.localized(.enUS), language: .enUS, state: state)
+            let found = SettingsSearchSupport.groupedMatchingItems(query: query, items: items, isAvailable: all)
+                .flatMap { ($0.parentMatches ? [$0.parentSuggestion] : []) + $0.suggestions }
+                .prefix(ForkSettingsSearchTests.top)
+                .map { SettingsSearchSupport.route(for: $0, isAvailable: all).destination }
+            suite.expect(found.contains(target), "searching \"\(query)\" opens Expiry: \(found)")
+        }
     }
 }
