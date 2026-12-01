@@ -81,3 +81,17 @@ final class PocketExpiryReminder {
         self.timer = timer
     }
 }
+
+#if VORSSAINT_DEVELOPMENT
+// Zenith fork: sample state for the island catalog (IslandCatalog). Nothing
+// else calls this, and the release build does not have it.
+extension PocketExpiryReminder {
+    /// A fixed date, as if the phone had sent it. Nothing is saved and no
+    /// timer runs (the catalog runs quiet).
+    func catalogPose(_ next: PocketExpiryRecord?) {
+        loaded = true
+        record = next
+        store.expiry = next
+    }
+}
+#endif
