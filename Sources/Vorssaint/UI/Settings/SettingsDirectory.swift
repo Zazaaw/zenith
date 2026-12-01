@@ -677,6 +677,9 @@ enum SettingsDirectory {
                 // Zenith fork: Privacy Blur, in the Privacy group.
                 SettingsDirectoryItem(page: .privacyBlur, title: ZenithStrings.privacyBlur(language).title,
                                       icon: "eye.slash", keywords: PrivacyBlurSearch.keywords(language)),
+                // Zenith fork: LocalSend, in the Devices group.
+                SettingsDirectoryItem(page: .localSend, title: ZenithStrings.localSend(language).title,
+                                      icon: "paperplane", keywords: LocalSendSearch.keywords(language)),
                 SettingsDirectoryItem(page: .radialMenu,
                                       title: FeatureStrings.radialMenu(language).pageTitle,
                                       icon: "circle.grid.cross",

@@ -32,6 +32,7 @@ enum SettingsPage: Hashable, CaseIterable {
     // Zenith fork: the capture tools, a page each (Screen capture and Quick Tools were split).
     case screenRecording, textCapture, colorPicker, cameraPreview
     case appLock // Zenith fork: App Lock, in the Privacy group
+    case localSend // Zenith fork: files with phones and PCs nearby, in the Devices group
 }
 
 /// Stable, non-localized identities for destinations inside shared Settings
@@ -107,6 +108,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case zenithAppLock, zenithAppLockApps, zenithAppLockRelock, zenithAppLockHide // Zenith fork: App Lock
     case zenithPrivacyBlur, zenithPrivacyBlurApps, zenithPrivacyBlurRegions, zenithPrivacyBlurReveal, // Zenith fork
          zenithPrivacyBlurKeys, zenithPrivacyBlurSharing
+    case zenithLocalSend, zenithLocalSendThisMac, zenithLocalSendReceiving, zenithLocalSendSending // Zenith fork
 
     var page: SettingsPage {
         switch self {
@@ -162,6 +164,8 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .zenithAppLock, .zenithAppLockApps, .zenithAppLockRelock, .zenithAppLockHide: return .appLock // Zenith fork
         case .zenithPrivacyBlur, .zenithPrivacyBlurApps, .zenithPrivacyBlurRegions, .zenithPrivacyBlurReveal,
              .zenithPrivacyBlurKeys, .zenithPrivacyBlurSharing: return .privacyBlur // Zenith fork
+        case .zenithLocalSend, .zenithLocalSendThisMac, .zenithLocalSendReceiving,
+             .zenithLocalSendSending: return .localSend // Zenith fork
         case .zenithAppearanceTheme, .zenithAppearanceMotion, .zenithAppearanceGlass, .zenithAppearanceBattery: return .appearance
         case .zenithDropZones, .zenithWatermark: return .shelf
         case .zenithDesignOverlay, .zenithBeautify: return .screenshot
@@ -680,7 +684,8 @@ enum FeatureVisibilitySupport {
              .menuBar, // Zenith fork: the app's own menu bar, which no hub feature hides
              .removeBackground, .emojiPicker, .calculator, // Zenith fork: Orbit wave 2
              .appLock, // Zenith fork: App Lock
-             .privacyBlur: // Zenith fork: Privacy
+             .privacyBlur, // Zenith fork: Privacy
+             .localSend: // Zenith fork: LocalSend
             return []
         }
     }

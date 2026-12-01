@@ -73,6 +73,7 @@ enum SettingsSidebarIcons {
         case .calculator: return "Calculator"
         case .appLock: return "App Lock" // Zenith fork
         case .privacyBlur: return "Privacy Blur" // Zenith fork: Privacy
+        case .localSend: return "LocalSend" // Zenith fork
         case .volumeMixer: return "Volume Mixer"
         case .soundOutput: return "Sound Output"
         case .musicBlocker: return "Music Blocker"

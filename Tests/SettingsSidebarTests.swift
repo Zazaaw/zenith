@@ -49,11 +49,15 @@ enum SettingsSidebarTests {
                      "Privacy holds App Lock and Privacy Blur")
         suite.expect(SettingsSidebarIcons.orbitName(for: .page(.privacyBlur)) == "Privacy Blur",
                      "Privacy Blur draws its Orbit icon in the sidebar")
+        suite.expect(SettingsSidebarGroup.of(page: .localSend) == .devices
+                        && SettingsSidebarIcons.orbitName(for: .page(.localSend)) == "LocalSend",
+                     "LocalSend sits in Devices with its Orbit icon")
         suite.expect(group(.island).prefix(2) == [.page(.notch), .page(.lockScreen)]
                         && group(.devices).first == .page(.pocket)
                         && group(.everyday).prefix(6) == [.page(.shelf), .page(.clipboard), .page(.finderTools), .page(.media),
                                                 .page(.urlCleaner), .page(.textSnippets)]
-                        && group(.devices) == [.page(.pocket), .page(.batteries), .page(.faceUnlock), .page(.remote)]
+                        && group(.devices) == [.page(.pocket), .page(.batteries), .page(.faceUnlock), .page(.remote),
+                                               .page(.localSend)] // Zenith fork: LocalSend after the leading rows
                         && group(.capture).first == .page(.screenshot)
                         && group(.system).prefix(5) == [.page(.monitor), .page(.fanControl), .page(.sleep),
                                                          .page(.brightness), .page(.menuBar)],
