@@ -16,6 +16,7 @@ struct ZenithNoticeSettings: View {
     @AppStorage(DefaultsKey.notchNoticeCharger) private var chargerOn = true
     @AppStorage(DefaultsKey.notchNoticeAudio) private var audioOn = true
     @AppStorage(DefaultsKey.notchNoticeDownload) private var downloadOn = true
+    @AppStorage(DefaultsKey.notchNoticeCpuHog) private var cpuHogOn = true
 
     private var text: ZenithNoticeStrings { ZenithStrings.notices(l10n.language) }
     private let hasBattery = PowerSampler.hasInternalBattery
@@ -36,6 +37,11 @@ struct ZenithNoticeSettings: View {
                 }
                 ZenithSwitchRow(text.audio, isOn: $audioOn) { Text(text.audio) }
                 ZenithSwitchRow(text.download, isOn: $downloadOn) { Text(text.download) }
+                // Zenith fork: an app using a lot of CPU (CpuHogService), its rule behind the ⓘ.
+                let cpuHog = ZenithStrings.cpuHog(l10n.language)
+                ZenithSwitchRow(cpuHog.toggle, isOn: $cpuHogOn) {
+                    ZenithRowLabel(title: cpuHog.toggle, info: cpuHog.toggleInfo)
+                }
                 Text(text.caption)
                     .font(ZenithType.caption)
                     .foregroundStyle(.secondary)
@@ -49,6 +55,7 @@ struct ZenithNoticeSettings: View {
         .onChange(of: chargerOn) { _, _ in sync() }
         .onChange(of: audioOn) { _, _ in sync() }
         .onChange(of: downloadOn) { _, _ in sync() }
+        .onChange(of: cpuHogOn) { _, _ in sync() }
     }
 
     private func sync() { ZenithNoticeCenter.shared.syncWithPreferences() }
