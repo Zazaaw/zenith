@@ -80,6 +80,7 @@ struct ZenithAboutPage: View {
                         FaceUnlockCredits()
                         BatteriesCredits() // Zenith fork: the Batteries droplet, MIT
                         MechakeyCredits() // Zenith fork: Mechvibes' sound packs, MIT
+                        LidFoldCredits() // Zenith fork: Softfold (MIT) and Lid Plane (GPL-3.0)
                     }
                 }
                 .padding(.top, 36)

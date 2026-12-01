@@ -338,6 +338,11 @@ Zenith stands on the work of others:
   Face Unlock is adapted from. Its notice is in the app's About page.
 - **[Mechvibes](https://github.com/hainguyents13/mechvibes)** by Hải Nguyễn (MIT License),
   whose keyboard sound packs Mechakey plays. Its notice is in the app's About page.
+- **[Softfold](https://github.com/ReffWu/softfold)** by Reff Wu (MIT License, with Hinge by
+  Noveum.ai), whose lid motion, fold shader and sensor reading Lid Fold is adapted from.
+  Its notice is in the app's About page.
+- **[Lid Plane](https://github.com/jh3y/lid-plane)** by Jhey (GPL-3.0-or-later), whose
+  display safety rules and capture setup Lid Fold also follows.
 - **[InsightFace](https://github.com/deepinsight/insightface)**, whose ArcFace model
   recognizes faces for Face Unlock. Its weights are licensed for non-commercial
   research use only.
