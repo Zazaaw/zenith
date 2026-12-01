@@ -25,6 +25,8 @@ struct ZenithNotice: Equatable {
         case workspace
         /// A call in the calendar about to start, offering Join (MeetingsService).
         case meeting
+        /// An app using a lot of CPU for a while, offering Quit and Ignore (CpuHogService).
+        case cpuHog
 
         /// Higher shows first and may cut a lower one short.
         var priority: Int {
@@ -33,7 +35,7 @@ struct ZenithNotice: Equatable {
             case .batteryLow: return 4
             case .audio, .card, .workspace, .meeting: return 3
             case .charging, .unplugged: return 2
-            case .chargeLimit, .download, .export, .devServer, .recap: return 1
+            case .chargeLimit, .download, .export, .devServer, .recap, .cpuHog: return 1
             }
         }
     }
@@ -55,6 +57,8 @@ struct ZenithNotice: Equatable {
         /// Zenith fork: a battery filled to the percentage in the tone, the
         /// percentage large beside it.
         case battery(percent: Int, tone: Tone)
+        /// Zenith fork: an app's icon, by its bundle.
+        case app(URL)
     }
 
     enum Accessory: Equatable {
@@ -67,6 +71,9 @@ struct ZenithNotice: Equatable {
         case checkmark
         /// What a click on the capsule does, as words on a solid pill.
         case action(String)
+        /// Zenith fork: two choices, each a button of its own: the primary
+        /// on a solid pill, the secondary on a quiet one before it.
+        case choice(primary: String, secondary: String)
     }
 
     enum Action: Equatable {
@@ -83,6 +90,9 @@ struct ZenithNotice: Equatable {
         case backUpCards
         /// Joins a meeting by its occurrence (MeetingsService).
         case joinMeeting(String)
+        /// An app using a lot of CPU, by its pid: Quit is the primary choice,
+        /// Ignore the secondary (CpuHogService).
+        case cpuHog(Int32)
     }
 
     let kind: Kind
@@ -148,6 +158,9 @@ struct ZenithNoticeQueue {
         case .workspace: return 30
         // Waits out an open island for a while: the call is still ahead.
         case .meeting: return 3 * 60
+        // Waits out a full screen app or an open island; withdrawn sooner
+        // once the app calms down or quits (CpuHogService).
+        case .cpuHog: return 10 * 60
         }
     }
 
@@ -236,6 +249,8 @@ enum ZenithNoticeKey {
     static func workspace(_ id: String) -> String { "workspace." + id }
     /// One meeting's occurrence, so it is announced once.
     static func meeting(_ id: String) -> String { "meeting." + id }
+    /// One launch of an app using a lot of CPU.
+    static func cpuHog(_ pid: Int32) -> String { "cpuhog.\(pid)" }
 }
 
 // MARK: - Battery
@@ -500,6 +515,8 @@ enum ZenithNoticeTiming {
         case .workspace: return 6
         // Long enough to finish a sentence and reach for Join.
         case .meeting: return 12
+        // Long enough to read it and choose Quit or Ignore.
+        case .cpuHog: return 8
         default: return 4
         }
     }

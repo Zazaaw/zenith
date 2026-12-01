@@ -246,6 +246,26 @@ final class ZenithNoticeCenter: ObservableObject {
                              glyph: .symbol(symbol, .hex(tint)), accessory: .action(join), action: .joinMeeting(id)))
     }
 
+    /// Zenith fork: an app using a lot of CPU for a while (CpuHogService,
+    /// worded by CpuHogFormat.notice): its icon, "WhatsApp is using 32% CPU",
+    /// how long below, and Quit and Ignore as two buttons. A click elsewhere
+    /// on the capsule lets it go.
+    func cpuHogSpotted(_ notice: ZenithNotice) {
+        guard CpuHogSupport.isEnabled() else { return }
+        enqueue(notice)
+    }
+
+    /// Zenith fork: what waits for an app that calmed down or quit is no
+    /// longer news; the one on screen goes too once its app has quit.
+    func cpuHogsChanged(hogging: Set<Int32>, running: Set<Int32>) {
+        func pid(_ notice: ZenithNotice) -> Int32? {
+            if case .cpuHog(let pid) = notice.action { return pid }
+            return nil
+        }
+        queue.removeAll { notice in pid(notice).map { !hogging.contains($0) } ?? false }
+        if let shown = notice, let shownPid = pid(shown), !running.contains(shownPid) { dismiss(quickly: true) }
+    }
+
     private static func reading(_ power: PowerReading) -> ZenithBatteryReading {
         ZenithBatteryReading(percent: power.chargePercent, external: power.externalConnected, charging: power.isCharging)
     }
@@ -609,8 +629,27 @@ final class ZenithNoticeCenter: ObservableObject {
             dismiss(quickly: true)
             DispatchQueue.main.async { MeetingsService.shared.join(id) }
             return
+        case .cpuHog:
+            // Zenith fork: Quit and Ignore are buttons of their own; the
+            // capsule itself only lets the notice go.
+            break
         }
         dismiss(quickly: true)
+    }
+
+    /// Zenith fork: one of a notice's two choices (`Accessory.choice`), then
+    /// the notice goes.
+    func choose(primary: Bool) {
+        guard let shown = notice, phase == .growing || phase == .shown else { return }
+        dismiss(quickly: true)
+        switch shown.action {
+        case .cpuHog(let pid):
+            DispatchQueue.main.async {
+                if primary { CpuHogService.shared.quit(pid) } else { CpuHogService.shared.ignore(pid) }
+            }
+        default:
+            break
+        }
     }
 
     private func installMouseMonitors() {
@@ -692,6 +731,7 @@ final class ZenithNoticeCenter: ObservableObject {
             case .recap: return !RecapSettings.current(in: defaults).enabled
             case .workspace: return false
             case .meeting: return !MeetingsSettings.current(in: defaults).enabled
+            case .cpuHog: return !CpuHogSupport.isEnabled(in: defaults)
             }
         }
     }

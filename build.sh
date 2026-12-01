@@ -753,6 +753,9 @@ if (( TEST )); then
         # Zenith fork: Meetings' link parser, schedule and call tracker, and its words.
         Sources/Vorssaint/Services/Meetings/MeetingsSupport.swift
         Sources/Vorssaint/Services/Notch/CapsLockIslandSupport.swift
+        # Zenith fork: the notice for an app using a lot of CPU, its rule and its words.
+        Sources/Vorssaint/Services/CpuHog/CpuHogSupport.swift
+        Sources/Vorssaint/Core/ZenithCpuHogStrings.swift
         Sources/Vorssaint/Core/ZenithMeetingsStrings.swift
         # Zenith fork: Orbit wave 2, Remove Background, the Emoji Picker and the Calculator.
         Sources/Vorssaint/Services/RemoveBackground/RemoveBackgroundSupport.swift
