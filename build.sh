@@ -774,6 +774,14 @@ if (( TEST )); then
         Sources/Vorssaint/Services/PrivacyBlur/PrivacyBlurSupport.swift
         Sources/Vorssaint/Services/PrivacyBlur/PrivacyBlurItems.swift
         Sources/Vorssaint/Core/ZenithPrivacyBlurStrings.swift
+        # Zenith fork: LocalSend's protocol, transfers on the loopback, identity and words.
+        Sources/Vorssaint/Services/LocalSend/LocalSendSupport.swift
+        Sources/Vorssaint/Services/LocalSend/LocalSendHTTPSupport.swift
+        Sources/Vorssaint/Services/LocalSend/LocalSendHTTP.swift
+        Sources/Vorssaint/Services/LocalSend/LocalSendIdentity.swift
+        Sources/Vorssaint/Services/LocalSend/LocalSendReceiver.swift
+        Sources/Vorssaint/Services/LocalSend/LocalSendSender.swift
+        Sources/Vorssaint/Core/ZenithLocalSendStrings.swift
         # Zenith fork: Orbit, the Features page's catalog, its words and its icons.
         Sources/Vorssaint/UI/Settings/OrbitCatalog.swift
         Sources/Vorssaint/Core/ZenithOrbitStrings.swift

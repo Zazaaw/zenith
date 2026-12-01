@@ -39,6 +39,7 @@ struct ZenithDropZonesView: View {
     private var selectedTarget: NotchDropTarget? {
         if let photo = service.photoDropTarget { return photo }
         if service.targetsAirDrop { return .airDrop }
+        if service.targetsLocalSend { return .localSend } // Zenith fork
         if service.targetsMediaDrop { return .media }
         return service.offersFilesDrop ? .files : nil
     }
@@ -50,6 +51,7 @@ struct ZenithDropZonesView: View {
         switch target {
         case .files, .overlay: (available, note) = (true, nil)
         case .airDrop: (available, note) = (service.airDropAvailable, nil)
+        case .localSend: (available, note) = (service.localSendAvailable, nil) // Zenith fork
         case .media: (available, note) = (archives.canAcceptMediaDrop, l10n.s.mediaRunning)
         case .transform, .removeBackground: (available, note) = (photos.canAcceptDrop, photoText.busy)
         }

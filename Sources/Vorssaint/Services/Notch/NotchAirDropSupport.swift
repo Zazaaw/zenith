@@ -3,11 +3,11 @@
 
 import AppKit
 
-/// Where files dragged onto the open island land. Zenith adds AirDrop beside
-/// upstream's two targets: the shelf (Files) and Optimize media, and, for
-/// images, the photo actions (NotchPhotoActionsSupport) and the design
-/// overlay (DesignOverlaySupport). The raw values name them in the drop
-/// zones' stored order (ZenithDropZones), so they stay as they are.
+/// Where files dragged onto the open island land. Zenith adds AirDrop and
+/// LocalSend beside upstream's two targets: the shelf (Files) and Optimize
+/// media, and, for images, the photo actions (NotchPhotoActionsSupport) and
+/// the design overlay (DesignOverlaySupport). The raw values name them in the
+/// drop zones' stored order (ZenithDropZones), so they stay as they are.
 enum NotchDropTarget: String, CaseIterable {
     case files
     case airDrop
@@ -15,6 +15,8 @@ enum NotchDropTarget: String, CaseIterable {
     case transform
     case removeBackground
     case overlay
+    /// Zenith fork: files sent to a nearby device over LocalSend.
+    case localSend
 
     /// The targets only an image drag gets, which follow the others.
     var isPhotoAction: Bool { self == .transform || self == .removeBackground || self == .overlay }
@@ -34,8 +36,14 @@ enum NotchAirDropSupport {
 
     /// The same, with the photo targets an image drag gets after the others.
     static func targets(files: Bool, airDrop: Bool, media: Bool, photo: [NotchDropTarget]) -> [NotchDropTarget] {
-        (files ? [.files] : []) + (airDrop ? [.airDrop] : []) + (media ? [.media] : [])
-            + photo.filter(\.isPhotoAction)
+        targets(files: files, airDrop: airDrop, localSend: false, media: media, photo: photo)
+    }
+
+    /// Zenith fork: with LocalSend's zone, which any file drag gets beside AirDrop.
+    static func targets(files: Bool, airDrop: Bool, localSend: Bool, media: Bool,
+                        photo: [NotchDropTarget]) -> [NotchDropTarget] {
+        (files ? [.files] : []) + (airDrop ? [.airDrop] : []) + (localSend ? [.localSend] : [])
+            + (media ? [.media] : []) + photo.filter(\.isPhotoAction)
     }
 
     /// The target under `point`, among the tiles the chooser draws across the
@@ -73,5 +81,13 @@ enum NotchAirDropSupport {
         NSApp.activate(ignoringOtherApps: true)
         service.perform(withItems: urls)
         return true
+    }
+}
+
+/// Zenith fork: LocalSend's drop zone, offered for any file drag while
+/// LocalSend is on and its zone is (Settings › Shelf › Drop zones).
+enum LocalSendDropZone {
+    static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        LocalSendDefaults.isEnabled(in: defaults) && ZenithDropZones.current(in: defaults).isOn(.localSend)
     }
 }
