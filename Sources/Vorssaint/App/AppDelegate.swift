@@ -202,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         AppLockService.launch() // Zenith fork: App Lock, watching the workspace only while on
         PrivacyBlurService.launch() // Zenith fork: Privacy, nothing watched while it is off
         LidFoldService.launch() // Zenith fork: Lid Fold, the sensor only while it is on, capture only while folding
+        LocalSendService.launch() // Zenith fork: nothing listens or announces while it is off
         if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
             MaxCapacityProbe.shared.refreshIfStale()
         }
@@ -359,6 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         CommandBarService.shared.restoreBorrowedInputSource()
         MenuBarHiderService.shared.prepareForTermination() // Zenith fork
         FaceUnlockRuntime.shared.terminate() // Zenith fork: the session locks on quit
+        LocalSendService.shared.prepareForTermination() // Zenith fork: no half-received file stays behind
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.
         endStartupWatch()

@@ -32,7 +32,7 @@ enum OrbitCatalogTests {
                                     .removeBackground, .emojiPicker, .calculator, // Orbit wave 2
                                     .appLock, // App Lock
                                     .privacyBlur, // Privacy
-                                    .lidFold] && pages.count == 15, // Lid Fold
+                                    .lidFold, .localSend] && pages.count == 16, // Lid Fold, LocalSend
                      "every Zenith page appears exactly once: \(pages)")
         suite.expect(items.count == AppFeature.allCases.count + pages.count,
                      "Orbit lists the hub's features and Zenith's pages, nothing else")
@@ -64,7 +64,7 @@ enum OrbitCatalogTests {
             "Camera Preview", "Wallpaper", "Scratchpad", "Screenshot", "Screen Recording", "Text Capture", "Color Picker",
             "Dock", "Window Layout", "Clipboard", "System Monitor", "Fan Control", "Dynamic Island", "Calendar",
             "Notifications", "Music", "Timer", "Agents", "Downloads", "Watch", "Lock Screen", "Remove Background",
-            "Emoji Picker", "Calculator", "App Lock", "Privacy Blur", "Lid Fold",
+            "Emoji Picker", "Calculator", "App Lock", "Privacy Blur", "Lid Fold", "LocalSend",
         ]
         let unresolved = settingsPages.filter { OrbitIcons.named($0)?.name != $0 }
         suite.expect(unresolved.isEmpty, "every Settings page has an Orbit icon under its name (missing: \(unresolved))")
@@ -88,6 +88,11 @@ enum OrbitCatalogTests {
             .page(.removeBackground), .page(.emojiPicker), .page(.calculator), // Orbit wave 2
         ]), "Our Picks holds the curated list")
         suite.expect(OrbitCatalog.item(OrbitCatalog.featured) != nil, "the banner features a catalog item")
+        let localSend = OrbitCatalog.item(.page(.localSend))
+        suite.expect(localSend?.category == .files && localSend?.iconName == "LocalSend"
+                        && localSend?.switchKey == LocalSendDefaults.enabled && localSend?.switchDefault == false
+                        && localSend?.permissions.isEmpty == true && localSend?.requires == nil,
+                     "LocalSend sits on the Files shelf, off until its page turns it on")
         let privacyBlur = OrbitCatalog.item(.page(.privacyBlur))
         suite.expect(privacyBlur?.category == .privacy && privacyBlur?.switchKey == PrivacyBlurDefaults.enabled
                         && privacyBlur?.switchDefault == false && privacyBlur?.permissions == [.accessibility],

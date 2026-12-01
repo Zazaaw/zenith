@@ -49,6 +49,9 @@ final class ZenithNoticeCenter: ObservableObject {
     private var dismissWork: DispatchWorkItem?
     private var retryWork: DispatchWorkItem?
     private var shownAt: TimeInterval = 0
+    /// Zenith fork: whether a LocalSend request leaving unanswered declines
+    /// (its time ran out, a click elsewhere) or asks again (it made way).
+    private var lapseDeclines = true
     private var hoveredUntil: TimeInterval = 0
     private var mouseMonitors: [Any] = []
     private var islandSubscriptions: Set<AnyCancellable> = []
@@ -275,6 +278,41 @@ final class ZenithNoticeCenter: ObservableObject {
         if let shown = notice, let shownPid = pid(shown), !running.contains(shownPid) { dismiss(quickly: true) }
     }
 
+    /// Zenith fork: a device offering files over LocalSend (LocalSendService):
+    /// "Pixel 8 wants to send 3 files", the first name and the size below,
+    /// and Decline and Accept as two buttons. Leaving it unanswered declines;
+    /// making way for the island or a more urgent notice asks again.
+    func localSendRequest(id: String, title: String, subtitle: String, symbol: String, accept: String, decline: String) {
+        guard !ZenithQuiet.isOn else { return }
+        enqueue(ZenithNotice(kind: .localSendRequest, key: ZenithNoticeKey.localSendRequest(id), title: title,
+                             subtitle: subtitle, glyph: .symbol(symbol, .hex(Self.localSendTint)),
+                             accessory: .choice(primary: accept, secondary: decline), action: .localSendRequest(id)))
+    }
+
+    /// Zenith fork: the sender gave up (or LocalSend turned off): its
+    /// request is no longer a question.
+    func localSendWithdrawn(_ id: String) {
+        let key = ZenithNoticeKey.localSendRequest(id)
+        queue.removeAll { $0.key == key }
+        if notice?.key == key {
+            lapseDeclines = false
+            dismiss(quickly: true)
+        }
+    }
+
+    /// Zenith fork: a LocalSend transfer ended: "3 files from Pixel 8" and
+    /// where they are, a click showing them in Finder; or how a send went.
+    func localSendFinished(key: String, title: String, subtitle: String, symbol: String, tone: ZenithNotice.Tone,
+                           reveal: URL?, selecting files: [URL]) {
+        guard !ZenithQuiet.isOn else { return }
+        let action: ZenithNotice.Action = files.count > 1 ? .revealFiles(files) : reveal.map { .reveal($0) } ?? .none
+        enqueue(ZenithNotice(kind: .localSend, key: ZenithNoticeKey.localSend(key), title: title, subtitle: subtitle,
+                             glyph: .symbol(symbol, tone), accessory: .none, action: action))
+    }
+
+    /// LocalSend's blue, the Orbit icon's own.
+    static let localSendTint: UInt32 = 0x60A5FA
+
     private static func reading(_ power: PowerReading) -> ZenithBatteryReading {
         ZenithBatteryReading(percent: power.chargePercent, external: power.externalConnected, charging: power.isCharging)
     }
@@ -341,7 +379,10 @@ final class ZenithNoticeCenter: ObservableObject {
             revision += 1
             scheduleDismissal(after: incoming.duration)
         case .preempts:
-            if phase == .shown || phase == .growing { dismiss(quickly: true) }
+            if phase == .shown || phase == .growing {
+                lapseDeclines = false // Zenith fork: a LocalSend request asks again afterwards
+                dismiss(quickly: true)
+            }
         case .queued, .coalesced:
             break
         }
@@ -538,6 +579,16 @@ final class ZenithNoticeCenter: ObservableObject {
     }
 
     private func finish() {
+        // Zenith fork: a LocalSend request that leaves without Accept or
+        // Decline declines, unless it only made way; an answered one is
+        // already settled and this does nothing.
+        if case .localSendRequest(let id) = notice?.action {
+            let declines = lapseDeclines
+            DispatchQueue.main.async {
+                if declines { LocalSendService.shared.requestLapsed(id) } else { LocalSendService.shared.requestInterrupted(id) }
+            }
+        }
+        lapseDeclines = true
         panel?.orderOut(nil)
         islandSubscriptions.removeAll()
         stopLowPowerObserver()
@@ -561,12 +612,14 @@ final class ZenithNoticeCenter: ObservableObject {
             .dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] expanded, peeking, drag, fullscreen in
                 guard expanded || peeking || drag || fullscreen else { return }
+                self?.lapseDeclines = false // Zenith fork: a LocalSend request asks again afterwards
                 self?.dismiss(quickly: true)
             }.store(in: &islandSubscriptions)
         island.$notice.dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] shown in
                 // A burst grows the island itself; the capsule never stays over it.
                 guard let shown, shown.event.priority >= 3 || shown.zenith != nil else { return }
+                self?.lapseDeclines = false // Zenith fork: a LocalSend request asks again afterwards
                 self?.dismiss(quickly: true)
             }.store(in: &islandSubscriptions)
         if case .lowPower = notice?.accessory { startLowPowerObserver() }
@@ -642,6 +695,14 @@ final class ZenithNoticeCenter: ObservableObject {
             // Zenith fork: Quit and Ignore are buttons of their own; the
             // capsule itself only lets the notice go.
             break
+        case .localSendRequest:
+            // Zenith fork: only Accept and Decline answer; a click on the
+            // rest of the capsule leaves the question standing.
+            return
+        case .revealFiles(let urls):
+            // Zenith fork: files a LocalSend transfer saved.
+            let present = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+            if !present.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(present) }
         }
         dismiss(quickly: true)
     }
@@ -656,6 +717,9 @@ final class ZenithNoticeCenter: ObservableObject {
             DispatchQueue.main.async {
                 if primary { CpuHogService.shared.quit(pid) } else { CpuHogService.shared.ignore(pid) }
             }
+        case .localSendRequest(let id):
+            // Zenith fork: answered before the capsule's leaving would decline it.
+            LocalSendService.shared.answer(id, accept: primary)
         default:
             break
         }
@@ -742,6 +806,7 @@ final class ZenithNoticeCenter: ObservableObject {
             case .meeting: return !MeetingsSettings.current(in: defaults).enabled
             case .pocketExpiry: return !PocketExpiryRules.remindersOn(in: defaults)
             case .cpuHog: return !CpuHogSupport.isEnabled(in: defaults)
+            case .localSendRequest, .localSend: return !LocalSendDefaults.isEnabled(in: defaults)
             }
         }
     }

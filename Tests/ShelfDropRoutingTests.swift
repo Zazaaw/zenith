@@ -68,6 +68,12 @@ enum ShelfDropRoutingContract {
         var offersFilesDrop = false
         var offersAirDrop = false
         var airDropAvailable = false
+        // Zenith fork: LocalSend's drop zone; off unless a test turns it on.
+        var acceptsLocalSendDrop = false
+        var localSendReady = false
+        var targetsLocalSend = false
+        var offersLocalSend = false
+        var localSendAvailable = false
         // Zenith fork: photo actions; off unless a test turns them on.
         var acceptsPhotoDrop = false
         var offersPhotoTargets: [NotchDropTarget] = []
@@ -111,6 +117,16 @@ enum ShelfDropRoutingContract {
             return canAcceptDrop
         }
         func hide() { hides += 1 }
+    }
+    /// Zenith fork: LocalSend's send panel as the drop path sees it.
+    final class LocalSendService {
+        static var shared = LocalSendService()
+        var accepts = true
+        var sent: [[URL]] = []
+        func beginSending(_ urls: [URL]) -> Bool {
+            sent.append(urls)
+            return accepts
+        }
     }
     /// Zenith fork: the design overlay as the drop path sees it (DesignOverlayTests).
     final class DesignOverlayService {
@@ -225,6 +241,54 @@ enum ShelfDropRoutingTests {
         Context.AppFeature.shelf.isAvailable = true
         Context.UserDefaults.standard.enabled = true
         mediaDrops(suite)
+        localSendDrops(suite)
+    }
+
+    /// Zenith fork: LocalSend's zone hands the files to its send panel and
+    /// gets the island out of the way; never offered while LocalSend is off.
+    private static func localSendDrops(_ suite: TestSuite) {
+        let board = NSPasteboard.withUniqueName()
+        defer {
+            board.releaseGlobally()
+            Context.LocalSendService.shared = Context.LocalSendService()
+            Context.ShelfService.shared = Context.ShelfService()
+        }
+        Context.ShelfService.shared = Context.ShelfService()
+        Context.LocalSendService.shared = Context.LocalSendService()
+        let file = URL(fileURLWithPath: "/tmp/zenith-localsend-drop/notes.pdf")
+        board.clearContents()
+        board.writeObjects([file as NSURL])
+
+        let off = Context.Notch()
+        off.beginFileDrop(board)
+        suite.expect(!off.offersLocalSend && !off.targetsLocalSend, "LocalSend off, no zone")
+        off.endFileDrop()
+
+        let notch = Context.Notch()
+        notch.acceptsLocalSendDrop = true
+        notch.localSendReady = true
+        notch.beginFileDrop(board)
+        suite.expect(notch.choosingFileDropDestination && notch.offersLocalSend && notch.localSendAvailable,
+                     "a file drag offers LocalSend once it is on")
+        let targets = ZenithDropZones.current().arranged(NotchAirDropSupport.targets(
+            files: notch.offersFilesDrop, airDrop: notch.offersAirDrop, localSend: notch.offersLocalSend,
+            media: notch.offersMediaDrop, photo: notch.offersPhotoTargets))
+        let content = notch.geometry.contentSize(for: notch.surfaceSize)
+        let left = notch.surfaceSize.width / 2 - content.width / 2
+        let column = CGFloat(targets.firstIndex(of: .localSend) ?? 0)
+        let point = CGPoint(x: left + content.width * (column + 0.5) / CGFloat(max(1, targets.count)), y: 10)
+        suite.expect(notch.updateFileDrop(at: point) && notch.targetsLocalSend && !notch.targetsAirDrop,
+                     "pointing at its tile aims the drop at LocalSend (\(targets))")
+        notch.localSendAvailable = false
+        suite.expect(!notch.updateFileDrop(at: point), "a LocalSend not listening yet takes no drop")
+        notch.localSendAvailable = true
+        _ = notch.updateFileDrop(at: point)
+        let collapses = notch.collapses
+        suite.expect(notch.accept(board) && Context.LocalSendService.shared.sent == [[file]]
+                        && notch.collapses == collapses + 1 && Context.ShelfService.shared.ordinaryAccepts == 0,
+                     "the drop opens LocalSend's panel with the files, not the shelf, and the island steps aside")
+        suite.expect(!notch.offersLocalSend && !notch.targetsLocalSend && !notch.localSendAvailable,
+                     "the drop clears the zone")
     }
 
     /// Zenith fork: images get Transform and Remove Background after the other zones.

@@ -66,6 +66,7 @@ enum SettingsSidebarGroup: Int, CaseIterable, Identifiable {
         case .lidFold: return .system // Zenith fork: the desktop folds with the lid
         case .cleaner, .uninstaller, .homebrew, .appUpdates, .killProcess, .portManager: return .apps
         case .remote, .pocket, .faceUnlock, .batteries: return .devices
+        case .localSend: return .devices // Zenith fork
         case .appLock: return .privacy // Zenith fork: App Lock
         case .privacyBlur: return .privacy // Zenith fork
         case .meetings, .translate, .mechakey,

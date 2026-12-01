@@ -33,6 +33,7 @@ enum SettingsPage: Hashable, CaseIterable {
     case screenRecording, textCapture, colorPicker, cameraPreview
     case appLock // Zenith fork: App Lock, in the Privacy group
     case lidFold // Zenith fork: the desktop folds away as the lid closes, in the System group
+    case localSend // Zenith fork: files with phones and PCs nearby, in the Devices group
 }
 
 /// Stable, non-localized identities for destinations inside shared Settings
@@ -109,6 +110,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case zenithPrivacyBlur, zenithPrivacyBlurApps, zenithPrivacyBlurRegions, zenithPrivacyBlurReveal, // Zenith fork
          zenithPrivacyBlurKeys, zenithPrivacyBlurSharing
     case zenithLidFold, zenithLidFoldLid, zenithLidFoldLook, zenithLidFoldMore // Zenith fork: Lid Fold
+    case zenithLocalSend, zenithLocalSendThisMac, zenithLocalSendReceiving, zenithLocalSendSending // Zenith fork
 
     var page: SettingsPage {
         switch self {
@@ -165,6 +167,8 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .zenithPrivacyBlur, .zenithPrivacyBlurApps, .zenithPrivacyBlurRegions, .zenithPrivacyBlurReveal,
              .zenithPrivacyBlurKeys, .zenithPrivacyBlurSharing: return .privacyBlur // Zenith fork
         case .zenithLidFold, .zenithLidFoldLid, .zenithLidFoldLook, .zenithLidFoldMore: return .lidFold // Zenith fork
+        case .zenithLocalSend, .zenithLocalSendThisMac, .zenithLocalSendReceiving,
+             .zenithLocalSendSending: return .localSend // Zenith fork
         case .zenithAppearanceTheme, .zenithAppearanceMotion, .zenithAppearanceGlass, .zenithAppearanceBattery: return .appearance
         case .zenithDropZones, .zenithWatermark: return .shelf
         case .zenithDesignOverlay, .zenithBeautify: return .screenshot
@@ -684,7 +688,8 @@ enum FeatureVisibilitySupport {
              .removeBackground, .emojiPicker, .calculator, // Zenith fork: Orbit wave 2
              .appLock, // Zenith fork: App Lock
              .privacyBlur, // Zenith fork: Privacy
-             .lidFold: // Zenith fork: Lid Fold
+             .lidFold, // Zenith fork: Lid Fold
+             .localSend: // Zenith fork: LocalSend
             return []
         }
     }

@@ -26,6 +26,7 @@ extension NotchDropTarget {
         case .transform: return ZenithStrings.photoActions(language).transform
         case .removeBackground: return ZenithStrings.photoActions(language).removeBackground
         case .overlay: return ZenithStrings.designOverlay(language).dropZone
+        case .localSend: return ZenithStrings.localSend(language).dropZone
         }
     }
 
@@ -33,7 +34,7 @@ extension NotchDropTarget {
     func zenithShortTitle(_ language: AppLanguage) -> String {
         let text = ZenithStrings.dropZones(language)
         switch self {
-        case .files, .airDrop, .overlay: return zenithTitle(language)
+        case .files, .airDrop, .overlay, .localSend: return zenithTitle(language)
         case .media: return text.optimizeShort
         case .transform: return text.transformShort
         case .removeBackground: return text.removeBackgroundShort
@@ -50,6 +51,7 @@ extension NotchDropTarget {
         case .transform: return text.transformWhen
         case .removeBackground: return text.removeBackgroundWhen
         case .overlay: return text.overlayWhen
+        case .localSend: return ZenithStrings.localSend(language).dropZoneWhen
         }
     }
 
@@ -62,6 +64,7 @@ extension NotchDropTarget {
         case .transform: return "photo.stack"
         case .removeBackground: return "person.and.background.dotted"
         case .overlay: return DesignOverlaySupport.dropSymbol
+        case .localSend: return "paperplane"
         }
     }
 
@@ -76,6 +79,7 @@ extension NotchDropTarget {
         case .transform: return 0x818CF8        // indigo
         case .removeBackground: return 0xF472B6 // pink
         case .overlay: return 0x22D3EE          // cyan, the capture tools'
+        case .localSend: return 0x60A5FA        // blue, LocalSend's Orbit icon
         }
     }
 }
@@ -101,7 +105,10 @@ struct ZenithDropZones: Equatable {
     static let automatic = "auto"
     static let defaultsKey = DefaultsKey.zenithDropZones
     /// The island's order before it could be chosen.
-    static let defaultOrder: [NotchDropTarget] = [.files, .airDrop, .media, .transform, .removeBackground, .overlay]
+    /// Zenith fork: LocalSend's zone came later and joins at the end, as it
+    /// does in a list stored before it.
+    static let defaultOrder: [NotchDropTarget] = [.files, .airDrop, .media, .transform, .removeBackground, .overlay,
+                                                  .localSend]
     /// A drag of any kind lands on one of these, so one of them always stays on.
     static let anyFileTargets: [NotchDropTarget] = [.files, .airDrop]
     private static let offSuffix = ":off"
@@ -133,7 +140,8 @@ struct ZenithDropZones: Equatable {
             case .airDrop: on = airDrop
             case .transform, .removeBackground: on = photoActions
             case .overlay: on = overlay
-            case .files, .media: on = true
+            // Zenith fork: offered only while LocalSend itself is on.
+            case .files, .media, .localSend: on = true
             }
             return Entry(name: target.rawValue, isOn: on)
         })
@@ -233,10 +241,11 @@ struct ZenithDropZones: Equatable {
     /// on the Files page), and an image's own zones while the island shows
     /// its Files page.
     func targets(for drag: ZenithDropDrag, shelf: Bool = true, mediaTools: Bool = true,
-                 filesPage: Bool = true, overlayAvailable: Bool = true) -> [NotchDropTarget] {
+                 filesPage: Bool = true, overlayAvailable: Bool = true, localSend: Bool = false) -> [NotchDropTarget] {
         let images = filesPage ? imageTargets(imageCount: drag.images, overlayAvailable: overlayAvailable) : []
         return arranged(NotchAirDropSupport.targets(files: shelf && isOn(.files),
                                                     airDrop: drag.files && isOn(.airDrop),
+                                                    localSend: localSend && drag.files && isOn(.localSend),
                                                     media: shelf && mediaTools && drag.media && isOn(.media),
                                                     photo: images))
     }

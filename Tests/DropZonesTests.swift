@@ -39,15 +39,16 @@ enum DropZonesTests {
                         && NotchDropTarget.allCases.allSatisfy(standard.isOn)
                         && standard == .standard && ZenithDropZones(encoded: nil) == .standard,
                      "unchanged, every zone is on in the island’s old order")
-        suite.expect(ZenithDropZones.defaultOrder == [.files, .airDrop, .media, .transform, .removeBackground, .overlay]
+        suite.expect(ZenithDropZones.defaultOrder == [.files, .airDrop, .media, .transform, .removeBackground, .overlay,
+                                                      .localSend] // Zenith fork: LocalSend joins at the end
                         && Set(ZenithDropZones.defaultOrder) == Set(NotchDropTarget.allCases),
                      "the old order names every target once")
         let parsed = ZenithDropZones(encoded: " media,files:off, later ,airDrop,media,,transform:off")
-        suite.expect(parsed.order == [.media, .files, .airDrop, .transform, .removeBackground, .overlay],
+        suite.expect(parsed.order == [.media, .files, .airDrop, .transform, .removeBackground, .overlay, .localSend],
                      "a stored list is read in order, without repeats or blanks, the zones it misses after it: \(parsed.order)")
         suite.expect(!parsed.isOn(.files) && !parsed.isOn(.transform) && parsed.isOn(.media) && parsed.isOn(.removeBackground),
                      "the zones marked off read off, the others and the new ones on")
-        suite.expect(parsed.encoded == "media,files:off,later,airDrop,transform:off,removeBackground,overlay"
+        suite.expect(parsed.encoded == "media,files:off,later,airDrop,transform:off,removeBackground,overlay,localSend"
                         && ZenithDropZones(encoded: parsed.encoded) == parsed,
                      "a name from a newer version keeps its place and the list reads back the same: \(parsed.encoded)")
         let off = standard.setting(.removeBackground, on: false)
@@ -55,27 +56,28 @@ enum DropZonesTests {
                         && off.setting(.removeBackground, on: true) == standard,
                      "each zone switches on its own, Remove Background apart from Transform")
         suite.expect(NotchDropTarget.allCases.map(\.rawValue)
-                        == ["files", "airDrop", "media", "transform", "removeBackground", "overlay"],
+                        == ["files", "airDrop", "media", "transform", "removeBackground", "overlay", "localSend"],
                      "the stored names stay as they were")
     }
 
     private static func ordering(_ suite: TestSuite) {
         let standard = ZenithDropZones.standard
         let moved = standard.moving(.overlay, to: 0)
-        suite.expect(moved.order == [.overlay, .files, .airDrop, .media, .transform, .removeBackground],
+        suite.expect(moved.order == [.overlay, .files, .airDrop, .media, .transform, .removeBackground, .localSend],
                      "a zone moves to a new place and the rest follow")
         suite.expect(standard.moving(.files, to: 99).order.last == .files && standard.moving(.overlay, to: -4).order.first == .overlay,
                      "a move past either end stops there")
         let off = standard.setting(.transform, on: false).moving(.transform, to: 0)
         suite.expect(off.order.first == .transform && !off.isOn(.transform),
                      "a zone keeps its switch when it moves")
-        let permuted: [NotchDropTarget] = [.removeBackground, .transform, .overlay, .media, .airDrop, .files]
+        let permuted: [NotchDropTarget] = [.removeBackground, .localSend, .transform, .overlay, .media, .airDrop, .files]
         suite.expect(standard.reordering(permuted).order == permuted,
                      "a dragged order is taken whole")
         suite.expect(standard.reordering([.files, .airDrop]) == standard && standard.reordering(permuted + [.files]) == standard,
                      "an order that is not every zone once changes nothing")
         let unknown = ZenithDropZones(encoded: "files,later,airDrop,media,transform,removeBackground,overlay")
-        suite.expect(unknown.moving(.airDrop, to: 0).encoded == "airDrop,later,files,media,transform,removeBackground,overlay",
+        suite.expect(unknown.moving(.airDrop, to: 0).encoded
+                        == "airDrop,later,files,media,transform,removeBackground,overlay,localSend",
                      "a name the app does not know stays in its slot while the zones move around it")
         suite.expect(moved.arranged([.files, .media, .overlay]) == [.overlay, .files, .media]
                         && standard.arranged([.overlay, .files]) == [.files, .overlay],
@@ -94,7 +96,7 @@ enum DropZonesTests {
                      "with AirDrop off, Files has to stay on")
         suite.expect(standard.canTurnOff(.files) && standard.canTurnOff(.airDrop),
                      "with both on, either can go")
-        let onlyFiles = [NotchDropTarget.airDrop, .media, .transform, .removeBackground, .overlay]
+        let onlyFiles = [NotchDropTarget.airDrop, .media, .transform, .removeBackground, .overlay, .localSend]
             .reduce(standard) { $0.setting($1, on: false) }
         suite.expect(onlyFiles.order.filter(onlyFiles.isOn) == [.files],
                      "every image and media zone can be switched off, leaving Files alone")
@@ -173,7 +175,7 @@ enum DropZonesTests {
                      "media files add Optimize media")
         suite.expect(zones.targets(for: .images(3)) == [.files, .airDrop, .media, .transform],
                      "several images add Transform")
-        suite.expect(zones.targets(for: .oneImage) == ZenithDropZones.defaultOrder,
+        suite.expect(zones.targets(for: .oneImage) == ZenithDropZones.defaultOrder.filter { $0 != .localSend },
                      "one image gets every zone, Remove Background and Overlay with it")
         suite.expect(zones.targets(for: .images(NotchPhotoActionsSupport.maximumItems + 1)) == [.files, .airDrop, .media],
                      "more images than Transform takes stay with the other zones")

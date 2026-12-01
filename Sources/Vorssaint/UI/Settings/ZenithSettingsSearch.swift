@@ -39,6 +39,7 @@ enum ZenithSettingsSearch {
         .page(.appLock): AppLockSearch.aliases, // Zenith fork: App Lock
         .page(.privacyBlur): PrivacyBlurSearch.aliases, // Zenith fork: Privacy
         .page(.lidFold): LidFoldSearch.aliases, // Zenith fork: Lid Fold
+        .page(.localSend): LocalSendSearch.aliases, // Zenith fork: LocalSend
         .page(.finderTools): ["finder", "cut paste", "cut and paste", "potong tempel", "pindah file", "rename",
                               "ganti nama", "F2", "dmg", "disk image", "install app", "pasang aplikasi"],
         // The sound and capture tools' own pages.
@@ -89,6 +90,7 @@ enum ZenithSettingsSearch {
         let appLock = ZenithStrings.appLock(language) // App Lock
         let privacyBlur = ZenithStrings.privacyBlur(language) // Privacy
         let lidFold = ZenithStrings.lidFold(language) // Lid Fold
+        let localSend = ZenithStrings.localSend(language) // LocalSend
         let appearance = ZenithStrings.appearancePage(language) // Appearance
         let theme = FeatureStrings.appearance(language) // its Theme keeps General's localized words
         let general = FeatureStrings.generalSettings(language)
@@ -319,6 +321,18 @@ enum ZenithSettingsSearch {
             page(.zenithLidFoldMore, title: lidFold.refocus, icon: "scope",
                  keywords: [lidFold.shade, lidFold.refocusInfo],
                  aliases: ["edge shadow", "sharpen", "focus", "bayangan tepi", "pertajam", "fokus lagi"]),
+            // LocalSend: the switch, this Mac, receiving and sending.
+            page(.zenithLocalSend, title: localSend.enable, icon: "paperplane",
+                 keywords: [localSend.title, localSend.subtitle], aliases: LocalSendSearch.aliases),
+            page(.zenithLocalSendThisMac, title: localSend.deviceName, icon: "laptopcomputer",
+                 keywords: [localSend.thisMacSection, localSend.fingerprint, localSend.encryption],
+                 aliases: ["device name", "alias", "nama perangkat", "sidik jari"]),
+            page(.zenithLocalSendReceiving, title: localSend.receivingSection, icon: "tray.and.arrow.down",
+                 keywords: [localSend.askBefore, localSend.requirePIN, localSend.saveTo],
+                 aliases: ["pin", "downloads", "save folder", "simpan ke", "folder unduhan", "terima file"]),
+            page(.zenithLocalSendSending, title: localSend.sendFiles, icon: "paperplane",
+                 keywords: [localSend.sendingSection, localSend.nearby, localSend.lookAgain],
+                 aliases: ["send to phone", "send to android", "kirim ke hp", "kirim ke android", "kirim file"]),
             // Appearance: the page, then its theme, motion, glass and battery.
             SettingsSearchItem(id: .page(.appearance), destination: FeatureSettingsDestination(.appearance),
                                title: appearance.title, icon: "paintpalette", keywords: [appearance.subtitle],

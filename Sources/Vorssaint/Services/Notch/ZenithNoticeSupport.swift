@@ -29,15 +29,19 @@ struct ZenithNotice: Equatable {
         case pocketExpiry
         /// An app using a lot of CPU for a while, offering Quit and Ignore (CpuHogService).
         case cpuHog
+        /// A device offering files over LocalSend, with Accept and Decline (LocalSendService).
+        case localSendRequest
+        /// A LocalSend transfer that ended: files in, sent, declined or failed.
+        case localSend
 
         /// Higher shows first and may cut a lower one short.
         var priority: Int {
             switch self {
             case .batteryCritical: return 5
             case .batteryLow: return 4
-            case .audio, .card, .workspace, .meeting: return 3
+            case .audio, .card, .workspace, .meeting, .localSendRequest: return 3
             case .charging, .unplugged, .pocketExpiry: return 2
-            case .chargeLimit, .download, .export, .devServer, .recap, .cpuHog: return 1
+            case .chargeLimit, .download, .export, .devServer, .recap, .cpuHog, .localSend: return 1
             }
         }
     }
@@ -95,6 +99,11 @@ struct ZenithNotice: Equatable {
         /// An app using a lot of CPU, by its pid: Quit is the primary choice,
         /// Ignore the secondary (CpuHogService).
         case cpuHog(Int32)
+        /// A LocalSend request, by its session: Accept is the primary choice,
+        /// Decline the secondary; leaving unanswered declines (LocalSendService).
+        case localSendRequest(String)
+        /// Shows files in Finder, selected.
+        case revealFiles([URL])
     }
 
     let kind: Kind
@@ -165,6 +174,10 @@ struct ZenithNoticeQueue {
         // Waits out a full screen app or an open island; withdrawn sooner
         // once the app calms down or quits (CpuHogService).
         case .cpuHog: return 10 * 60
+        // As long as the sender waits for an answer (LocalSendReceiver.askTimeout);
+        // withdrawn sooner when it gives up.
+        case .localSendRequest: return 120
+        case .localSend: return 30
         }
     }
 
@@ -257,6 +270,10 @@ enum ZenithNoticeKey {
     static let pocketExpiry = "pocket-expiry"
     /// One launch of an app using a lot of CPU.
     static func cpuHog(_ pid: Int32) -> String { "cpuhog.\(pid)" }
+    /// One LocalSend request, by its session.
+    static func localSendRequest(_ id: String) -> String { "localsend.request." + id }
+    /// One LocalSend transfer's ending.
+    static func localSend(_ id: String) -> String { "localsend." + id }
 }
 
 // MARK: - Battery
@@ -525,6 +542,10 @@ enum ZenithNoticeTiming {
         case .pocketExpiry: return 8
         // Long enough to read it and choose Quit or Ignore.
         case .cpuHog: return 8
+        // Long enough to see who it is and what, and to choose; leaving it
+        // unanswered declines (LocalSendService).
+        case .localSendRequest: return 30
+        case .localSend: return 5
         default: return 4
         }
     }

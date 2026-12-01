@@ -200,6 +200,9 @@ struct ZenithDropZonesSettingsSection: View {
         switch target {
         case .airDrop:
             return nil
+        case .localSend:
+            // Zenith fork: the zone needs LocalSend itself on.
+            return LocalSendDefaults.isEnabled() ? nil : ZenithStrings.localSend(l10n.language).dropZoneOff
         case .files, .media:
             if !AppFeature.shelf.isAvailable { return AppFeature.shelf.enableReason(l10n) }
             if target == .media, !AppFeature.mediaTools.isAvailable { return AppFeature.mediaTools.enableReason(l10n) }

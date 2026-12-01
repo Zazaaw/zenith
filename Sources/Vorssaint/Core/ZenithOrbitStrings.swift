@@ -264,6 +264,7 @@ struct ZenithOrbitStrings {
         case .appLock: return "App Lock" // Zenith fork
         case .privacyBlur: return "Privacy Blur" // Zenith fork: Privacy
         case .lidFold: return "Lid Fold" // Zenith fork: the desktop folds with the lid
+        case .localSend: return "LocalSend" // Zenith fork
         default: return ""
         }
     }
@@ -285,6 +286,7 @@ struct ZenithOrbitStrings {
         case .appLock: return "Touch ID, your face or your password before an app opens" // Zenith fork
         case .privacyBlur: return "Frost your chats from people looking at the screen" // Zenith fork: Privacy
         case .lidFold: return "Your desktop folds away softly as the lid closes" // Zenith fork
+        case .localSend: return "Swap files with Android phones and PCs on your Wi‑Fi" // Zenith fork
         default: return ""
         }
     }

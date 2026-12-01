@@ -252,6 +252,7 @@ extension CatalogShots {
             },
         ] + pocketExpiryCapsules // Zenith fork: Pocket's expiry (CatalogPocketExpiryShots)
             + cpuHogCapsules // Zenith fork: an app using a lot of CPU
+            + localSendCapsules // Zenith fork: LocalSend's question and endings (CatalogLocalSendShots)
     }
 
     /// Zenith fork: an app using a lot of CPU (CpuHogService), hanging from

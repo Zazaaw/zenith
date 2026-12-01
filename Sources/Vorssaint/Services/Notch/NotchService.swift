@@ -142,6 +142,10 @@ final class NotchService: ObservableObject {
     @Published private(set) var offersFilesDrop = false
     @Published private(set) var offersAirDrop = false
     @Published private(set) var airDropAvailable = false
+    // Zenith fork: LocalSend's drop zone (LocalSendDropZone).
+    @Published private(set) var targetsLocalSend = false
+    @Published private(set) var offersLocalSend = false
+    @Published private(set) var localSendAvailable = false
     // Zenith fork: photo actions for image drags (NotchPhotoActionsSupport).
     @Published private(set) var offersPhotoTargets: [NotchDropTarget] = []
     @Published private(set) var photoDropTarget: NotchDropTarget?
@@ -2689,8 +2693,8 @@ final class NotchService: ObservableObject {
         // Leave file drags to the open media card as they cross the island's
         // edge. The Files page keeps its own Shelf / Optimize destination.
         guard !(directMediaDropWorkspace != nil && pasteboard.types?.contains(.fileURL) == true) else { return false }
-        // Zenith fork: the shelf path, the AirDrop zone or the photo actions.
-        return acceptsShelfDrop || acceptsAirDropDrop || acceptsPhotoDrop
+        // Zenith fork: the shelf path, the AirDrop and LocalSend zones or the photo actions.
+        return acceptsShelfDrop || acceptsAirDropDrop || acceptsLocalSendDrop || acceptsPhotoDrop
     }
 
     /// Upstream's drop path: the island shows Files and the shelf is on.
@@ -2704,6 +2708,14 @@ final class NotchService: ObservableObject {
     var acceptsAirDropDrop: Bool {
         acceptsUserInteraction && captureControls == nil && NotchAirDropSupport.isEnabled
     }
+
+    /// Zenith fork: LocalSend's zone needs neither the shelf nor the Files section, only LocalSend on.
+    var acceptsLocalSendDrop: Bool {
+        acceptsUserInteraction && captureControls == nil && LocalSendDropZone.isEnabled()
+    }
+
+    /// Zenith fork: LocalSend is listening, so the zone's send panel can find devices.
+    var localSendReady: Bool { LocalSendService.shared.status == .ready }
 
     /// Zenith fork: the photo actions live on the Files page, so they need the island to show it.
     /// The design overlay's zone sits beside them.
@@ -2721,15 +2733,20 @@ final class NotchService: ObservableObject {
         offersMediaDrop = acceptsShelfDrop && zones.isOn(.media) && AppFeature.mediaTools.isAvailable
             && NotchFileToolsService.shared.mediaDropContent(for: pasteboard) != nil
         airDropAvailable = offersAirDrop && NotchAirDropSupport.canSend(files)
+        offersLocalSend = acceptsLocalSendDrop && !files.isEmpty // Zenith fork
+        localSendAvailable = offersLocalSend && localSendReady
         // Zenith fork: images also get Transform and, alone, Remove Background.
         offersPhotoTargets = acceptsPhotoDrop ? NotchPhotoActionsService.shared.dropTargets(for: pasteboard) : []
-        guard offersFilesDrop || offersAirDrop || offersMediaDrop || !offersPhotoTargets.isEmpty else { return }
-        // Zenith fork: any file drag offers AirDrop, so the chooser opens for files too.
-        choosingFileDropDestination = offersMediaDrop || offersAirDrop || !offersPhotoTargets.isEmpty
+        guard offersFilesDrop || offersAirDrop || offersLocalSend || offersMediaDrop || !offersPhotoTargets.isEmpty else {
+            return
+        }
+        // Zenith fork: any file drag offers AirDrop (and LocalSend), so the chooser opens for files too.
+        choosingFileDropDestination = offersMediaDrop || offersAirDrop || offersLocalSend || !offersPhotoTargets.isEmpty
         // Before the pointer moves, the leftmost zone is the target: Files when the
         // shelf takes drops, otherwise the first zone in the person's order.
         targetsMediaDrop = dropTargets.first == .media // Zenith fork: the order is chosen in Settings
         targetsAirDrop = dropTargets.first == .airDrop
+        targetsLocalSend = dropTargets.first == .localSend // Zenith fork
         photoDropTarget = dropTargets.first.flatMap { $0.isPhotoAction ? $0 : nil }
         // AirDrop alone may open the Files page the island otherwise hides.
         dropPageForced = !modules.contains(.files)
@@ -2739,6 +2756,7 @@ final class NotchService: ObservableObject {
     private var dropTargets: [NotchDropTarget] {
         // Zenith fork: the zones in the order chosen in Settings › Shelf › Drop zones.
         ZenithDropZones.current().arranged(NotchAirDropSupport.targets(files: offersFilesDrop, airDrop: offersAirDrop,
+                                                                       localSend: offersLocalSend, // Zenith fork
                                                                        media: offersMediaDrop, photo: offersPhotoTargets))
     }
 
@@ -2753,11 +2771,13 @@ final class NotchService: ObservableObject {
             : .files
         if targetsMediaDrop != (target == .media) { targetsMediaDrop = target == .media }
         if targetsAirDrop != (target == .airDrop) { targetsAirDrop = target == .airDrop }
+        if targetsLocalSend != (target == .localSend) { targetsLocalSend = target == .localSend } // Zenith fork
         let photo = target.isPhotoAction ? target : nil // Zenith fork
         if photoDropTarget != photo { photoDropTarget = photo }
         switch target {
         case .files: return true
         case .airDrop: return airDropAvailable
+        case .localSend: return localSendAvailable // Zenith fork
         case .media: return NotchFileToolsService.shared.canAcceptMediaDrop
         case .transform, .removeBackground: return NotchPhotoActionsService.shared.canAcceptDrop // Zenith fork
         case .overlay: return true // Zenith fork: the design overlay takes a new reference at any time
@@ -2769,6 +2789,9 @@ final class NotchService: ObservableObject {
         if changed { choosingFileDropDestination = false }
         if targetsMediaDrop { targetsMediaDrop = false }
         if targetsAirDrop { targetsAirDrop = false }
+        if targetsLocalSend { targetsLocalSend = false } // Zenith fork
+        if offersLocalSend { offersLocalSend = false }
+        if localSendAvailable { localSendAvailable = false }
         if offersMediaDrop { offersMediaDrop = false }
         if offersFilesDrop { offersFilesDrop = false }
         if offersAirDrop { offersAirDrop = false }
@@ -2801,6 +2824,17 @@ final class NotchService: ObservableObject {
                 collapse()
             }
             return sent
+        }
+        if choosingFileDropDestination && targetsLocalSend {
+            // Zenith fork: LocalSend's send panel takes the files; the island gets out of its way.
+            let urls = NotchAirDropSupport.fileURLs(in: pasteboard)
+            let opened = LocalSendService.shared.beginSending(urls)
+            if opened {
+                heldDrag = false
+                dragPlaceholder = false
+                collapse()
+            }
+            return opened
         }
         if choosingFileDropDestination, photoDropTarget == .overlay {
             // Zenith fork: the design overlay takes the image, and the island gets out of its way.
@@ -4178,8 +4212,9 @@ final class NotchService: ObservableObject {
             windowHost?.setHoverHandler { [weak self] in self?.hover($0) }
             panel?.title = FeatureStrings.notch(L10n.shared.language).title
         }
-        // Zenith fork: the AirDrop zone takes drops even when the island hides Files.
-        if (modules.contains(.files) && AppFeature.shelf.isAvailable) || NotchAirDropSupport.isEnabled {
+        // Zenith fork: the AirDrop and LocalSend zones take drops even when the island hides Files.
+        if (modules.contains(.files) && AppFeature.shelf.isAvailable) || NotchAirDropSupport.isEnabled
+            || LocalSendDropZone.isEnabled() {
             windowHost?.setFileDropActions(NotchFileDropActions(
                 canAccept: { [weak self] pasteboard in
                     guard let self, !ShelfService.shared.isInternalDragActive,
@@ -4191,6 +4226,7 @@ final class NotchService: ObservableObject {
                             && AppFeature.mediaTools.isAvailable
                             && NotchFileToolsService.shared.mediaDropContent(for: pasteboard) != nil)
                         || (self.acceptsAirDropDrop && !NotchAirDropSupport.fileURLs(in: pasteboard).isEmpty)
+                        || (self.acceptsLocalSendDrop && !NotchAirDropSupport.fileURLs(in: pasteboard).isEmpty) // Zenith fork
                         || (self.acceptsPhotoDrop && !NotchPhotoActionsService.shared.dropTargets(for: pasteboard).isEmpty)
                 },
                 enter: { [weak self] in self?.beginFileDrop($0) },
@@ -4791,6 +4827,8 @@ final class NotchService: ObservableObject {
                 self?.refreshPresentation()
             }.store(in: &subscriptions)
             NotchDownloadService.shared.onArrival = { [weak self] item in
+                // Zenith fork: LocalSend's own notice tells of the files it brought.
+                if LocalSendService.shared.claimsArrival(item.url) { return }
                 // Zenith fork: a capsule with the file's thumbnail, when its notice is on.
                 if ZenithNoticeCenter.shared.downloadFinished(item.url, name: item.name) {
                     self?.reactMascot(.celebrate)
@@ -6054,6 +6092,8 @@ extension NotchService {
         var offersAirDrop = false
         var offersMediaDrop = false
         var airDropAvailable = false
+        var offersLocalSend = false // Zenith fork
+        var targetsLocalSend = false
         var captureControls: ScreenCaptureSelectionOptions?
         var captureControlsCollapsed = false
         var power = PowerReading()
@@ -6087,6 +6127,9 @@ extension NotchService {
         offersAirDrop = pose.offersAirDrop
         offersMediaDrop = pose.offersMediaDrop
         airDropAvailable = pose.airDropAvailable
+        offersLocalSend = pose.offersLocalSend // Zenith fork
+        localSendAvailable = pose.offersLocalSend
+        targetsLocalSend = pose.targetsLocalSend
         offersPhotoTargets = []
         captureControls = pose.captureControls
         captureControlsCollapsed = pose.captureControlsCollapsed

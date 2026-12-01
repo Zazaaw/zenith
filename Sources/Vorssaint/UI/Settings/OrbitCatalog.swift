@@ -93,7 +93,8 @@ enum OrbitCatalog {
                                         .removeBackground, .emojiPicker, .calculator, // Zenith fork: Orbit wave 2
                                         .appLock, // Zenith fork: App Lock
                                         .privacyBlur, // Zenith fork: Privacy
-                                        .lidFold] // Zenith fork: Lid Fold
+                                        .lidFold, // Zenith fork: Lid Fold
+                                        .localSend] // Zenith fork: LocalSend
 
     /// Every item: the hub's features in their catalog order, then the pages.
     static let items: [OrbitItem] = AppFeature.allCases.map(item(for:)) + pages.compactMap(item(for:))
@@ -173,6 +174,10 @@ enum OrbitCatalog {
         case .lidFold:
             return OrbitItem(id: .page(page), iconName: "Lid Fold", category: .system,
                              switchKey: LidFoldDefaults.enabled, pagePermissions: [.screenRecording])
+        // Zenith fork: LocalSend, on the Files shelf.
+        case .localSend:
+            return OrbitItem(id: .page(page), iconName: "LocalSend", category: .files,
+                             switchKey: LocalSendDefaults.enabled)
         default:
             return nil
         }
