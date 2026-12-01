@@ -47,6 +47,13 @@ struct ZenithNoticeRoot: View {
                 .accessibilityLabel(notice.accessibilityText)
                 .accessibilityAddTraits(notice.action == .none ? [] : .isButton)
                 .accessibilityAction { center.activate() }
+                .accessibilityActions {
+                    // Zenith fork: a notice's two choices, by name.
+                    if case let .choice(primary, secondary) = notice.accessory {
+                        Button(primary) { center.choose(primary: true) }
+                        Button(secondary) { center.choose(primary: false) }
+                    }
+                }
                 .animation(reduceMotion ? nil : IslandMotion.easeInOut(0.22), value: center.revision)
             }
         }
@@ -195,6 +202,15 @@ struct ZenithNoticeContent: View {
                 .foregroundStyle(tone.color)
         case .file(let url):
             ZenithNoticeThumbnail(url: url, image: thumbnail)
+        case .app(let url):
+            // Zenith fork: the app's own icon. Safari and other apps that
+            // live in a cryptex sit behind a link, whose icon has an alias arrow.
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.resolvingSymlinksInPath().path))
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: ZenithNoticeLayout.glyph + 2, height: ZenithNoticeLayout.glyph + 2)
+                .accessibilityHidden(true)
         }
     }
 
@@ -210,6 +226,8 @@ struct ZenithNoticeContent: View {
             ZenithNoticeCheckmark(shown: shown, reduceMotion: reduceMotion)
         case .action(let title):
             ZenithNoticeActionPill(title: title, tint: notice.glyphTint)
+        case let .choice(primary, secondary):
+            ZenithNoticeChoices(primary: primary, secondary: secondary)
         }
     }
 }
@@ -414,6 +432,49 @@ private struct ZenithNoticeActionPill: View {
     }
 }
 
+/// Zenith fork: two choices as buttons of their own, each taking its own
+/// click: the secondary on a quiet pill, the primary on a solid white one
+/// (the island's one solid action).
+private struct ZenithNoticeChoices: View {
+    let primary: String
+    let secondary: String
+    private var center: ZenithNoticeCenter { .shared }
+
+    var body: some View {
+        HStack(spacing: ZenithNoticeMeasure.choiceGap) {
+            Button { center.choose(primary: false) } label: {
+                ZenithNoticeChoiceLabel(title: secondary, solid: false)
+            }
+            .buttonStyle(.plain)
+            Button { center.choose(primary: true) } label: {
+                ZenithNoticeChoiceLabel(title: primary, solid: true)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct ZenithNoticeChoiceLabel: View {
+    let title: String
+    let solid: Bool
+    @State private var hovered = false
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: ZenithNoticeMeasure.choiceFontSize, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(solid ? Color.black.opacity(0.88) : Color.white.opacity(hovered ? 0.95 : 0.8))
+            .padding(.horizontal, ZenithNoticeMeasure.choicePadding)
+            .frame(height: 28)
+            .background(Capsule().fill(solid ? Color.white.opacity(hovered ? 1 : 0.9)
+                                             : Color.white.opacity(hovered ? 0.18 : 0.1)))
+            .contentShape(Capsule())
+            .onHover { hovered = $0 }
+            .animation(IslandMotion.easeOut(0.12), value: hovered)
+    }
+}
+
 private extension ZenithNotice {
     /// The colour the glyph wears, which the action pill matches.
     var glyphTint: Color {
@@ -437,6 +498,10 @@ private struct ZenithNoticeCheckShape: Shape {
 enum ZenithNoticeMeasure {
     static let pillFontSize: CGFloat = 12.5
     static let pillPadding: CGFloat = 14
+    /// Zenith fork: a notice's two choices (`Accessory.choice`).
+    static let choiceFontSize: CGFloat = 12
+    static let choicePadding: CGFloat = 12
+    static let choiceGap: CGFloat = 6
     /// The battery figure's gap, shared with the charging burst's measure.
     static var figureGap: CGFloat { ZenithIslandBurstLayout.figureGap }
 
@@ -483,6 +548,10 @@ enum ZenithNoticeMeasure {
                 + 11 + 6 + pillPadding * 2 + 2
         case .action(let title):
             return ZenithIslandRoom.measure(title, font: .systemFont(ofSize: 12, weight: .semibold)) + 26
+        case let .choice(primary, secondary):
+            let font = NSFont.systemFont(ofSize: choiceFontSize, weight: .semibold)
+            return ZenithIslandRoom.measure(primary, font: font) + ZenithIslandRoom.measure(secondary, font: font)
+                + choicePadding * 4 + choiceGap + 2
         }
     }
 }

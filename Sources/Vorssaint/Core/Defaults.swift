@@ -1028,6 +1028,7 @@ enum DefaultsKey {
     static let notchNoticeCharger = "notchNoticeCharger"
     static let notchNoticeAudio = "notchNoticeAudio"
     static let notchNoticeDownload = "notchNoticeDownload"
+    static let notchNoticeCpuHog = "notchNoticeCpuHog" // an app using a lot of CPU (CpuHogService)
     // Zenith fork: importing camera cards (CardImportService): detection, the base folder and the import defaults.
     static let notchCardImportEnabled = "notchCardImportEnabled"
     static let notchCardImportFolder = "notchCardImportFolder" // "" is ~/Pictures/Imports; a home path keeps its ~
@@ -1863,6 +1864,7 @@ enum Defaults {
         DefaultsKey.notchNoticeCharger: true, // Zenith fork
         DefaultsKey.notchNoticeAudio: true, // Zenith fork
         DefaultsKey.notchNoticeDownload: true, // Zenith fork
+        DefaultsKey.notchNoticeCpuHog: true, // Zenith fork
         DefaultsKey.notchCardImportEnabled: true, // Zenith fork
         DefaultsKey.notchCardImportFolder: "", // Zenith fork
         DefaultsKey.notchCardImportSplitRaw: true, // Zenith fork

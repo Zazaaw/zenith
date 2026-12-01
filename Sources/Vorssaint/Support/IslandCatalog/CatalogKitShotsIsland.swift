@@ -17,7 +17,7 @@ extension CatalogShots {
         let pages: [(String, SettingsPage, NotchSettingsLocation?, [String: Any], CGFloat)] = [
             ("island", .notch, nil, island, 1500),
             ("island-content", .notch, .module(.controls), island, 1300),
-            ("island-activity", .notch, .activity, island, 1900),
+            ("island-activity", .notch, .activity, island, 2020),
             ("island-behavior", .notch, .behavior, with([ZenithMoreOptionsRule.key("notch.behavior"): true]), 1800),
             // The Modules grid, scrolled to, with each module's settings under it.
             ("calendar", .notch, .module(.calendar), island, 1300),

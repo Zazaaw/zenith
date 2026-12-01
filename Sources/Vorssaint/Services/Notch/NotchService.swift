@@ -1503,6 +1503,7 @@ final class NotchService: ObservableObject {
         BatteriesMonitor.shared.syncWithPreferences() // Zenith fork: Batteries scans only while it is on.
         MeetingsService.shared.syncWithPreferences() // Zenith fork: one timer for the next call; listens only near one.
         CapsLockIslandService.shared.syncWithPreferences() // Zenith fork: one modifier-keys monitor, no timer.
+        CpuHogService.shared.syncWithPreferences() // Zenith fork: one 30 s timer for apps using a lot of CPU.
         ClaudeHooksService.shared.syncWithPreferences() // Zenith fork: Claude Code's hooks, while Claude shows.
         followsPointer = displayPreference == .pointer || displayPreference == .all
         showsOnAllDisplays = displayPreference == .all
@@ -1617,6 +1618,7 @@ final class NotchService: ObservableObject {
         BatteriesMonitor.shared.stop() // Zenith fork
         MeetingsService.shared.stop() // Zenith fork
         CapsLockIslandService.shared.stop() // Zenith fork
+        CpuHogService.shared.stop() // Zenith fork
         let cancelCapture = captureControlsCancel
         endCaptureControls()
         cancelCapture?()

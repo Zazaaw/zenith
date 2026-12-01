@@ -27,6 +27,8 @@ struct ZenithNotice: Equatable {
         case meeting
         /// Pocket on the paired iPhone expires within a day, or has (PocketExpiryReminder).
         case pocketExpiry
+        /// An app using a lot of CPU for a while, offering Quit and Ignore (CpuHogService).
+        case cpuHog
 
         /// Higher shows first and may cut a lower one short.
         var priority: Int {
@@ -35,7 +37,7 @@ struct ZenithNotice: Equatable {
             case .batteryLow: return 4
             case .audio, .card, .workspace, .meeting: return 3
             case .charging, .unplugged, .pocketExpiry: return 2
-            case .chargeLimit, .download, .export, .devServer, .recap: return 1
+            case .chargeLimit, .download, .export, .devServer, .recap, .cpuHog: return 1
             }
         }
     }
@@ -57,6 +59,8 @@ struct ZenithNotice: Equatable {
         /// Zenith fork: a battery filled to the percentage in the tone, the
         /// percentage large beside it.
         case battery(percent: Int, tone: Tone)
+        /// Zenith fork: an app's icon, by its bundle.
+        case app(URL)
     }
 
     enum Accessory: Equatable {
@@ -69,6 +73,9 @@ struct ZenithNotice: Equatable {
         case checkmark
         /// What a click on the capsule does, as words on a solid pill.
         case action(String)
+        /// Zenith fork: two choices, each a button of its own: the primary
+        /// on a solid pill, the secondary on a quiet one before it.
+        case choice(primary: String, secondary: String)
     }
 
     enum Action: Equatable {
@@ -85,6 +92,9 @@ struct ZenithNotice: Equatable {
         case backUpCards
         /// Joins a meeting by its occurrence (MeetingsService).
         case joinMeeting(String)
+        /// An app using a lot of CPU, by its pid: Quit is the primary choice,
+        /// Ignore the secondary (CpuHogService).
+        case cpuHog(Int32)
     }
 
     let kind: Kind
@@ -152,6 +162,9 @@ struct ZenithNoticeQueue {
         case .meeting: return 3 * 60
         // A day's notice, in no hurry: it waits out a full screen app or an open island.
         case .pocketExpiry: return 15 * 60
+        // Waits out a full screen app or an open island; withdrawn sooner
+        // once the app calms down or quits (CpuHogService).
+        case .cpuHog: return 10 * 60
         }
     }
 
@@ -242,6 +255,8 @@ enum ZenithNoticeKey {
     static func meeting(_ id: String) -> String { "meeting." + id }
     /// Pocket's expiry: one notice, so "has expired" replaces "expires tomorrow".
     static let pocketExpiry = "pocket-expiry"
+    /// One launch of an app using a lot of CPU.
+    static func cpuHog(_ pid: Int32) -> String { "cpuhog.\(pid)" }
 }
 
 // MARK: - Battery
@@ -508,6 +523,8 @@ enum ZenithNoticeTiming {
         case .meeting: return 12
         // Two lines to read, about something to do later.
         case .pocketExpiry: return 8
+        // Long enough to read it and choose Quit or Ignore.
+        case .cpuHog: return 8
         default: return 4
         }
     }

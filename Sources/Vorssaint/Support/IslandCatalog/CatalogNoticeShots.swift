@@ -74,9 +74,10 @@ extension CatalogShots {
 
     // MARK: Capsules (ZenithNotice)
 
-    static func capsuleNotice(_ id: String, _ make: @escaping @MainActor () -> ZenithNotice) -> CatalogShot {
-        CatalogShot(id: id) {
-            NotchService.shared.catalogPose(pose())
+    static func capsuleNotice(_ id: String, preferences: [String: Any] = [:], geometry: NotchGeometry? = nil,
+                              _ make: @escaping @MainActor () -> ZenithNotice) -> CatalogShot {
+        CatalogShot(id: id, preferences: preferences) {
+            NotchService.shared.catalogPose(pose { if let geometry { $0.geometry = geometry } })
             let center = ZenithNoticeCenter.shared
             center.catalogPose(make())
             return (AnyView(ZenithNoticeRoot(center: center)), center.panelSize)
@@ -250,6 +251,28 @@ extension CatalogShots {
                              accessory: .checkmark)
             },
         ] + pocketExpiryCapsules // Zenith fork: Pocket's expiry (CatalogPocketExpiryShots)
+            + cpuHogCapsules // Zenith fork: an app using a lot of CPU
+    }
+
+    /// Zenith fork: an app using a lot of CPU (CpuHogService), hanging from
+    /// the notch, floating as a pill, and at its longest. System apps, so
+    /// their icons are on every Mac.
+    static var cpuHogCapsules: [CatalogShot] {
+        func hog(_ name: String, _ path: String, percent: Int, minutes: Double) -> ZenithNotice {
+            CpuHogFormat.notice(CpuHogFinding(pid: 4_242, identity: name, percent: percent, duration: minutes * 60),
+                                name: name, app: URL(fileURLWithPath: path), text: ZenithStrings.cpuHog(.enUS))
+        }
+        let floating = [DefaultsKey.notchSilhouette: NotchSilhouette.capsule.rawValue]
+        return [
+            capsuleNotice("capsule-cpu-hog") { hog("Messages", "/System/Applications/Messages.app", percent: 32, minutes: 2) },
+            capsuleNotice("capsule-cpu-hog-floating", preferences: floating, geometry: capsule) {
+                hog("Safari", "/Applications/Safari.app", percent: 48, minutes: 2)
+            },
+            capsuleNotice("capsule-cpu-hog-long") {
+                hog("Adobe Premiere Pro 2026 (Beta)", "/System/Applications/Utilities/Activity Monitor.app", percent: 412,
+                    minutes: 64)
+            },
+        ]
     }
 }
 #endif

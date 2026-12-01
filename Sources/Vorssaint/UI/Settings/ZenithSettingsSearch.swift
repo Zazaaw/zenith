@@ -332,8 +332,9 @@ enum ZenithSettingsSearch {
                     aliases: ["export", "ekspor", "render", "DaVinci Resolve", "OBS", "Lightroom"]),
             section(.zenithNotices, in: .activity, title: notices.section, icon: "capsule",
                     keywords: [notices.lowBattery, notices.veryLowBattery, notices.chargeReaches, notices.charger,
-                               notices.audio, notices.download],
-                    aliases: ["notice", "kapsul", "notifikasi kapsul", "baterai", "headphones", "AirPods"]),
+                               notices.audio, notices.download, ZenithStrings.cpuHog(language).toggle],
+                    aliases: ["notice", "kapsul", "notifikasi kapsul", "baterai", "headphones", "AirPods"]
+                        + CpuHogSearch.aliases),
             // Dynamic Island › Layout.
             section(.zenithTabBar, in: .layout, title: tabBar.section, icon: "rectangle.split.3x1",
                     keywords: [tabBar.show, tabBar.tabs, tabBar.currentPage, tabBar.badges],
