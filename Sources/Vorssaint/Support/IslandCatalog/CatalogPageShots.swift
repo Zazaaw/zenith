@@ -186,7 +186,7 @@ extension CatalogShots {
             CatalogShot(id: "command-bar", settle: 0.5) {
                 island(pose { $0.expanded = true; $0.showingCommandBar = true; $0.commandBarHeight = CommandBarView.fieldHeight + 34 })
             },
-        ]
+        ] + localSendInteractions // Zenith fork: LocalSend's zone and send panel (CatalogLocalSendShots)
     }
 
     // MARK: Lock screen
