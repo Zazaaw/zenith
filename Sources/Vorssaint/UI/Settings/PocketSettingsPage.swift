@@ -45,6 +45,7 @@ struct PocketSettingsPage: View {
                 }
                 relaySection
                 pairingSection
+                PocketExpirySection().disabled(!enabled).opacity(enabled ? 1 : 0.5) // Zenith fork: the reinstall reminder
                 sharingSection
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)

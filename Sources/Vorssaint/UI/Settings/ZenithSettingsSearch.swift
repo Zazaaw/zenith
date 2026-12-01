@@ -76,6 +76,7 @@ enum ZenithSettingsSearch {
         let remote = ZenithStrings.remote(language) // iPhone Remote
         let pocket = ZenithStrings.pocket(language) // iPhone & Watch
         let watchtower = ZenithStrings.pocketWatchtower(language)
+        let pocketExpiry = ZenithStrings.pocketExpiry(language) // its reinstall reminder
         let face = ZenithStrings.faceUnlock(language) // Face Unlock
         let batteries = ZenithStrings.batteries(language) // Batteries
         let translate = ZenithStrings.translate(language) // Translate
@@ -202,6 +203,8 @@ enum ZenithSettingsSearch {
                  aliases: ["wallpaper hp", "claude di hp", "jawab claude", "approve from phone", "berbagi"]),
             page(.zenithPocketWatchtower, title: watchtower.title, icon: "binoculars",
                  keywords: PocketWatchtowerSearch.keywords(language), aliases: PocketWatchtowerSearch.aliases),
+            page(.zenithPocketExpiry, title: pocketExpiry.remind, icon: PocketExpiryText.symbol,
+                 keywords: [pocketExpiry.section], aliases: PocketExpirySearch.aliases),
             // Face Unlock: unlock by looking at the Mac.
             page(.zenithFaceUnlock, title: face.enable, icon: "faceid",
                  keywords: [face.title, face.setUp, face.session, face.sessionOpen, face.sessionLocked, face.lockNow,

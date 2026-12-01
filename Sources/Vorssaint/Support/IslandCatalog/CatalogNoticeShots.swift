@@ -249,7 +249,7 @@ extension CatalogShots {
                              subtitle: "VS Code · Terminal · Figma", glyph: .symbol("hammer.fill", .hex(0x5B8DEF)),
                              accessory: .checkmark)
             },
-        ]
+        ] + pocketExpiryCapsules // Zenith fork: Pocket's expiry (CatalogPocketExpiryShots)
     }
 }
 #endif

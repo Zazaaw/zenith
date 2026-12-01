@@ -21,7 +21,8 @@ extension PocketDefaults {
     /// The contract's defaults, registered at launch so the service and
     /// Settings (AppStorage included) read the same values.
     static let initial: [String: Any] = [enabled: false, shareWallpaper: true, shareAgents: true,
-                                         shareNowPlaying: true, allowAnswers: false]
+                                         shareNowPlaying: true, allowAnswers: false,
+                                         expiryReminder: true] // PocketExpirySupport
 
     static func register(in defaults: UserDefaults = .standard) {
         defaults.register(defaults: initial)

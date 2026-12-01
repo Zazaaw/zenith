@@ -106,6 +106,7 @@ final class PocketService {
             stopLink(clearReport: !Self.isEnabled || pairing == nil)
         }
         publishPhase()
+        PocketExpiryReminder.shared.sync(paired: pairing != nil) // Zenith fork: the reinstall reminder
     }
 
     private func installOnce() {
@@ -116,7 +117,8 @@ final class PocketService {
         store.cancelPairingHandler = { PocketService.onMain { PocketService.shared.cancelPairing() } }
         store.unpairHandler = { PocketService.onMain { PocketService.shared.unpair() } }
         defaultsObserver = PocketDefaultsObserver(keys: [PocketDefaults.enabled, PocketDefaults.shareWallpaper,
-                                                         PocketDefaults.shareAgents, PocketDefaults.shareNowPlaying]) {
+                                                         PocketDefaults.shareAgents, PocketDefaults.shareNowPlaying,
+                                                         PocketDefaults.expiryReminder]) {
             PocketService.onMain { PocketService.shared.preferencesChanged() }
         }
         // Asleep, the relay can't be reached anyway: the link goes and comes
@@ -244,6 +246,7 @@ final class PocketService {
         pairing = nil
         lastSeen = nil
         stopLink(clearReport: true)
+        PocketExpiryReminder.shared.forget()
         wallpaperKey = nil
         wallpaperHash = nil
     }
@@ -352,9 +355,13 @@ final class PocketService {
     }
 
     private func apply(_ incoming: PocketDeviceReport) {
-        let clean = PocketBatteries.sanitized(incoming, now: Date())
+        let now = Date()
+        let clean = PocketBatteries.sanitized(incoming, now: now)
         // The box may arrive after a live report it is older than.
         if let current = PocketBatteries.readAt(report), let next = PocketBatteries.readAt(clean), next < current { return }
+        // When Pocket on the phone expires (a free Apple ID's 7 days), if it said.
+        PocketExpiryReminder.shared.received(incoming.appExpiresAt, phone: clean.first { $0.kind == .iphone }?.name,
+                                             readAt: PocketBatteries.readAt(clean) ?? now)
         guard clean != report else { return }
         report = clean
         store.devices = clean
