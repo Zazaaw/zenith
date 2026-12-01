@@ -13,7 +13,7 @@ extension CatalogShots {
     static var readme: [CatalogShot] { readmeIslands + readmePanels + readmeSettings + previewsIsland + previewsScreen + previewsInput + readmePreviewsTools } // Zenith fork: + previews
 
     /// How wide a band of the screen the island pictures show.
-    static let bandWidth: CGFloat = 1280
+    nonisolated static let bandWidth: CGFloat = 1280
 
     /// `shot` drawn at the top of a band of the sample wallpaper, under the
     /// sample menu bar (none over the lock screen).

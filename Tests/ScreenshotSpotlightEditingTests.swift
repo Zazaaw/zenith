@@ -162,7 +162,7 @@ enum ScreenshotSpotlightEditingTests {
 
         let saved = Model(image: image)
         var mark = ScreenshotSupport.Annotation(tool: .image, imageAsset: .init(image: image))
-        weak var originalAsset = mark.imageAsset
+        weak let originalAsset = mark.imageAsset
         saved.annotations = [mark]
         saved.cleanAnnotations = saved.annotations.map(ScreenshotSupport.SavedAnnotation.init)
         saved.refreshDirtyState()
