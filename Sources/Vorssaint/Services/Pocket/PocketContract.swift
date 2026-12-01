@@ -55,6 +55,9 @@ final class PocketStore: ObservableObject {
     @Published var devices: [PocketDeviceReport.Device] = []
     /// A short line for the page when something failed (relay refused, …).
     @Published var problem: String?
+    /// When Pocket on the paired iPhone expires, as its report last said
+    /// (a free Apple ID's 7 days); nil when it never said. PocketExpiryReminder writes it.
+    @Published var expiry: PocketExpiryRecord?
 
     /// Installed by the service.
     var saveRelayHandler: ((PocketRelayConfig?) -> Void)?

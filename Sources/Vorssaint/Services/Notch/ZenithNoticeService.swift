@@ -246,6 +246,15 @@ final class ZenithNoticeCenter: ObservableObject {
                              glyph: .symbol(symbol, .hex(tint)), accessory: .action(join), action: .joinMeeting(id)))
     }
 
+    /// Zenith fork: Pocket on the paired iPhone expires within a day, or has
+    /// (PocketExpiryReminder): the iPhone in amber or red, what to do below.
+    /// A click lets it go: reinstalling happens at the Mac's terminal.
+    func pocketExpiry(title: String, subtitle: String, expired: Bool) {
+        guard PocketExpiryRules.remindersOn(), !ZenithQuiet.isOn else { return }
+        enqueue(ZenithNotice(kind: .pocketExpiry, key: ZenithNoticeKey.pocketExpiry, title: title, subtitle: subtitle,
+                             glyph: .symbol(PocketExpiryText.symbol, expired ? .red : .amber)))
+    }
+
     private static func reading(_ power: PowerReading) -> ZenithBatteryReading {
         ZenithBatteryReading(percent: power.chargePercent, external: power.externalConnected, charging: power.isCharging)
     }
@@ -692,6 +701,7 @@ final class ZenithNoticeCenter: ObservableObject {
             case .recap: return !RecapSettings.current(in: defaults).enabled
             case .workspace: return false
             case .meeting: return !MeetingsSettings.current(in: defaults).enabled
+            case .pocketExpiry: return !PocketExpiryRules.remindersOn(in: defaults)
             }
         }
     }

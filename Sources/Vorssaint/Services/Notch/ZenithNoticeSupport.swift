@@ -25,6 +25,8 @@ struct ZenithNotice: Equatable {
         case workspace
         /// A call in the calendar about to start, offering Join (MeetingsService).
         case meeting
+        /// Pocket on the paired iPhone expires within a day, or has (PocketExpiryReminder).
+        case pocketExpiry
 
         /// Higher shows first and may cut a lower one short.
         var priority: Int {
@@ -32,7 +34,7 @@ struct ZenithNotice: Equatable {
             case .batteryCritical: return 5
             case .batteryLow: return 4
             case .audio, .card, .workspace, .meeting: return 3
-            case .charging, .unplugged: return 2
+            case .charging, .unplugged, .pocketExpiry: return 2
             case .chargeLimit, .download, .export, .devServer, .recap: return 1
             }
         }
@@ -148,6 +150,8 @@ struct ZenithNoticeQueue {
         case .workspace: return 30
         // Waits out an open island for a while: the call is still ahead.
         case .meeting: return 3 * 60
+        // A day's notice, in no hurry: it waits out a full screen app or an open island.
+        case .pocketExpiry: return 15 * 60
         }
     }
 
@@ -236,6 +240,8 @@ enum ZenithNoticeKey {
     static func workspace(_ id: String) -> String { "workspace." + id }
     /// One meeting's occurrence, so it is announced once.
     static func meeting(_ id: String) -> String { "meeting." + id }
+    /// Pocket's expiry: one notice, so "has expired" replaces "expires tomorrow".
+    static let pocketExpiry = "pocket-expiry"
 }
 
 // MARK: - Battery
@@ -500,6 +506,8 @@ enum ZenithNoticeTiming {
         case .workspace: return 6
         // Long enough to finish a sentence and reach for Join.
         case .meeting: return 12
+        // Two lines to read, about something to do later.
+        case .pocketExpiry: return 8
         default: return 4
         }
     }

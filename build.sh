@@ -352,6 +352,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Pocket/PocketMacSupport.swift
         Sources/Vorssaint/Core/ZenithPocketMacStrings.swift
         Sources/Vorssaint/Services/Pocket/PocketClaudeSupport.swift
+        Sources/Vorssaint/Services/Pocket/PocketExpirySupport.swift # Zenith fork: Pocket's reinstall reminder
+        Sources/Vorssaint/Core/ZenithPocketExpiryStrings.swift
         Sources/Vorssaint/Services/Prompter/PrompterSupport.swift
         Sources/Vorssaint/Services/Workspaces/WorkspaceSupport.swift
         Sources/Vorssaint/Services/Notifications/ZenithReplySupport.swift

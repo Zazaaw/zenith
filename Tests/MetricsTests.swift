@@ -320,6 +320,7 @@ struct MetricsTests {
             ("pocket-settings", { PocketSettingsTests.run(suite) }), // Zenith fork: Settings → iPhone & Watch
             ("pocket-watchtower", { PocketWatchtowerTests.run(suite) }), // Zenith fork: sites and the safety of the person's work
             ("pocket-mac", { PocketMacTests.run(suite) }), // Zenith fork: Zenith Pocket's Mac tab
+            ("pocket-expiry", { PocketExpiryTests.run(suite) }), // Zenith fork: the reminder before Pocket expires
             ("translate", { TranslateTests.run(suite) }), // Zenith fork: Translate's language choice, text and clipboard
             ("meetings", { MeetingsTests.run(suite) }), // Zenith fork: call links, the next meeting, notice timing
             ("caps-lock-island", { CapsLockIslandTests.run(suite) }), // Zenith fork: Caps Lock in the island
