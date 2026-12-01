@@ -446,7 +446,9 @@ enum LocalSendFormat {
         }
         if unit == 0 || value >= 99.95 { return "\(Int(value.rounded())) \(units[unit])" }
         let rounded = (value * 10).rounded() / 10
-        let text = rounded == rounded.rounded() ? "\(Int(rounded))" : String(format: "%.1f", rounded)
+        // English in every language, as the rest of LocalSend's words.
+        let text = rounded == rounded.rounded() ? "\(Int(rounded))"
+            : String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), rounded)
         return "\(text) \(units[unit])"
     }
 
