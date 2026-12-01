@@ -231,8 +231,9 @@ struct AppLockAppRow: View {
 
 // MARK: - Stage art
 
-/// A window on the stage, covered by the shield while locked, a face ring
-/// while Face Unlock looks, and open once unlocked. Still, as the pills choose.
+/// A window on the stage, covered by the shield while locked, Glance's face
+/// tile on the card while Face Unlock looks, and open once unlocked. Still,
+/// as the pills choose.
 struct AppLockStageArt: View {
     let state: Int
     let text: ZenithAppLockStrings
@@ -286,36 +287,49 @@ struct AppLockStageArt: View {
         .shadow(color: .black.opacity(0.3), radius: 10, y: 5)
     }
 
+    /// The shield's card in small, as it shows: the app's icon and padlock,
+    /// "Notes Is Locked", Glance's face tile while Face Unlock looks, and
+    /// the password field with the Touch ID fingerprint at its end.
     private var card: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                if state == 1 {
-                    Circle()
-                        .stroke(ZenithStatus.info, style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
-                        .frame(width: 58, height: 58)
-                    Image(systemName: "faceid")
-                        .font(.system(size: 28, weight: .regular))
-                        .foregroundStyle(ZenithStatus.info)
-                } else {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(LinearGradient(colors: [Color(red: 0.45, green: 0.78, blue: 1), Color(red: 0.42, green: 0.32, blue: 0.95)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 46, height: 46)
-                    AppLockPadlockBadge(size: 22)
-                        .offset(x: 19, y: 17)
-                }
+        VStack(spacing: 5) {
+            ZStack(alignment: .bottomTrailing) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(red: 0.45, green: 0.78, blue: 1), Color(red: 0.42, green: 0.32, blue: 0.95)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 32, height: 32)
+                AppLockPadlockBadge(size: 14)
+                    .offset(x: 4, y: 3)
             }
-            .frame(height: 58)
-            Text(state == 1 ? text.lookingForFace : text.lockedBy)
-                .font(.system(size: 11, weight: .semibold))
-            Capsule()
-                .fill(Color.accentColor)
-                .frame(width: 70, height: 20)
-                .overlay(Text(text.unlock).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white))
-                .opacity(state == 1 ? 0.45 : 1)
+            Text(text.lockedTitle(Self.sampleApp))
+                .font(.system(size: 11, weight: .bold))
+                .lineLimit(1)
+            if state == 1 {
+                FaceUnlockMediaView(media: .idle, plays: true, still: true)
+                    .frame(width: 30, height: 30)
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.vertical, 2)
+            }
+            HStack(spacing: 4) {
+                Text(text.passwordPlaceholder)
+                    .font(.system(size: 8))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Image(systemName: "touchid")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Color(red: 0.95, green: 0.33, blue: 0.4))
+            }
+            .padding(.horizontal, 8)
+            .frame(width: 118, height: 18)
+            .background(.quaternary.opacity(0.7), in: Capsule())
+            .padding(.top, 2)
         }
-        .padding(12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
     }
+
+    /// The app the stage shows locked.
+    static let sampleApp = "Notes"
 }
