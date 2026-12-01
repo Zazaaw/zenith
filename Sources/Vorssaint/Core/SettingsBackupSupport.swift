@@ -54,6 +54,7 @@ enum SettingsBackupSupport {
         keys.formUnion(CalculatorDefaults.backupKeys)
         keys.formUnion(AppLockDefaults.backupKeys) // Zenith fork: App Lock, beside its code
         keys.formUnion(PrivacyBlurDefaults.backupKeys) // Zenith fork: Privacy, beside its code
+        keys.formUnion(LidFoldDefaults.backupKeys) // Zenith fork: Lid Fold, beside its code
         keys.formUnion(ZenithAppearanceDefaults.all) // Zenith fork: Settings → Appearance
         keys.subtract(machineStateKeys)
         return keys

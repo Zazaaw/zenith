@@ -367,6 +367,9 @@ enum SettingsDirectory {
                                        keywords: [s.menuBarSection, s.showMenuBarIcon,
                                                   FeatureStrings.generalSettings(language).menuBarIconTitle,
                                                   FeatureStrings.generalSettings(language).iconMissingTitle, "SF Symbols"]),
+                // Zenith fork: Lid Fold, a page of its own in the System group (no hub feature).
+                SettingsDirectoryItem(page: .lidFold, title: ZenithStrings.lidFold(language).title,
+                                      icon: "laptopcomputer", keywords: LidFoldSearch.keywords(language)),
                 // Zenith fork: every device's battery, a page of its own under Monitor (no hub feature).
                 SettingsDirectoryItem(page: .batteries, title: ZenithStrings.batteries(language).title,
                                       icon: "battery.75percent", keywords: BatteriesSearch.keywords(language)),

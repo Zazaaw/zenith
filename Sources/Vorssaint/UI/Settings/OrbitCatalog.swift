@@ -92,7 +92,8 @@ enum OrbitCatalog {
                                         .pocket, .remote, .batteries, .faceUnlock,
                                         .removeBackground, .emojiPicker, .calculator, // Zenith fork: Orbit wave 2
                                         .appLock, // Zenith fork: App Lock
-                                        .privacyBlur] // Zenith fork: Privacy
+                                        .privacyBlur, // Zenith fork: Privacy
+                                        .lidFold] // Zenith fork: Lid Fold
 
     /// Every item: the hub's features in their catalog order, then the pages.
     static let items: [OrbitItem] = AppFeature.allCases.map(item(for:)) + pages.compactMap(item(for:))
@@ -168,6 +169,10 @@ enum OrbitCatalog {
         case .privacyBlur:
             return OrbitItem(id: .page(page), iconName: "Privacy Blur", category: .privacy,
                              switchKey: PrivacyBlurDefaults.enabled, pagePermissions: [.accessibility])
+        // Zenith fork: Lid Fold records the built-in display while it folds.
+        case .lidFold:
+            return OrbitItem(id: .page(page), iconName: "Lid Fold", category: .system,
+                             switchKey: LidFoldDefaults.enabled, pagePermissions: [.screenRecording])
         default:
             return nil
         }

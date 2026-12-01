@@ -49,6 +49,9 @@ enum SettingsSidebarTests {
                      "Privacy holds App Lock and Privacy Blur")
         suite.expect(SettingsSidebarIcons.orbitName(for: .page(.privacyBlur)) == "Privacy Blur",
                      "Privacy Blur draws its Orbit icon in the sidebar")
+        suite.expect(group(.system).last == .page(.lidFold) && group(.system).filter { $0 == .page(.lidFold) }.count == 1
+                        && SettingsSidebarIcons.orbitName(for: .page(.lidFold)) == "Lid Fold",
+                     "Lid Fold is one row in System, after the rows the group leads with, with its Orbit icon")
         suite.expect(group(.island).prefix(2) == [.page(.notch), .page(.lockScreen)]
                         && group(.devices).first == .page(.pocket)
                         && group(.everyday).prefix(6) == [.page(.shelf), .page(.clipboard), .page(.finderTools), .page(.media),

@@ -38,6 +38,7 @@ enum ZenithSettingsSearch {
         .page(.calculator): CalculatorSearch.aliases,
         .page(.appLock): AppLockSearch.aliases, // Zenith fork: App Lock
         .page(.privacyBlur): PrivacyBlurSearch.aliases, // Zenith fork: Privacy
+        .page(.lidFold): LidFoldSearch.aliases, // Zenith fork: Lid Fold
         .page(.finderTools): ["finder", "cut paste", "cut and paste", "potong tempel", "pindah file", "rename",
                               "ganti nama", "F2", "dmg", "disk image", "install app", "pasang aplikasi"],
         // The sound and capture tools' own pages.
@@ -87,6 +88,7 @@ enum ZenithSettingsSearch {
         let calculator = ZenithStrings.calculator(language)
         let appLock = ZenithStrings.appLock(language) // App Lock
         let privacyBlur = ZenithStrings.privacyBlur(language) // Privacy
+        let lidFold = ZenithStrings.lidFold(language) // Lid Fold
         let appearance = ZenithStrings.appearancePage(language) // Appearance
         let theme = FeatureStrings.appearance(language) // its Theme keeps General's localized words
         let general = FeatureStrings.generalSettings(language)
@@ -305,6 +307,18 @@ enum ZenithSettingsSearch {
                  keywords: [privacyBlur.whenSection, privacyBlur.whenSharing, privacyBlur.detectionNote],
                  aliases: ["screen sharing", "screen recording", "projector", "zoom", "berbagi layar", "rekam layar",
                            "mode presentasi"]),
+            // Lid Fold: the switch, the lid, the look and its More options.
+            page(.zenithLidFold, title: lidFold.enable, icon: "laptopcomputer",
+                 keywords: [lidFold.title], aliases: LidFoldSearch.aliases),
+            page(.zenithLidFoldLid, title: lidFold.openAngle, icon: "angle",
+                 keywords: [lidFold.useCurrentAngle, lidFold.liveAngle, lidFold.lidSection],
+                 aliases: ["open angle", "viewing angle", "calibrate", "sudut buka", "kalibrasi", "sudut sekarang"]),
+            page(.zenithLidFoldLook, title: lidFold.tilt, icon: "perspective",
+                 keywords: [lidFold.lookSection, lidFold.blur, lidFold.shortcut],
+                 aliases: ["fold strength", "blur amount", "kekuatan lipatan", "jumlah buram"]),
+            page(.zenithLidFoldMore, title: lidFold.refocus, icon: "scope",
+                 keywords: [lidFold.shade, lidFold.refocusInfo],
+                 aliases: ["edge shadow", "sharpen", "focus", "bayangan tepi", "pertajam", "fokus lagi"]),
             // Appearance: the page, then its theme, motion, glass and battery.
             SettingsSearchItem(id: .page(.appearance), destination: FeatureSettingsDestination(.appearance),
                                title: appearance.title, icon: "paintpalette", keywords: [appearance.subtitle],

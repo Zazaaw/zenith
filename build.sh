@@ -774,6 +774,9 @@ if (( TEST )); then
         Sources/Vorssaint/Services/PrivacyBlur/PrivacyBlurSupport.swift
         Sources/Vorssaint/Services/PrivacyBlur/PrivacyBlurItems.swift
         Sources/Vorssaint/Core/ZenithPrivacyBlurStrings.swift
+        # Zenith fork: Lid Fold's sensor reports, motion, safety and capture timing, and its words.
+        Sources/Vorssaint/Services/LidFold/LidFoldSupport.swift
+        Sources/Vorssaint/Core/ZenithLidFoldStrings.swift
         # Zenith fork: Orbit, the Features page's catalog, its words and its icons.
         Sources/Vorssaint/UI/Settings/OrbitCatalog.swift
         Sources/Vorssaint/Core/ZenithOrbitStrings.swift

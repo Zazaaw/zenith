@@ -201,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         EmojiPickerService.launch()
         AppLockService.launch() // Zenith fork: App Lock, watching the workspace only while on
         PrivacyBlurService.launch() // Zenith fork: Privacy, nothing watched while it is off
+        LidFoldService.launch() // Zenith fork: Lid Fold, the sensor only while it is on, capture only while folding
         if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
             MaxCapacityProbe.shared.refreshIfStale()
         }

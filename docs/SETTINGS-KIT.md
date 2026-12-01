@@ -127,7 +127,8 @@ in `ZenithHeroAnimationsPrivacy.swift`: `.appLock`, and Privacy Blur's in
 `ZenithHeroAnimationsBlur.swift`: `.privacyBlur`. The System and Apps pages keep
 theirs in `ZenithHeroAnimationsSystem.swift`: `.systemMonitor`, `.fanControl`,
 `.sleep`, `.brightness`, `.menuBar`, `.commandBar`, `.cleaner`, `.uninstaller`,
-`.homebrew`, `.appUpdates`, `.killProcess`, `.portManager`.
+`.homebrew`, `.appUpdates`, `.killProcess`, `.portManager`. Lid Fold's is in
+`ZenithHeroAnimationsLidFold.swift`: `.lidFold`.
 
 Rules:
 
