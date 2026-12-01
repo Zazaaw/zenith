@@ -145,7 +145,15 @@ public struct PocketDeviceReport: Codable, Hashable, Sendable {
         }
     }
     public var devices: [Device]
-    public init(devices: [Device]) { self.devices = devices }
+    /// When this install of Pocket stops opening: its provisioning profile's
+    /// expiry, sent by an app signed by a free Apple ID's Personal Team so
+    /// Zenith can remind the person to reinstall it. nil from an App Store
+    /// or TestFlight install (no profile in the bundle), the simulator, or
+    /// an older app. Optional, so a report without it still reads on either side.
+    public var appExpiresAt: Date? = nil
+    public init(devices: [Device], appExpiresAt: Date? = nil) {
+        self.devices = devices; self.appExpiresAt = appExpiresAt
+    }
 }
 
 /// What the phone or Watch may ask the Mac to do. Nothing else exists: no

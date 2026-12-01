@@ -19,10 +19,16 @@ enum PhoneBattery {
                                          charging: charging, readAt: now)
     }
 
-    /// This iPhone, and its Apple Watch while the Watch's last reading is fresh.
+    /// This iPhone, and its Apple Watch while the Watch's last reading is
+    /// fresh, with when this install expires (a free Apple ID's 7 days), so
+    /// Zenith can remind the person to reinstall before it stops opening.
     static func report(now: Date = Date()) -> PocketDeviceReport? {
-        PocketPresentation.deviceReport(phone: read(now: now), watch: WatchBridge.storedWatch(), now: now)
+        PocketPresentation.deviceReport(phone: read(now: now), watch: WatchBridge.storedWatch(), now: now,
+                                        appExpiresAt: appExpiresAt)
     }
+
+    /// Read once: the profile only changes with a reinstall, which relaunches the app.
+    private static let appExpiresAt: Date? = PocketProvision.expirationDate(of: .main)
 
     /// iOS gives apps "iPhone" for the device's name, so the model makes it
     /// specific ("iPhone 13 Pro"); Zenith matches either to the iPhone it

@@ -367,13 +367,14 @@ public enum PocketPresentation {
     public static let watchStaleAfter: TimeInterval = 45 * 60
 
     /// The report for Zenith's Batteries: this iPhone, and the Watch while
-    /// its reading is fresh. nil with neither.
+    /// its reading is fresh. nil with neither. `appExpiresAt` (this install's
+    /// expiry, when it has one) rides along.
     public static func deviceReport(phone: PocketDeviceReport.Device?, watch: PocketDeviceReport.Device?,
-                                    now: Date) -> PocketDeviceReport? {
+                                    now: Date, appExpiresAt: Date? = nil) -> PocketDeviceReport? {
         var devices: [PocketDeviceReport.Device] = []
         if let phone { devices.append(phone) }
         if let watch, now.timeIntervalSince(watch.readAt) < watchStaleAfter { devices.append(watch) }
-        return devices.isEmpty ? nil : PocketDeviceReport(devices: devices)
+        return devices.isEmpty ? nil : PocketDeviceReport(devices: devices, appExpiresAt: appExpiresAt)
     }
 
     /// The Mac first, then this iPhone and its Watch, then the Mac's accessories.
