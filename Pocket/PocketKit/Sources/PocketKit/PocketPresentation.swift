@@ -416,13 +416,34 @@ public enum PocketPresentation {
         return percent <= lowBattery && !item.charging && item.seenAt == nil
     }
 
+    /// The lowest battery charging now, read just now, when none is draining.
+    static func lowestCharging(_ items: [PocketBatteryItem]) -> PocketBatteryItem? {
+        items.filter { $0.role != .mac && $0.percent != nil && $0.charging && $0.seenAt == nil }
+            .min { ($0.percent ?? 0) < ($1.percent ?? 0) }
+    }
+
     public static func devicesBadge(_ items: [PocketBatteryItem]) -> PocketBadge {
-        guard let lowest = lowest(items) else { return PocketBadge("Quiet", .quiet) }
+        guard let lowest = lowest(items) else {
+            return lowestCharging(items) != nil ? PocketBadge("Charging", .good) : PocketBadge("Quiet", .quiet)
+        }
         return isLow(lowest) ? PocketBadge("Low", .alert) : PocketBadge("All good", .good)
     }
 
     public static func devicesSentence(_ items: [PocketBatteryItem]) -> PocketSentence {
         guard let lowest = lowest(items), let percent = lowest.percent else {
+            // Nothing draining now: say what is charging, or that the rest
+            // were only seen a while ago, rather than that there's nothing.
+            if let charging = lowestCharging(items), let percent = charging.percent {
+                let (noun, plural) = noun(charging)
+                return PocketSentence(lead: noun + (plural ? " are at " : " is at "), value: "\(percent)%", after: ",",
+                                      rest: "and charging.", tone: .good)
+            }
+            let away = items.filter { $0.role != .mac }.count
+            if away > 0 {
+                return PocketSentence(lead: "Nothing is ", value: "draining", after: ".",
+                                      rest: away == 1 ? "One device was last seen a while ago."
+                                          : "\(away) devices were last seen a while ago.", tone: .quiet)
+            }
             return PocketSentence(lead: "No battery ", value: "to watch", after: ".",
                                   rest: "Zenith lists them as it sees them.", tone: .quiet)
         }

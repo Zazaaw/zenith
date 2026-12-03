@@ -117,6 +117,26 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(!PocketPresentation.attention(PocketMacState(macName: "Mac"), phone: phone).devices)
     }
 
+    @Test func devicesNeverSayNothingWhenTheListHasSome() {
+        // This iPhone charging, the Watch and the earbuds seen a while ago.
+        var state = mac(.init(percent: 93, charging: false))
+        state.accessories = [
+            .init(id: "watch", name: "Apple Watch", kind: "watch", percent: 30, charging: false, seenAt: now.addingTimeInterval(-6 * 86400)),
+            .init(id: "buds", name: "soundcore Liberty 4", kind: "headphones", percent: 40, charging: false, seenAt: now.addingTimeInterval(-3 * 3600)),
+        ]
+        let charging = PocketDeviceReport.Device(kind: .iphone, name: "iPhone 13 Pro", percent: 30, charging: true, readAt: now)
+        let items = PocketPresentation.batteryItems(state, phone: charging)
+        #expect(PocketPresentation.devicesSentence(items).text == "Your iPhone is at 30%, and charging.")
+        #expect(PocketPresentation.devicesBadge(items) == PocketBadge("Charging", .good))
+
+        let away = PocketPresentation.batteryItems(state, phone: nil)
+        #expect(PocketPresentation.devicesSentence(away).text == "Nothing is draining. 2 devices were last seen a while ago.")
+        #expect(PocketPresentation.devicesBadge(away) == PocketBadge("Quiet", .quiet))
+
+        let alone = PocketPresentation.batteryItems(mac(.init(percent: 93, charging: false)), phone: nil)
+        #expect(PocketPresentation.devicesSentence(alone).text == "No battery to watch. Zenith lists them as it sees them.")
+    }
+
     @Test func playbackCountsOn() {
         let song = PocketMacState.NowPlaying(title: "Feast", artist: "nina", playing: true, elapsed: 100, duration: 238)
         #expect(PocketPresentation.elapsed(song, sentAt: now, now: now.addingTimeInterval(2)) == 102)
