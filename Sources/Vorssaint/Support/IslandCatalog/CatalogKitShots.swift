@@ -51,6 +51,7 @@ extension CatalogShots {
         }
         return shots + kitIsland + kitInputWindows + kitAppLockCards // Zenith fork: the Island group (CatalogKitShotsIsland), Input, Windows and quick tools
             + kitPocketExpiry // Zenith fork: Pocket's Expiry section (CatalogPocketExpiryShots)
+            + kitAboutCredits // Zenith fork: About's "Made with" list (CatalogKitShotsAbout)
             + kitLidFold // Zenith fork: Lid Fold, its page and the fold (CatalogKitShotsLidFold)
             + kitLocalSend // Zenith fork: LocalSend's page (CatalogLocalSendShots)
     }

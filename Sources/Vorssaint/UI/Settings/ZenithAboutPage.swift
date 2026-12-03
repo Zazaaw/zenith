@@ -70,6 +70,11 @@ struct ZenithAboutPage: View {
                     }
                 }
                 .padding(.top, 48)
+                // Zenith fork: who made each part that came from someone else's work.
+                ZenithAboutReveal(order: 6, waitsForScroll: true) { _ in
+                    ZenithAboutCredits()
+                }
+                .padding(.top, 28)
                 ZenithAboutReveal(order: 6, waitsForScroll: true) { _ in
                     ZenithAboutClosing()
                 }
