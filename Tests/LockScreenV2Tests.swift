@@ -27,6 +27,54 @@ enum LockScreenV2Tests {
         terminalCard(suite)
         fullLayout(suite)
         lyricPlacement(suite)
+        musicStyle(suite)
+    }
+
+    /// Zenith fork: the Apple Music style: its switch, its backdrop, its window of lines and their looks, its sizes.
+    private static func musicStyle(_ suite: TestSuite) {
+        let name = "com.vorssaint.tests.lockscreen-v2-music-style"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name) }
+        let standard = ZenithLockScreenV2Gates.resolve(music: true, lyricsAvailable: true, in: defaults)
+        suite.expect(standard.fullStyle == .classic && standard.fullBackground == .solid,
+                     "the full layer starts in the classic style on a solid colour")
+        defaults.set("appleMusic", forKey: DefaultsKey.zenithLockFullStyle)
+        defaults.set(20.0, forKey: DefaultsKey.zenithLockFullBlurRadius)
+        let music = ZenithLockScreenV2Gates.resolve(music: true, lyricsAvailable: true, in: defaults)
+        suite.expect(music.fullStyle == .appleMusic && music.fullBackground == .blurredCover
+                     && music.fullBlurRadius == ZenithLockScreenMusicStyle.minimumBlur,
+                     "the Apple Music style always sits on the cover, blurred at least 60 points")
+        defaults.set(80.0, forKey: DefaultsKey.zenithLockFullBlurRadius)
+        suite.expect(ZenithLockScreenV2Gates.resolve(music: true, lyricsAvailable: true, in: defaults).fullBlurRadius == 80,
+                     "a stronger blur chosen in Settings is kept")
+        defaults.set("sideways", forKey: DefaultsKey.zenithLockFullStyle)
+        suite.expect(ZenithLockScreenV2Gates.resolve(music: true, lyricsAvailable: true, in: defaults).fullStyle == .classic,
+                     "an unknown style reads as classic")
+
+        typealias Style = ZenithLockScreenMusicStyle
+        suite.expect(Style.window(lineCount: 20, active: 10) == Array(8...15), "two lines before the sung one, five after")
+        suite.expect(Style.window(lineCount: 20, active: 0) == Array(0...5), "the first line has none before it")
+        suite.expect(Style.window(lineCount: 4, active: 3) == Array(1...3), "the last line has none after it")
+        suite.expect(Style.window(lineCount: 20, active: nil) == Array(0...4), "before any line is sung, the first ones wait")
+        suite.expect(Style.window(lineCount: 0, active: nil).isEmpty, "no lyrics, no lines")
+        suite.expect(Style.look(0) == (1, 0), "the sung line is bright and sharp")
+        let after = (1...6).map(Style.look)
+        suite.expect(zip(after, after.dropFirst()).allSatisfy { $0.opacity >= $1.opacity && $0.blur <= $1.blur }
+                     && after.allSatisfy { $0.opacity >= 0.14 && $0.blur <= 12 },
+                     "lines further below are fainter and softer, within bounds")
+        suite.expect(Style.look(-1).opacity > Style.look(-2).opacity && Style.look(-1).blur < Style.look(-2).blur,
+                     "the line just sung is clearer than the one before it")
+
+        let laptop = ZenithLockScreenMusicMetrics(size: CGSize(width: 1512, height: 982))
+        suite.expect(abs(laptop.scale - 1) < 1e-9 && laptop.lyricSize == 52 && laptop.coverSide > 300,
+                     "a 14 inch MacBook Pro screen draws the style at its own size")
+        suite.expect(laptop.columnLeft + laptop.coverSide < laptop.lyricsLeft
+                     && laptop.lyricsLeft + laptop.lyricsWidth <= 1512,
+                     "the player and the lyrics never overlap, and the lyrics stay on screen")
+        let wide = ZenithLockScreenMusicMetrics(size: CGSize(width: 3440, height: 1440))
+        suite.expect(wide.coverSide <= (1440 * 0.39).rounded() && wide.lyricSize > laptop.lyricSize,
+                     "a large display grows the style with its height")
     }
 
     /// Fake jobs, as the job feed would publish them, for these tests.

@@ -140,11 +140,25 @@ struct ZenithLockScreenFullLayer: View {
                         .padding(.top, layout.clockTop)
                 }
                 if let playback {
-                    column(playback, layout: layout, ink: ink)
-                        .frame(width: layout.discSize)
-                        .padding(.leading, layout.groupLeft)
-                        .padding(.top, gates.fullDisc ? layout.columnTop : textColumnTop(layout))
-                    lyricsColumn(playback, layout: layout, ink: ink)
+                    if gates.fullStyle == .appleMusic {
+                        // Zenith fork: the Apple Music style (ZenithLockScreenMusicStyle).
+                        let metrics = ZenithLockScreenMusicMetrics(size: size)
+                        ZenithLockScreenMusicPlayer(playback: playback, artwork: artwork,
+                                                    source: preview ? nil : ZenithLockScreenMusicStyle.sourceName(playback),
+                                                    metrics: metrics, ink: ink, preview: preview)
+                            .padding(.leading, metrics.columnLeft)
+                            .padding(.top, metrics.columnTop)
+                        if let lyrics {
+                            ZenithLockScreenMusicLyrics(lyrics: lyrics, playback: playback, offset: offset,
+                                                        metrics: metrics, ink: ink)
+                        }
+                    } else {
+                        column(playback, layout: layout, ink: ink)
+                            .frame(width: layout.discSize)
+                            .padding(.leading, layout.groupLeft)
+                            .padding(.top, gates.fullDisc ? layout.columnTop : textColumnTop(layout))
+                        lyricsColumn(playback, layout: layout, ink: ink)
+                    }
                 }
             }
         }
@@ -171,7 +185,19 @@ struct ZenithLockScreenFullLayer: View {
 
     /// One solid colour, or the cover blurred to fill the screen under a
     /// light dim, crossfading as the song changes.
-    private var backdropView: some View {
+    @ViewBuilder private var backdropView: some View {
+        if gates.fullStyle == .appleMusic {
+            ZenithLockScreenMusicBackdrop(image: backdrop?.image, base: scheme.background.color, dim: scheme.dim,
+                                          size: size, live: live)
+                .id(backdrop?.id)
+                .transition(.opacity)
+                .animation(reduceMotion ? IslandMotion.easeInOut(0.3) : IslandMotion.easeInOut(0.8), value: backdrop?.id)
+        } else {
+            classicBackdrop
+        }
+    }
+
+    private var classicBackdrop: some View {
         ZStack {
             scheme.background.color
             if gates.fullBackground == .blurredCover, let backdrop {

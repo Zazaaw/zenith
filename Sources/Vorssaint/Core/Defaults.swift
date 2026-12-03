@@ -1238,6 +1238,7 @@ enum DefaultsKey {
     static let zenithLockLyricOffset = "zenithLockLyricOffset" // seconds, ZenithLockScreenLyricOffset.range
     static let zenithLockFullDiscSpin = "zenithLockFullDiscSpin"
     static let zenithLockFullTone = "zenithLockFullTone" // ZenithLockScreenFullTone
+    static let zenithLockFullStyle = "zenithLockFullStyle" // ZenithLockScreenFullStyle, Zenith fork
     static let zenithLockFullTopPrayer = "zenithLockFullTopPrayer"
     static let zenithLockFullTopWeather = "zenithLockFullTopWeather"
     static let zenithLockFullTopTimer = "zenithLockFullTopTimer"
@@ -2009,6 +2010,7 @@ enum Defaults {
         DefaultsKey.zenithLockLyricOffset: 0.0,
         DefaultsKey.zenithLockFullDiscSpin: false,
         DefaultsKey.zenithLockFullTone: "vivid",
+        DefaultsKey.zenithLockFullStyle: "classic",
         DefaultsKey.zenithLockFullTopPrayer: true,
         DefaultsKey.zenithLockFullTopWeather: true,
         DefaultsKey.zenithLockFullTopTimer: false,

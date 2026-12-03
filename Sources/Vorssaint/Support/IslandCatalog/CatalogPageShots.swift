@@ -209,6 +209,8 @@ extension CatalogShots {
         [
             lockScreen("lock-minimal", mode: .minimal, preferences: [:]),
             lockScreen("lock-full", mode: .full, preferences: [:]),
+            // Zenith fork: the full layer in the Apple Music style.
+            lockScreen("lock-full-apple-music", mode: .full, preferences: [DefaultsKey.zenithLockFullStyle: "appleMusic"]),
         ]
     }
 }

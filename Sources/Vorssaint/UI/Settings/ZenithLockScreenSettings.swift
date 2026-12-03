@@ -586,6 +586,8 @@ private struct ZenithLockScreenFullTab: View {
     @AppStorage(DefaultsKey.zenithLockFullTopTimer) private var topTimer = false
     @AppStorage(DefaultsKey.zenithLockFullTopCalendar) private var topCalendar = false
     @AppStorage(DefaultsKey.zenithLockFullTopWakaTime) private var topWakaTime = false
+    // Zenith fork: the full layer's style (ZenithLockScreenMusicStyle).
+    @AppStorage(DefaultsKey.zenithLockFullStyle) private var storedStyle = ZenithLockScreenFullStyle.fallback.rawValue
 
     var body: some View {
         let text = ZenithStrings.lockScreenSettings(l10n.language)
@@ -629,10 +631,21 @@ private struct ZenithLockScreenFullTab: View {
                 }
             }
             .disabled(!full)
-            ZenithLockScreenCard(title: text.background) {
-                ZenithLockScreenFullBackgroundRows()
+            ZenithLockScreenCard(title: ZenithLockScreenMusicText.style, caption: ZenithLockScreenMusicText.styleCaption) {
+                Picker(ZenithLockScreenMusicText.style, selection: $storedStyle) {
+                    Text(ZenithLockScreenMusicText.classic).tag(ZenithLockScreenFullStyle.classic.rawValue)
+                    Text(ZenithLockScreenMusicText.appleMusic).tag(ZenithLockScreenFullStyle.appleMusic.rawValue)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
             .disabled(!full)
+            ZenithLockScreenCard(title: text.background,
+                                 caption: storedStyle == ZenithLockScreenFullStyle.appleMusic.rawValue
+                                    ? ZenithLockScreenMusicText.backgroundNote : nil) {
+                ZenithLockScreenFullBackgroundRows()
+            }
+            .disabled(!full || storedStyle == ZenithLockScreenFullStyle.appleMusic.rawValue)
             Text(text.fullCaption)
                 .font(ZenithType.caption)
                 .foregroundStyle(.secondary)

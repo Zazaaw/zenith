@@ -388,6 +388,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Notch/NotchLockScreenSupport.swift
         Sources/Vorssaint/Services/Notch/NotchLockScreenTerminalSupport.swift
         Sources/Vorssaint/Services/Notch/ZenithLockScreenV2Support.swift
+        Sources/Vorssaint/Services/Notch/ZenithLockScreenMusicStyleSupport.swift # Zenith fork: the Apple Music style
         Sources/Vorssaint/Services/AgentUsage/AgentUsageModels.swift
         Sources/Vorssaint/Services/AgentUsage/AgentPricing.swift
         Sources/Vorssaint/Services/AgentUsage/AgentLogObject.swift

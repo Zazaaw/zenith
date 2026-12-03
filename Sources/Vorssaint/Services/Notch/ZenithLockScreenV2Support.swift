@@ -40,6 +40,9 @@ struct ZenithLockScreenV2Gates: Equatable {
     var fullBlurRadius = ZenithLockScreenFullBlur.fallback
     var fullCustomColor = ZenithLockScreenCustomColor.fallback
     var fullTone = ZenithLockScreenFullTone.fallback
+    /// Zenith fork: the full layer's layout. The Apple Music style always sits
+    /// on the blurred cover, at least `ZenithLockScreenMusicStyle.minimumBlur` soft.
+    var fullStyle = ZenithLockScreenFullStyle.fallback
     /// Seconds added to the lyric's timing, on top of the island's own adjustment.
     var lyricOffset = 0.0
 
@@ -74,6 +77,11 @@ struct ZenithLockScreenV2Gates: Equatable {
             gates.fullBlurRadius = ZenithLockScreenFullBlur.radius(in: defaults)
             gates.fullCustomColor = ZenithLockScreenCustomColor.rgb(in: defaults)
             gates.fullTone = ZenithLockScreenFullTone.current(in: defaults)
+            gates.fullStyle = ZenithLockScreenFullStyle.current(in: defaults)
+            if gates.fullStyle == .appleMusic {
+                gates.fullBackground = .blurredCover
+                gates.fullBlurRadius = max(gates.fullBlurRadius, ZenithLockScreenMusicStyle.minimumBlur)
+            }
         }
         if gates.lyrics { gates.lyricOffset = ZenithLockScreenLyricOffset.seconds(in: defaults) }
         return gates

@@ -92,6 +92,20 @@ enum ZenithLockScreenFullBackground: String, CaseIterable, Identifiable {
     }
 }
 
+/// Zenith fork: how the full layer is laid out. Classic is the record with the
+/// lyrics beside it; Apple Music is the square cover with its player on the
+/// left and large lyrics on the right, over the cover's colours moving slowly.
+enum ZenithLockScreenFullStyle: String, CaseIterable, Identifiable {
+    case classic, appleMusic
+
+    var id: String { rawValue }
+    static let fallback: Self = .classic
+
+    static func current(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: DefaultsKey.zenithLockFullStyle).flatMap(Self.init(rawValue:)) ?? fallback
+    }
+}
+
 /// The solid colour taken from the cover: exactly the cover's dominant colour,
 /// or a calmer version of it.
 enum ZenithLockScreenFullTone: String, CaseIterable, Identifiable {
