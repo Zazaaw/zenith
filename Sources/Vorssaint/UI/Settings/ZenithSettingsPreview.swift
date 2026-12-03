@@ -107,12 +107,16 @@ extension ZenithSettingsPreviewCard where Footer == EmptyView {
 
 /// This Mac's wallpaper, read once as a thumbnail off the main thread; nil
 /// (a neutral gradient) while loading or when the picture can't be read.
+/// Tests, the selftest and the island catalog never read it: the catalog's
+/// pictures go into the README and the website, and the owner's wallpaper
+/// is a private photo.
 final class ZenithPreviewWallpaper: ObservableObject {
     static let shared = ZenithPreviewWallpaper()
     @Published private(set) var image: NSImage?
     private var url: URL?
 
     func load() {
+        guard !ZenithQuiet.isOn else { return }
         guard let screen = NSScreen.main, let next = NSWorkspace.shared.desktopImageURL(for: screen), next != url else { return }
         url = next
         DispatchQueue.global(qos: .utility).async { [weak self] in
