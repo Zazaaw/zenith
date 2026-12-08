@@ -36,7 +36,7 @@ struct RemoteView: View {
                  onSettings: { model.showingSettings = true })
                 .animation(Motion.spring, value: session.link)
                 .blurFade()
-            if session.isReady, session.macLocked, let offer, offer.unlock != nil {
+            if session.isReady ? session.macLocked : reachable && model.state?.locked == true, let offer, offer.unlock != nil {
                 RemoteUnlockCard(available: offer.unlock == true, unlocking: session.unlocking) { session.unlockMac() }
                     .padding(.horizontal, 20).padding(.top, 16)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -224,7 +224,7 @@ private struct RemoteUnlockCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Your Mac is locked").font(K.sans(15, bold: true))
                 Text(available ? "Unlock it with Face ID on this iPhone."
-                               : "Turn on Unlock from iPhone in Zenith on your Mac (iPhone & Watch, Remote).")
+                               : "Turn on Unlock from iPhone in Zenith on your Mac (iPhone & Watch, Remote), with a Face Unlock password saved.")
                     .font(K.sans(12)).foregroundStyle(K.muted).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)

@@ -91,9 +91,15 @@ struct HomeView: View {
         let micMuted = state?.sound?.micMuted ?? false
         let reachable = freshness.isReachable
         return HStack(spacing: 10) {
-            QuickAction(symbol: state?.locked == true ? "lock.fill" : "lock", title: state?.locked == true ? "Locked" : "Lock",
-                        tint: nil, dimmed: !reachable) {
-                model.lock()
+            if state?.locked == true, state?.remote?.unlock == true {
+                QuickAction(symbol: "lock.open", title: "Unlock", tint: nil, dimmed: !reachable) {
+                    RemoteSession.shared.unlockMac()
+                }
+            } else {
+                QuickAction(symbol: state?.locked == true ? "lock.fill" : "lock", title: state?.locked == true ? "Locked" : "Lock",
+                            tint: nil, dimmed: !reachable) {
+                    model.lock()
+                }
             }
             QuickAction(symbol: awake ? "cup.and.saucer.fill" : "cup.and.saucer",
                         title: awake ? (awakeLeft.map { PocketPresentation.duration(minutes: $0) } ?? "Awake") : "Awake 1h",

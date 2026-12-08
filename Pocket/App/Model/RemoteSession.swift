@@ -615,17 +615,22 @@ final class RemoteSession {
     // MARK: Unlocking
 
     /// Face ID here, then the Mac types Face Unlock's password into its
-    /// lock screen. Only over the local link.
+    /// lock screen: over the local link when it's up, else the relay.
     func unlockMac() {
-        guard isReady, macLocked, !unlocking else { return }
+        guard isReady ? macLocked : model?.state?.locked == true, !unlocking else { return }
         unlocking = true
         Task { @MainActor [weak self] in
             let outcome = await OwnerCheck.confirm(reason: "Unlock your Mac.")
             guard let self else { return }
             switch outcome {
             case .passed:
-                guard self.isReady, self.macLocked else { return self.finishUnlocking() }
                 Haptics.press()
+                guard self.isReady else {
+                    // The relay answers with a toast either way.
+                    self.model?.send(.unlockMac)
+                    return self.finishUnlocking()
+                }
+                guard self.macLocked else { return self.finishUnlocking() }
                 self.send(.unlock)
                 self.unlockTimeout = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(8))
