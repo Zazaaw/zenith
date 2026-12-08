@@ -60,6 +60,8 @@ final class PocketService {
     private var locked = false
     private var macName = "Mac"
     private var limiter = RemoteRateLimiter()
+    /// Zenith fork: Pocket Remote's light presses (volume, media, slides).
+    private var lightLimiter = RemoteRateLimiter(limit: PocketRemoteRules.lightPerMinute)
     private var report: [PocketDeviceReport.Device] = []
 
     private var liveWork: DispatchWorkItem?
@@ -269,6 +271,7 @@ final class PocketService {
         macName = Self.computerName()
         locked = RemoteControlService.screenLocked()
         limiter = RemoteRateLimiter()
+        lightLimiter = RemoteRateLimiter(limit: PocketRemoteRules.lightPerMinute)
         startPower()
         observe()
         bindSources()
@@ -428,7 +431,9 @@ final class PocketService {
             reply(id, ok: true)
             return
         }
-        guard limiter.allow(at: Date()) else {
+        let light: Bool
+        if case .remote(let action) = command { light = PocketRemoteRules.isLight(action) } else { light = false }
+        guard light ? lightLimiter.allow(at: Date()) : limiter.allow(at: Date()) else {
             reply(id, ok: false, RemoteText.tooMany)
             return
         }

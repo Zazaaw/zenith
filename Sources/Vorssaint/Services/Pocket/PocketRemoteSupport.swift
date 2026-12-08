@@ -133,10 +133,78 @@ enum PocketRemoteRules {
         }
     }
 
+    /// Volume, media, desktops and slides: their own, roomier limit
+    /// (`PocketRemoteAction.isLight`).
+    static func isLight(_ action: PocketRemoteAction) -> Bool { action.isLight }
+
+    /// Light presses a minute, from every device together.
+    static let lightPerMinute = pocketLightPressesPerMinute
+
     /// A key frame at least this often, in seconds.
     static let keyFrameSeconds = 2
     /// Video frames waiting for the socket before the next one is dropped.
     static let videoBacklog = 2
+    /// Sends waiting before a piece of sound is dropped: sound lags rather
+    /// than stutters, a little.
+    static let audioBacklog = 24
+
+    /// Clipboard text as it travels: nil for none, else cut to
+    /// `pocketClipboardLimit` UTF-8 bytes on a character boundary.
+    static func clipboardText(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        guard text.utf8.count > pocketClipboardLimit else { return text }
+        var out = ""
+        var bytes = 0
+        for character in text {
+            let size = String(character).utf8.count
+            guard bytes + size <= pocketClipboardLimit else { break }
+            out.append(character)
+            bytes += size
+        }
+        return out
+    }
+
+    /// The pointer moved far enough (in 0…1 of what's shared) to say so.
+    static func pointerMoved(from old: (x: Double, y: Double)?, to new: (x: Double, y: Double)) -> Bool {
+        guard let old else { return true }
+        return abs(old.x - new.x) > 0.001 || abs(old.y - new.y) > 0.001
+    }
+}
+
+/// Which windows the phone may pick to stream alone.
+enum PocketRemoteWindowRules {
+    static let limit = 40
+    static let titleLength = 80
+
+    /// A normal window (layer 0) of another app, big enough to read.
+    static func keeps(layer: Int, width: Double, height: Double, isZenith: Bool) -> Bool {
+        layer == 0 && width >= 160 && height >= 120 && !isZenith
+    }
+
+    static func title(_ text: String?) -> String {
+        String((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(titleLength))
+    }
+}
+
+/// The Mac's sound for the phone: 16-bit PCM, interleaved.
+enum PocketRemoteSound {
+    static let sampleRate = 48_000
+    static let channels = 2
+
+    /// `frames` frames of `channels` from `sample(frame, channel)` (−1…1),
+    /// as little-endian 16-bit, interleaved.
+    static func pcm16(frames: Int, channels: Int, sample: (Int, Int) -> Float) -> Data {
+        guard frames > 0, channels > 0 else { return Data() }
+        var out = [Int16](repeating: 0, count: frames * channels)
+        for frame in 0..<frames {
+            for channel in 0..<channels {
+                let value = sample(frame, channel)
+                let clamped = value.isFinite ? max(-1, min(1, value)) : 0
+                out[frame * channels + channel] = Int16((clamped * 32767).rounded()).littleEndian
+            }
+        }
+        return out.withUnsafeBytes { Data($0) }
+    }
 }
 
 /// The English lines the phone shows when the Mac refuses.
@@ -161,6 +229,9 @@ enum PocketRemoteText {
     static let longText = "That's too much text to type at once."
     static let cannotSleepDisplay = "Your Mac couldn't turn its display off."
     static let cannotOpen = "Your Mac couldn't open that."
+    static let windowGone = "That window isn't open any more."
+    static let noClipboardText = "Your Mac's clipboard has no text."
+    static let clipboardConcealed = "Your Mac's clipboard holds a password, so it stays there."
 
     static func idle(minutes: Int) -> String {
         "Stopped after \(minutes) \(minutes == 1 ? "minute" : "minutes") without input."

@@ -19,28 +19,37 @@ import VideoToolbox
 /// connection's. `stop()` may be called from anywhere, any number of times.
 final class PocketRemoteScreen: NSObject, @unchecked Sendable {
     struct Plan: Equatable {
+        /// The display shared, or the one the window was on when it was picked.
         let display: PocketDisplay
+        /// One window instead of the whole display.
+        let window: PocketWindow?
         let width: Int
         let height: Int
         let fps: Int
         let bitRate: Int
+        /// The Mac's sound goes too.
+        let audio: Bool
 
-        /// The stream for `display` at `quality` and `fps`: the display's
-        /// pixels (its mode says how many per point), capped by the quality.
-        static func make(display: PocketDisplay, quality: PocketScreenQuality, fps: Int) -> Plan {
+        /// The stream for `display` (or `window` on it) at `quality` and
+        /// `fps`: its pixels (the display's mode says how many per point),
+        /// capped by the quality.
+        static func make(display: PocketDisplay, window: PocketWindow? = nil, quality: PocketScreenQuality, fps: Int,
+                         audio: Bool) -> Plan {
             var scale = 2.0
             if let mode = CGDisplayCopyDisplayMode(display.id), mode.width > 0 {
                 scale = Double(mode.pixelWidth) / Double(mode.width)
             }
-            let size = pocketStreamSize(width: display.width, height: display.height, scale: scale, quality: quality)
-            return Plan(display: display, width: size.width, height: size.height, fps: fps,
-                        bitRate: quality.bitRate(fps: fps))
+            let size = pocketStreamSize(width: window?.width ?? display.width, height: window?.height ?? display.height,
+                                        scale: scale, quality: quality)
+            return Plan(display: display, window: window, width: size.width, height: size.height, fps: fps,
+                        bitRate: quality.bitRate(fps: fps), audio: audio)
         }
     }
 
     let plan: Plan
     private let connection: PocketLocalConnection
     private let captureQueue = DispatchQueue(label: "id.satuvisual.zenith.pocket.remote.capture", qos: .userInteractive)
+    private let soundQueue = DispatchQueue(label: "id.satuvisual.zenith.pocket.remote.sound", qos: .userInteractive)
     private let lock = NSLock()
     // Guarded by `lock`.
     private var stream: SCStream?
@@ -78,11 +87,19 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
             } catch {
                 return finish(PocketRemoteAccess.canCapture ? PocketRemoteText.screenFailed : PocketRemoteText.needsScreenRecording)
             }
-            guard let display = content.displays.first(where: { $0.displayID == plan.display.id }) else {
-                return finish(PocketRemoteText.noDisplay)
+            let filter: SCContentFilter
+            if let window = plan.window {
+                guard let shared = content.windows.first(where: { $0.windowID == window.id }) else {
+                    return finish(PocketRemoteText.windowGone)
+                }
+                filter = SCContentFilter(desktopIndependentWindow: shared)
+            } else {
+                guard let display = content.displays.first(where: { $0.displayID == plan.display.id }) else {
+                    return finish(PocketRemoteText.noDisplay)
+                }
+                filter = SCContentFilter(display: display, excludingWindows: [])
             }
             guard let encoder = makeEncoder() else { return finish(PocketRemoteText.screenFailed) }
-            let filter = SCContentFilter(display: display, excludingWindows: [])
             let stream = SCStream(filter: filter, configuration: configuration(), delegate: self)
             let proceed = lock.withLock { () -> Bool in
                 guard !stopped else { return false }
@@ -96,6 +113,7 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
             }
             do {
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: captureQueue)
+                if plan.audio { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: soundQueue) }
                 try await stream.startCapture()
             } catch {
                 stop()
@@ -139,7 +157,12 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
         configuration.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         configuration.showsCursor = true
         configuration.queueDepth = 6
-        configuration.capturesAudio = false
+        configuration.capturesAudio = plan.audio
+        if plan.audio {
+            configuration.sampleRate = PocketRemoteSound.sampleRate
+            configuration.channelCount = PocketRemoteSound.channels
+            configuration.excludesCurrentProcessAudio = true
+        }
         return configuration
     }
 
@@ -235,6 +258,54 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
         }
     }
 
+    // MARK: Sound
+
+    /// On the sound queue: the Mac's sound as 16-bit PCM, out at once (a
+    /// socket far behind loses it rather than lag further).
+    private func sound(_ sample: CMSampleBuffer) {
+        guard let description = sample.formatDescription,
+              let format = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
+              format.mFormatFlags & kAudioFormatFlagIsFloat != 0, format.mBitsPerChannel == 32 else { return }
+        let channels = Int(format.mChannelsPerFrame)
+        let frames = CMSampleBufferGetNumSamples(sample)
+        let interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
+        guard channels > 0, frames > 0 else { return }
+        var pcm = Data()
+        do {
+            try sample.withAudioBufferList { list, _ in
+                let buffers = Array(list)
+                let pointers = buffers.map { $0.mData?.assumingMemoryBound(to: Float.self) }
+                let outChannels = min(channels, PocketRemoteSound.channels)
+                pcm = PocketRemoteSound.pcm16(frames: frames, channels: outChannels) { frame, channel in
+                    if interleaved {
+                        guard let base = pointers.first ?? nil else { return 0 }
+                        return base[frame * channels + channel]
+                    }
+                    guard channel < pointers.count, let base = pointers[channel] else { return 0 }
+                    return base[frame]
+                }
+            }
+        } catch {
+            return
+        }
+        guard !pcm.isEmpty else { return }
+        let time = sample.presentationTimeStamp
+        let start = lock.withLock { () -> CMTime? in
+            guard !stopped else { return nil }
+            if startTime == nil { startTime = time }
+            return startTime
+        }
+        guard let start else { return }
+        let micros = UInt64(max(0, CMTimeConvertScale(CMTimeSubtract(time, start), timescale: 1_000_000,
+                                                      method: .roundTowardZero).value))
+        let packet = PocketAudioPacket(sampleRate: Int(format.mSampleRate), channels: min(channels, PocketRemoteSound.channels),
+                                       time: micros, samples: pcm).encoded()
+        connection.queue.async { [weak self] in
+            guard let self, !self.isStopped, self.connection.isReady else { return }
+            self.connection.send(packet, on: .audio, dropIfBehind: PocketRemoteRules.audioBacklog)
+        }
+    }
+
     // MARK: Samples
 
     private static func isComplete(_ sample: CMSampleBuffer) -> Bool {
@@ -289,6 +360,7 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
 
 extension PocketRemoteScreen: SCStreamOutput {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        if type == .audio, CMSampleBufferIsValid(sampleBuffer) { return sound(sampleBuffer) }
         guard type == .screen, CMSampleBufferIsValid(sampleBuffer), Self.isComplete(sampleBuffer),
               let image = sampleBuffer.imageBuffer else { return }
         encode(image)

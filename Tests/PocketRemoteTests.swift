@@ -20,6 +20,7 @@ enum PocketRemoteTests {
         suite.run("pocket-remote-scroll") { scroll(suite) }
         suite.run("pocket-remote-text") { text(suite) }
         suite.run("pocket-remote-focus") { focus(suite) }
+        suite.run("pocket-remote-extras") { extras(suite) }
     }
 
     // MARK: Settings and the offer
@@ -282,6 +283,38 @@ enum PocketRemoteTests {
     }
 
     // MARK: Text, lines and words
+
+    private static func extras(_ suite: TestSuite) {
+        typealias Rules = PocketRemoteRules
+        suite.expect(Rules.isLight(.volumeUp) && Rules.isLight(.playPause) && Rules.isLight(.spaceLeft)
+                        && Rules.isLight(.shortcut(PocketRemoteKeyPress(.right))), "volume, media, desktops and slides are light")
+        suite.expect(!Rules.isLight(.lockScreen) && !Rules.isLight(.quitApp) && !Rules.isLight(.openApp(bundleID: "com.apple.Safari"))
+                        && !Rules.isLight(.shortcut(PocketRemoteKeyPress(.right, .command)))
+                        && !Rules.isLight(.shortcut(PocketRemoteKeyPress(.character("q")))),
+                     "locking, quitting, opening and other shortcuts share the usual limit")
+        suite.expect(Rules.clipboardText(nil) == nil && Rules.clipboardText("") == nil, "no text is nothing")
+        suite.expect(Rules.clipboardText("halo") == "halo", "short text travels whole")
+        let long = String(repeating: "é", count: pocketClipboardLimit)
+        let cut = Rules.clipboardText(long)
+        suite.expect(cut.map { $0.utf8.count <= pocketClipboardLimit && $0.allSatisfy { $0 == "é" } } == true,
+                     "long text is cut on a character")
+        suite.expect(Rules.pointerMoved(from: nil, to: (0.5, 0.5)) && !Rules.pointerMoved(from: (0.5, 0.5), to: (0.5005, 0.5))
+                        && Rules.pointerMoved(from: (0.5, 0.5), to: (0.51, 0.5)), "the pointer is told when it moves")
+        typealias Windows = PocketRemoteWindowRules
+        suite.expect(Windows.keeps(layer: 0, width: 800, height: 600, isZenith: false), "a normal window")
+        suite.expect(!Windows.keeps(layer: 25, width: 800, height: 600, isZenith: false)
+                        && !Windows.keeps(layer: 0, width: 40, height: 40, isZenith: false)
+                        && !Windows.keeps(layer: 0, width: 800, height: 600, isZenith: true),
+                     "not a menu bar item, a tiny panel or Zenith's own")
+        suite.expect(Windows.title("  Inbox \n") == "Inbox" && Windows.title(nil).isEmpty
+                        && Windows.title(String(repeating: "a", count: 200)).count == Windows.titleLength, "titles are trimmed and cut")
+        let pcm = PocketRemoteSound.pcm16(frames: 2, channels: 2) { frame, channel in
+            [[1, -1], [0, 2]][frame][channel]
+        }
+        let values = pcm.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }.map { Int16(littleEndian: $0) }
+        suite.expect(values == [32767, -32767, 0, 32767], "sound is interleaved, clamped, 16-bit")
+        suite.expect(PocketRemoteSound.pcm16(frames: 1, channels: 1) { _, _ in .nan }.count == 2, "a bad sample is silence")
+    }
 
     private static func focus(_ suite: TestSuite) {
         typealias Rules = PocketRemoteFocusRules

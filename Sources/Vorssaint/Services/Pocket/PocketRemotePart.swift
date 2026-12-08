@@ -161,6 +161,10 @@ final class PocketRemoteHost: @unchecked Sendable {
     /// so clicking into it again raises the keyboard again.
     private var typingClicked = false
     private var typingTimer: DispatchSourceTimer?
+    /// The windows last listed for the phone, to stream one alone.
+    private var windows: [PocketWindow] = []
+    private var pointerTimer: DispatchSourceTimer?
+    private var pointerSent: (x: Double, y: Double)?
 
     /// Whether a stream is running, for the island. Called on the queue.
     var onStreaming: (@Sendable (Bool) -> Void)?
@@ -275,6 +279,68 @@ final class PocketRemoteHost: @unchecked Sendable {
             screen?.requestKeyFrame()
         case .watchTyping(let on):
             watchTyping(on)
+        case .listWindows:
+            guard settings.screen else { return send(.windows([])) }
+            Task { [weak self] in
+                let list = await PocketRemoteWindows.list()
+                self?.queue.async { [weak self] in
+                    self?.windows = list
+                    self?.send(.windows(list))
+                }
+            }
+        case .setClipboard(let text):
+            guard PocketRemoteRules.acceptsInput(settings, streaming: screen != nil) else { return refuse(PocketRemoteText.trackpadOff) }
+            guard !locked else { return refuse(PocketRemoteText.locked) }
+            DispatchQueue.main.async { PocketRemoteClipboard.write(text) }
+        case .getClipboard:
+            guard PocketRemoteRules.acceptsInput(settings, streaming: screen != nil) else { return refuse(PocketRemoteText.trackpadOff) }
+            guard !locked else { return refuse(PocketRemoteText.locked) }
+            DispatchQueue.main.async { [weak self] in
+                let reading = PocketRemoteClipboard.read()
+                self?.queue.async { [weak self] in
+                    switch reading {
+                    case .text(let text): self?.send(.clipboard(text))
+                    case .none: self?.send(.clipboard(nil))
+                    case .concealed: self?.refuse(PocketRemoteText.clipboardConcealed)
+                    }
+                }
+            }
+        }
+    }
+
+    /// What's shared now, in global points from the top left: the window
+    /// where it is now, else the display.
+    private func sharedBounds() -> CGRect? {
+        guard let plan = screen?.plan else { return nil }
+        if let window = plan.window { return PocketRemoteWindows.frame(window.id) }
+        return CGDisplayBounds(plan.display.id)
+    }
+
+    /// Says where the pointer is while the screen is shared, when it moves.
+    private func startPointerTimer() {
+        pointerTimer?.cancel()
+        pointerSent = nil
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 0.1, repeating: 1.0 / 15, leeway: .milliseconds(10))
+        timer.setEventHandler { [weak self] in
+            guard let self, let bounds = self.sharedBounds(), let location = CGEvent(source: nil)?.location,
+                  let at = PocketRect.normalized(x: location.x, y: location.y, width: 0, height: 0,
+                                                 inDisplayX: bounds.minX, y: bounds.minY,
+                                                 width: bounds.width, height: bounds.height) else { return }
+            let next = (x: at.x, y: at.y)
+            guard PocketRemoteRules.pointerMoved(from: self.pointerSent, to: next) else { return }
+            self.pointerSent = next
+            self.send(.pointer(x: next.x, y: next.y))
+        }
+        timer.resume()
+        pointerTimer = timer
+    }
+
+    private func announce(_ plan: PocketRemoteScreen.Plan) {
+        if let window = plan.window {
+            send(.windowScreen(window: window, width: plan.width, height: plan.height))
+        } else {
+            send(.screen(display: plan.display, width: plan.width, height: plan.height))
         }
     }
 
@@ -307,8 +373,7 @@ final class PocketRemoteHost: @unchecked Sendable {
         case .move(let dx, let dy):
             pointer.move(dx: dx, dy: dy)
         case .point(let x, let y):
-            guard let display = screen?.plan.display,
-                  let point = PocketRemoteGeometry.point(x: x, y: y, in: CGDisplayBounds(display.id)) else {
+            guard let bounds = sharedBounds(), let point = PocketRemoteGeometry.point(x: x, y: y, in: bounds) else {
                 return refuse(PocketRemoteText.notSharing)
             }
             pointer.moveTo(point)
@@ -388,8 +453,7 @@ final class PocketRemoteHost: @unchecked Sendable {
         guard watchingTyping else { return }
         let next = found.map { found in
             PocketTypingFocus(secure: found.secure, caret: found.caret.flatMap { caret -> PocketRect? in
-                guard let display = screen?.plan.display else { return nil }
-                let bounds = CGDisplayBounds(display.id)
+                guard let bounds = sharedBounds() else { return nil }
                 return PocketRect.normalized(x: caret.minX, y: caret.minY, width: caret.width, height: caret.height,
                                              inDisplayX: bounds.minX, y: bounds.minY,
                                              width: bounds.width, height: bounds.height)
@@ -406,16 +470,27 @@ final class PocketRemoteHost: @unchecked Sendable {
 
     private func plan(for request: PocketScreenRequest) -> PocketRemoteScreen.Plan? {
         guard let stream = PocketRemoteRules.stream(for: request, settings: settings, displays: displays) else { return nil }
-        return .make(display: stream.display, quality: stream.quality, fps: stream.fps)
+        guard let id = request.window else {
+            return .make(display: stream.display, quality: stream.quality, fps: stream.fps, audio: request.wantsAudio)
+        }
+        guard let window = windows.first(where: { $0.id == id }) else { return nil }
+        // The display the window is on, for how many pixels a point holds.
+        let frame = PocketRemoteWindows.frame(id)
+        let display = frame.flatMap { frame in
+            displays.first { CGDisplayBounds($0.id).contains(CGPoint(x: frame.midX, y: frame.midY)) }
+        } ?? stream.display
+        return .make(display: display, window: window, quality: stream.quality, fps: stream.fps, audio: request.wantsAudio)
     }
 
     private func startScreen(_ request: PocketScreenRequest) {
         guard settings.screen else { return send(.screenStopped(reason: PocketRemoteText.screenOff)) }
         guard !locked else { return send(.screenStopped(reason: PocketRemoteText.locked)) }
-        guard let plan = plan(for: request) else { return send(.screenStopped(reason: PocketRemoteText.noDisplay)) }
+        guard let plan = plan(for: request) else {
+            return send(.screenStopped(reason: request.window != nil ? PocketRemoteText.windowGone : PocketRemoteText.noDisplay))
+        }
         self.request = request
         if let screen, screen.plan == plan {
-            send(.screen(display: plan.display, width: plan.width, height: plan.height))
+            announce(plan)
             screen.requestKeyFrame()
             return
         }
@@ -453,7 +528,9 @@ final class PocketRemoteHost: @unchecked Sendable {
             self.stopScreen(reason: message, tell: true)
         }
         // Its size first, so the phone is ready for the first frame.
-        send(.screen(display: plan.display, width: plan.width, height: plan.height))
+        announce(plan)
+        if let window = plan.window { DispatchQueue.main.async { PocketRemoteWindows.bringForward(window.id) } }
+        startPointerTimer()
         screen.start { [weak self, weak screen] message in
             guard let self, let screen, self.screen === screen else { return }
             if let message { return self.stopScreen(reason: message, tell: true) }
@@ -465,6 +542,7 @@ final class PocketRemoteHost: @unchecked Sendable {
         guard let screen else { return }
         screen.stop()
         self.screen = nil
+        pointerTimer?.cancel(); pointerTimer = nil
         if tell { send(.screenStopped(reason: reason)) }
         onStreaming?(false)
     }
