@@ -144,6 +144,10 @@ final class ScreenView: TouchSurfaceView {
     private var zoom: CGFloat = 1
     /// How far the zoomed picture sits from the middle, in stage points.
     private var offset = CGPoint.zero
+    /// Where the Mac's insertion point is, 0…1 of the picture, while typing.
+    private var caret: CGPoint?
+    /// How much of this view the iOS keyboard covers.
+    private var keyboardCover: CGFloat = 0
     var onZoomed: ((Bool) -> Void)?
 
     static let maximumZoom: CGFloat = 5
@@ -162,6 +166,33 @@ final class ScreenView: TouchSurfaceView {
         decoder.onSize = { [weak self] size in self?.setStreamSize(size) }
         pad.normalize = { [weak self] point in self?.normalized(point) }
         pad.onZoom = { [weak self] scale, around, moved in self?.zoom(by: scale, around: around, moved: moved) }
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves(_:)), name: name, object: nil)
+        }
+    }
+
+    /// The keyboard came, went or changed: the picture moves so the
+    /// insertion point stays above it.
+    @objc private func keyboardMoves(_ note: Notification) {
+        var cover: CGFloat = 0
+        if note.name != UIResponder.keyboardWillHideNotification,
+           let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+           let screen = window?.windowScene?.screen {
+            let local = convert(frame, from: screen.coordinateSpace)
+            cover = max(0, bounds.maxY - max(local.minY, bounds.minY))
+        }
+        guard abs(cover - keyboardCover) > 0.5 else { return }
+        keyboardCover = cover
+        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        UIView.animate(withDuration: duration, delay: 0, options: [.beginFromCurrentState]) { self.layoutVideo() }
+    }
+
+    func setCaret(_ point: CGPoint?) {
+        guard point != caret else { return }
+        caret = point
+        guard keyboardCover > 0 else { return }
+        UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0,
+                       options: [.beginFromCurrentState]) { self.layoutVideo() }
     }
 
     override func didMoveToWindow() {
@@ -219,8 +250,21 @@ final class ScreenView: TouchSurfaceView {
         offset = clamped(offset, zoom: zoom, fit: fit)
         video.transform = .identity
         video.bounds = CGRect(origin: .zero, size: fit.size)
-        video.center = CGPoint(x: fit.midX + offset.x, y: fit.midY + offset.y)
+        let center = CGPoint(x: fit.midX + offset.x, y: fit.midY + offset.y)
+        video.center = CGPoint(x: center.x, y: center.y + lift(center: center, fit: fit))
         video.transform = CGAffineTransform(scaleX: zoom, y: zoom)
+    }
+
+    /// How far up the picture goes for the insertion point to sit in the
+    /// middle of what the keyboard leaves; never down, never further than
+    /// it takes.
+    private func lift(center: CGPoint, fit: CGRect) -> CGFloat {
+        guard keyboardCover > 0, let caret, abs(rotation) < 0.01 else { return 0 }
+        let height = fit.height * zoom
+        let caretY = center.y - height / 2 + caret.y * height
+        let wanted = (stage.bounds.height - keyboardCover) / 2
+        let most = keyboardCover + max(0, height - stage.bounds.height)
+        return max(-most, min(0, wanted - caretY))
     }
 
     /// The zoomed picture may move only as far as it still covers the stage
@@ -274,6 +318,8 @@ struct ScreenSurface: UIViewRepresentable {
     var rotation: CGFloat = 0
     var streamSize: CGSize?
     let handle: ScreenHandle
+    /// The Mac's insertion point while the keyboard is up.
+    var caret: PocketRect?
 
     func makeUIView(context: Context) -> ScreenView {
         let view = ScreenView(session: session)
@@ -291,6 +337,7 @@ struct ScreenSurface: UIViewRepresentable {
         view.pad.settings = settings
         view.setRotation(rotation, animated: true)
         if let streamSize { view.setStreamSize(streamSize) }
+        view.setCaret(caret.map { CGPoint(x: $0.midX, y: $0.midY) })
         let handle = handle
         view.onZoomed = { zoomed in handle.zoomed = zoomed }
     }
@@ -317,7 +364,8 @@ struct ScreenPanel: View {
             ZStack {
                 Color.black
                 ScreenSurface(session: session, style: style, settings: TouchPad.Settings(speed: speed, natural: natural),
-                              streamSize: session.screen.streamSize, handle: handle)
+                              streamSize: session.screen.streamSize, handle: handle,
+                              caret: session.keyboardUp ? session.typingFocus?.caret : nil)
                     .accessibilityLabel("Your Mac's screen")
                 ScreenStatus(session: session) { start(again: true) }
             }
@@ -347,6 +395,15 @@ struct ScreenPanel: View {
                     .accessibilityLabel("Display")
                 }
                 Button {
+                    Haptics.tap()
+                    session.showKeyboard(!session.keyboardUp)
+                } label: {
+                    IconLabel(symbol: session.keyboardUp ? "keyboard.chevron.compact.down" : "keyboard")
+                }
+                .pressable()
+                .disabled(!session.isReady)
+                .accessibilityLabel(session.keyboardUp ? "Hide keyboard" : "Show keyboard")
+                Button {
                     Haptics.soft()
                     session.fullScreen = true
                     fullScreen = true
@@ -357,6 +414,7 @@ struct ScreenPanel: View {
                 .accessibilityLabel("Full screen")
             }
         }
+        .remoteKeyboard(session, active: !session.fullScreen)
         .onAppear { start() }
         .onDisappear { if !session.fullScreen { session.stopScreen() } }
         .onChange(of: quality) { start() }
@@ -424,64 +482,78 @@ private struct ScreenStatus: View {
     }
 }
 
-/// The screen in landscape, filling the phone. The app stays portrait, so
-/// the picture and its controls are turned a quarter to match how the
-/// phone is held (either way round).
+/// The screen filling the phone, which turns to landscape for it: the
+/// picture fitted in the middle, the side columns in the room left beside
+/// it (or over it, at a tap, where there's too little), and the keyboard
+/// along the long side when it's up.
 struct ScreenFullView: View {
     let session: RemoteSession
     @Binding var style: RemoteScreenStyle
     @Environment(\.dismiss) private var dismiss
     @AppStorage(RemotePrefs.speed) private var speed = RemotePrefs.defaultSpeed
     @AppStorage(RemotePrefs.naturalScrolling) private var natural = true
-    @State private var angle: Double = .pi / 2
     @State private var handle = ScreenHandle()
+    /// The columns over the picture, where they don't fit beside it.
+    @State private var railsOver = false
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
+            let stream = session.screen.streamSize ?? CGSize(width: 16, height: 10)
+            let fit = AVMakeRect(aspectRatio: stream, insideRect: CGRect(origin: .zero, size: size))
+            let side = (size.width - fit.width) / 2
+            let beside = size.width > size.height && side >= RemoteRailMetrics.minimumWidth
             ZStack {
                 Color.black
                 ScreenSurface(session: session, style: style, settings: TouchPad.Settings(speed: speed, natural: natural),
-                              rotation: angle, streamSize: session.screen.streamSize, handle: handle)
+                              streamSize: session.screen.streamSize, handle: handle,
+                              caret: session.keyboardUp ? session.typingFocus?.caret : nil)
                     .accessibilityLabel("Your Mac's screen")
-                controls
-                    .frame(width: size.height, height: size.width)
-                    .rotationEffect(.radians(angle))
-                    .animation(Motion.spring, value: angle)
-                    .position(x: size.width / 2, y: size.height / 2)
+                if beside || railsOver {
+                    HStack(spacing: 0) {
+                        rail(.left, width: beside ? side : 84, over: !beside)
+                        Spacer(minLength: 0)
+                        rail(.right, width: beside ? side : 84, over: !beside)
+                    }
+                    .transition(.opacity)
+                }
+                controls(beside: beside)
+                    .frame(width: fit.width, height: fit.height)
+                    .position(x: fit.midX, y: fit.midY)
             }
+            .animation(Motion.spring, value: railsOver)
         }
         .ignoresSafeArea()
+        .environment(\.colorScheme, .dark)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
-        .onAppear {
-            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-            follow(UIDevice.current.orientation)
-        }
-        .onDisappear { UIDevice.current.endGeneratingDeviceOrientationNotifications() }
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            follow(UIDevice.current.orientation)
-        }
+        .remoteKeyboard(session, active: true)
+        .remoteFullScreen(.landscape)
     }
 
-    /// Home button (or bar) on the right turns the picture clockwise, on the left the other way.
-    private func follow(_ orientation: UIDeviceOrientation) {
-        switch orientation {
-        case .landscapeLeft: angle = .pi / 2
-        case .landscapeRight: angle = -.pi / 2
-        default: break
-        }
+    private func rail(_ side: RemoteRailSide, width: CGFloat, over: Bool) -> some View {
+        RemoteRail(session: session, side: side)
+            .frame(width: width)
+            .background { if over { Rectangle().fill(.black.opacity(0.6)) } }
     }
 
-    private var controls: some View {
+    private func controls(beside: Bool) -> some View {
         VStack {
             HStack(spacing: 8) {
-                GlassIcon(symbol: "xmark", label: "Close") { dismiss() }
+                GlassIcon(symbol: "xmark", label: "Close") { close() }
                 Spacer()
                 if handle.zoomed {
                     GlassIcon(symbol: "arrow.down.right.and.arrow.up.left", label: "Fit the screen") { handle.resetZoom() }
                         .transition(.scale.combined(with: .opacity))
                 }
+                if !beside {
+                    GlassIcon(symbol: "sidebar.squares.leading", label: railsOver ? "Hide side controls" : "Show side controls",
+                              on: railsOver) { railsOver.toggle() }
+                }
+                GlassIcon(symbol: "keyboard", label: session.keyboardUp ? "Hide keyboard" : "Show keyboard", on: session.keyboardUp) {
+                    session.showKeyboard(!session.keyboardUp)
+                }
+                .disabled(!session.isReady)
                 GlassIcon(symbol: style == .touch ? "hand.tap" : "rectangle.and.hand.point.up.left",
                           label: style == .touch ? "Touch, switch to Trackpad" : "Trackpad, switch to Touch") {
                     style = style == .touch ? .trackpad : .touch
@@ -494,29 +566,13 @@ struct ScreenFullView: View {
                     .background(.black.opacity(0.5), in: Capsule())
             }
         }
-        .padding(.horizontal, 56).padding(.vertical, 18)
+        .padding(12)
         .animation(Motion.spring, value: handle.zoomed)
     }
-}
 
-/// A round Liquid Glass button over the picture.
-private struct GlassIcon: View {
-    let symbol: String
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            Haptics.tap()
-            action()
-        } label: {
-            Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(PressStyle(haptic: false))
-        .accessibilityLabel(label)
+    private func close() {
+        RemoteOrientation.allow(.portrait)
+        dismiss()
     }
 }
 

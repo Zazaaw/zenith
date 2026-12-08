@@ -203,7 +203,7 @@ struct RemoteButtonsEditor: View {
 
 /// Open app: a few common apps, or any bundle id. The Mac checks it and
 /// says when it has no such app.
-private struct OpenAppSheet: View {
+struct OpenAppSheet: View {
     let pick: (String) -> Void
     @State private var bundleID = ""
     @FocusState private var typing: Bool
@@ -249,7 +249,7 @@ private struct OpenAppSheet: View {
 }
 
 /// A shortcut: the modifiers, then a character or a named key.
-private struct ShortcutSheet: View {
+struct ShortcutSheet: View {
     let pick: (PocketRemoteKeyPress) -> Void
     @State private var modifiers: PocketModifiers = [.command]
     @State private var character = ""

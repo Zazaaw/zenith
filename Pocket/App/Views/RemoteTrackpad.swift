@@ -521,7 +521,11 @@ struct TrackpadSurface: UIViewRepresentable {
 /// The Trackpad mode: a card the size of what's left of the screen, its
 /// left and right buttons along the bottom, and a hint until first touched.
 struct TrackpadPanel: View {
+    @Environment(PocketModel.self) private var model
     let session: RemoteSession
+    /// Inside `TrackpadFullView`, which has its own buttons.
+    var inFullScreen = false
+    @State private var full = false
     @AppStorage(RemotePrefs.speed) private var speed = RemotePrefs.defaultSpeed
     @AppStorage(RemotePrefs.naturalScrolling) private var natural = true
     @AppStorage(RemotePrefs.tapToClick) private var tapToClick = true
@@ -562,6 +566,25 @@ struct TrackpadPanel: View {
         }
         .clipShape(shape)
         .surface(radius: 26)
+        .overlay(alignment: .topTrailing) {
+            if !inFullScreen {
+                HStack(spacing: 8) {
+                    GlassIcon(symbol: "keyboard", label: session.keyboardUp ? "Hide keyboard" : "Show keyboard",
+                              on: session.keyboardUp) { session.showKeyboard(!session.keyboardUp) }
+                        .disabled(!session.isReady)
+                    GlassIcon(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen") {
+                        session.fullScreen = true
+                        full = true
+                    }
+                }
+                .padding(10)
+            }
+        }
+        .remoteKeyboard(session, active: inFullScreen || !session.fullScreen)
+        .onChange(of: full) { _, shown in if !shown { session.fullScreen = false } }
+        .fullScreenCover(isPresented: $full) {
+            TrackpadFullView(session: session).environment(model)
+        }
     }
 
     private func clickZone(_ title: String, _ button: PocketMouseButton) -> some View {

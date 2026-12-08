@@ -67,6 +67,19 @@ final class RemoteSession {
     /// The screen is shown full screen: the tab under it keeps the link
     /// and the stream even though SwiftUI says it disappeared.
     var fullScreen = false
+    /// The iOS keyboard is up (or wanted up) over whichever Remote view
+    /// is in front; its `KeyCatcher` follows this.
+    private(set) var keyboardUp = false
+    /// The text field focused on the Mac, while the phone watches.
+    private(set) var typingFocus: PocketTypingFocus?
+    /// The keyboard rose because a field took the focus, so it goes when
+    /// the focus leaves; one the person raised stays.
+    @ObservationIgnored private var keyboardAuto = false
+    /// When the phone last clicked: a field reported soon after was clicked into.
+    @ObservationIgnored private var clickedAt = Date.distantPast
+    /// The first word on the focus after connecting only says where things
+    /// stand; it raises nothing unless a click asked.
+    @ObservationIgnored private var heardTyping = false
 
     @ObservationIgnored private weak var model: PocketModel?
     @ObservationIgnored private var pairing: PocketPairing?
@@ -176,10 +189,14 @@ final class RemoteSession {
             screen = .starting
             send(.startScreen(screenWanted))
         }
+        heardTyping = false
+        send(.watchTyping(Self.autoKeyboard))
     }
 
     private func dropConnection() {
         connection = nil
+        typingFocus = nil
+        if keyboardAuto { keyboardUp = false; keyboardAuto = false }
         pinger?.cancel(); pinger = nil
         pingSentAt = nil
         clearPending()
@@ -219,6 +236,24 @@ final class RemoteSession {
         case .pong:
             if let sent = pingSentAt { latency = max(1, Int(Date().timeIntervalSince(sent) * 1000)) }
             pingSentAt = nil
+        case .typing(let focus):
+            typingFocused(focus)
+        }
+    }
+
+    private func typingFocused(_ focus: PocketTypingFocus?) {
+        let was = typingFocus
+        let first = !heardTyping
+        heardTyping = true
+        typingFocus = focus
+        guard Self.autoKeyboard else { return }
+        let clicked = Date().timeIntervalSince(clickedAt) < 1.5
+        if focus != nil, !keyboardUp, clicked || (was == nil && !first) {
+            keyboardUp = true
+            keyboardAuto = true
+        } else if focus == nil, was != nil, keyboardAuto {
+            keyboardUp = false
+            keyboardAuto = false
         }
     }
 
@@ -251,6 +286,10 @@ final class RemoteSession {
     /// Anything that isn't summed: a click, a button, a key, text.
     func input(_ input: PocketRemoteInput) {
         guard isReady else { return }
+        switch input {
+        case .click, .button(_, down: false): clickedAt = Date()
+        default: break
+        }
         flush()
         send(.input(input))
     }
@@ -355,7 +394,34 @@ final class RemoteSession {
 
     func clearEcho() { typed = "" }
 
+    /// The person raised or lowered the keyboard: it stays as they left it
+    /// until a field on the Mac takes or leaves the focus again.
+    func showKeyboard(_ up: Bool) {
+        keyboardAuto = false
+        guard up != keyboardUp else { return }
+        keyboardUp = up
+    }
+
+    /// The keyboard went down on its own (iOS took it away).
+    func keyboardDismissed() {
+        keyboardAuto = false
+        keyboardUp = false
+    }
+
+    /// Whether a field focused on the Mac raises the keyboard (Settings).
+    static var autoKeyboard: Bool {
+        UserDefaults.standard.object(forKey: RemotePrefs.autoKeyboard) as? Bool ?? true
+    }
+
+    /// Settings turned the automatic keyboard on or off.
+    func autoKeyboardChanged() {
+        if !Self.autoKeyboard { typingFocus = nil; keyboardAuto = false }
+        send(.watchTyping(Self.autoKeyboard))
+    }
+
     private func echo(_ text: String) {
+        // A password typed into the Mac isn't shown on the phone.
+        guard typingFocus?.secure != true else { return }
         typed = String((typed + text.replacingOccurrences(of: "\n", with: "↩")).suffix(80))
     }
 

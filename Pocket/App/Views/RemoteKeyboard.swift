@@ -10,7 +10,6 @@ import UIKit
 /// key or character. The row also rides on top of the keyboard while it's up.
 struct KeyboardPanel: View {
     let session: RemoteSession
-    @State private var typing = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -36,14 +35,14 @@ struct KeyboardPanel: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .contentShape(Rectangle())
-                .onTapGesture { typing = true }
+                .onTapGesture { session.showKeyboard(true) }
                 Button {
-                    typing.toggle()
+                    session.showKeyboard(!session.keyboardUp)
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: typing ? "keyboard.chevron.compact.down" : "keyboard")
+                        Image(systemName: session.keyboardUp ? "keyboard.chevron.compact.down" : "keyboard")
                             .font(.system(size: 14, weight: .semibold))
-                        Text(typing ? "Hide keyboard" : "Show keyboard").font(K.sans(15, bold: true))
+                        Text(session.keyboardUp ? "Hide keyboard" : "Show keyboard").font(K.sans(15, bold: true))
                     }
                     .foregroundStyle(K.inverse)
                     .frame(maxWidth: .infinity).padding(.vertical, 11)
@@ -58,8 +57,8 @@ struct KeyboardPanel: View {
             .surface(radius: 22)
             RemoteKeyRows(session: session)
         }
-        .background { KeyCatcher(session: session, typing: $typing).frame(width: 1, height: 1).opacity(0.01) }
-        .onDisappear { typing = false }
+        .remoteKeyboard(session, active: !session.fullScreen)
+        .onDisappear { if !session.fullScreen { session.showKeyboard(false) } }
     }
 }
 
@@ -107,6 +106,17 @@ struct RemoteKeyAccessory: View {
                 RemoteKeyCap(session: session, key: .up, title: "↑", compact: true)
                 RemoteKeyCap(session: session, key: .down, title: "↓", compact: true)
                 RemoteKeyCap(session: session, key: .right, title: "→", compact: true)
+                Button {
+                    Haptics.tap()
+                    session.showKeyboard(false)
+                } label: {
+                    Image(systemName: "keyboard.chevron.compact.down").font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(K.fg)
+                        .frame(width: 44, height: 38)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle(haptic: false))
+                .accessibilityLabel("Hide keyboard")
             }
             .padding(.horizontal, 10)
         }
@@ -142,9 +152,7 @@ struct RemoteKeyCap: View {
 
 /// ⌘ ⌥ ⌃ ⇧: a tap arms it for the next key or character, a second tap lets go.
 struct RemoteModifierCap: View {
-    static let order: [(modifier: PocketModifiers, title: String, name: String)] = [
-        (.control, "⌃", "Control"), (.option, "⌥", "Option"), (.shift, "⇧", "Shift"), (.command, "⌘", "Command"),
-    ]
+    static let order = RemoteModifierKeys.order
 
     let session: RemoteSession
     let modifier: PocketModifiers
@@ -181,6 +189,9 @@ struct RemoteModifierCap: View {
 /// the Mac (there is always "text" to delete).
 final class KeyCatcherView: UIView, UIKeyInput {
     var session: RemoteSession?
+    /// Only the catcher of the view in front takes the keyboard; one under a
+    /// full-screen cover lets it go without saying it went.
+    var active = true
     var onFocus: ((Bool) -> Void)?
     private var accessory: UIView?
     private var host: UIHostingController<RemoteKeyAccessory>?
@@ -194,6 +205,8 @@ final class KeyCatcherView: UIView, UIKeyInput {
     var inlinePredictionType: UITextInlinePredictionType = .no
     var keyboardType: UIKeyboardType = .default
     var returnKeyType: UIReturnKeyType = .default
+    /// A password field on the Mac: the keyboard neither suggests nor learns.
+    var isSecureTextEntry = false
 
     override var canBecomeFirstResponder: Bool { true }
     var hasText: Bool { true }
@@ -237,9 +250,10 @@ final class KeyCatcherView: UIView, UIKeyInput {
     }
 }
 
+/// Takes the iOS keyboard while `session.keyboardUp` and `active`.
 struct KeyCatcher: UIViewRepresentable {
     let session: RemoteSession
-    @Binding var typing: Bool
+    var active = true
 
     func makeUIView(context: Context) -> KeyCatcherView {
         let view = KeyCatcherView()
@@ -248,13 +262,21 @@ struct KeyCatcher: UIViewRepresentable {
     }
 
     func updateUIView(_ view: KeyCatcherView, context: Context) {
-        let binding = $typing
-        view.onFocus = { focused in
-            if binding.wrappedValue != focused { binding.wrappedValue = focused }
+        let session = session
+        view.active = active
+        view.onFocus = { [weak view] focused in
+            guard let view, view.active, !focused, session.keyboardUp else { return }
+            session.keyboardDismissed()
         }
-        if typing, !view.isFirstResponder {
-            Task { if view.window != nil, !view.isFirstResponder { _ = view.becomeFirstResponder() } }
-        } else if !typing, view.isFirstResponder {
+        let secure = session.typingFocus?.secure ?? false
+        if view.isSecureTextEntry != secure {
+            view.isSecureTextEntry = secure
+            if view.isFirstResponder { view.reloadInputViews() }
+        }
+        let wanted = active && session.keyboardUp
+        if wanted, !view.isFirstResponder {
+            Task { if view.window != nil, view.active, session.keyboardUp, !view.isFirstResponder { _ = view.becomeFirstResponder() } }
+        } else if !wanted, view.isFirstResponder {
             _ = view.resignFirstResponder()
         }
     }
@@ -262,5 +284,13 @@ struct KeyCatcher: UIViewRepresentable {
     static func dismantleUIView(_ view: KeyCatcherView, coordinator: ()) {
         view.onFocus = nil
         if view.isFirstResponder { _ = view.resignFirstResponder() }
+    }
+}
+
+extension View {
+    /// The Remote keyboard's catcher behind this view: the iOS keyboard
+    /// rises over it while `session.keyboardUp` and `active`.
+    func remoteKeyboard(_ session: RemoteSession, active: Bool) -> some View {
+        background { KeyCatcher(session: session, active: active).frame(width: 1, height: 1).opacity(0.01) }
     }
 }

@@ -8,6 +8,8 @@ import SwiftUI
 /// sessions and the batteries Zenith reads, from the iPhone.
 @main
 struct PocketApp: App {
+    /// Lets Remote's full-screen views turn the app (`RemoteOrientation`).
+    @UIApplicationDelegateAdaptor(PocketAppDelegate.self) private var appDelegate
     @State private var model = PocketModel()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ThemeChoice.key) private var theme = ThemeChoice.system

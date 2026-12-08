@@ -102,6 +102,7 @@ struct RemoteView: View {
     }
 
     private func choose(_ next: RemoteMode) {
+        if next != mode { session.showKeyboard(false) }
         mode = next
         lastMode = next
     }
@@ -267,7 +268,11 @@ struct RemoteSettingsSection: View {
     @AppStorage(RemotePrefs.fps) private var fps = 30
     @AppStorage(RemotePrefs.startMode) private var startMode = RemotePrefs.lastUsed
     @AppStorage(RemotePrefs.buttons) private var buttons = ""
+    @AppStorage(RemotePrefs.autoKeyboard) private var autoKeyboard = true
+    @AppStorage(RemotePrefs.railsLeft) private var railsLeft = ""
+    @AppStorage(RemotePrefs.railsRight) private var railsRight = ""
     @State private var editing = false
+    @State private var editingRails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -290,6 +295,9 @@ struct RemoteSettingsSection: View {
                 Row(symbol: "hand.tap", title: "Tap to click", meta: tapToClick ? "on the trackpad" : "click with its buttons") {
                     Toggle("Tap to click", isOn: $tapToClick).labelsHidden().tint(K.fg)
                 }
+                Row(symbol: "keyboard", title: "Keyboard for text fields", meta: "rises when you click one on the Mac") {
+                    Toggle("Keyboard for text fields", isOn: $autoKeyboard).labelsHidden().tint(K.fg)
+                }
                 Row(symbol: "rectangle.on.rectangle", title: "Opens on", meta: "the Remote tab's first mode") {
                     Menu {
                         Picker("Opens on", selection: $startMode) {
@@ -306,7 +314,15 @@ struct RemoteSettingsSection: View {
                 }
                 Button { editing = true } label: {
                     Row(symbol: "square.grid.3x3", title: "Edit buttons",
-                        meta: "\(RemoteButtons.decode(buttons).count) on the grid", divider: false) {
+                        meta: "\(RemoteButtons.decode(buttons).count) on the grid") {
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(K.faint)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                Button { editingRails = true } label: {
+                    Row(symbol: "sidebar.squares.leading", title: "Side controls",
+                        meta: railsMeta, divider: false) {
                         Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(K.faint)
                     }
                     .contentShape(Rectangle())
@@ -321,5 +337,12 @@ struct RemoteSettingsSection: View {
                 .padding(.horizontal, 4)
         }
         .sheet(isPresented: $editing) { RemoteButtonsEditor() }
+        .sheet(isPresented: $editingRails) { RemoteRailsEditor() }
+        .onChange(of: autoKeyboard) { RemoteSession.shared.autoKeyboardChanged() }
+    }
+
+    private var railsMeta: String {
+        let left = RemoteRails.decode(railsLeft, side: .left).count, right = RemoteRails.decode(railsRight, side: .right).count
+        return "\(left) \(left == 1 ? "page" : "pages") left, \(right) right, in full screen"
     }
 }

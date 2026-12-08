@@ -62,7 +62,7 @@ targets:
         # The splash's background, light or dark, so launch flows into it.
         UILaunchScreen:
           UIColorName: LaunchBackground
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIAppFonts:
           - PlusJakartaSans-Medium.ttf
           - PlusJakartaSans-ExtraBold.ttf

@@ -62,6 +62,15 @@ enum RemotePrefs {
     static let lastMode = "pocket.remote.lastMode"
     static let buttons = "pocket.remote.buttons"
     static let screenStyle = "pocket.remote.screenStyle"
+    /// The keyboard rises when a text field on the Mac takes the focus.
+    static let autoKeyboard = "pocket.remote.autoKeyboard"
+    /// The side controls' pages, as JSON (`RemoteRails`), and the page each shows.
+    static let railsLeft = "pocket.remote.rails.left"
+    static let railsRight = "pocket.remote.rails.right"
+    static let railsLeftPage = "pocket.remote.rails.leftPage"
+    static let railsRightPage = "pocket.remote.rails.rightPage"
+    /// The side controls beside the full-screen trackpad held upright.
+    static let railsPortrait = "pocket.remote.rails.portrait"
 
     static let lastUsed = "last"
     static let defaultSpeed = 1.5
@@ -210,6 +219,13 @@ enum RemoteButtons {
     }
 }
 
+/// ⌘ ⌥ ⌃ ⇧ in the Mac's order, with their glyphs and names.
+enum RemoteModifierKeys {
+    static let order: [(modifier: PocketModifiers, title: String, name: String)] = [
+        (.control, "⌃", "Control"), (.option, "⌥", "Option"), (.shift, "⇧", "Shift"), (.command, "⌘", "Command"),
+    ]
+}
+
 /// The keys a shortcut can use besides a character, in the picker's order.
 enum RemoteKeys {
     static let special: [PocketRemoteKey] = [
@@ -279,4 +295,222 @@ extension PocketModifiers {
 extension PocketRemoteKeyPress {
     /// "⌘⇧4", "⌃⌥←".
     var label: String { modifiers.label + key.label }
+}
+
+// MARK: - Side controls
+
+/// One control in a side column of a full-screen view.
+enum RemoteRailItem: Codable, Hashable {
+    /// A Buttons action (works through the relay too).
+    case action(PocketRemoteAction)
+    /// A key, with whatever modifiers are armed.
+    case key(PocketRemoteKey)
+    /// ⌘ ⌥ ⌃ ⇧, held for the next key (`PocketModifiers` raw value).
+    case modifier(UInt8)
+    /// A strip dragged up or down a step at a time.
+    case volume, brightness
+    /// Raises or lowers the iOS keyboard.
+    case keyboard
+
+    /// Room it takes in a column: a strip three buttons' worth.
+    var slots: Int {
+        switch self {
+        case .volume, .brightness: return 3
+        default: return 1
+        }
+    }
+
+    /// Needs the local link (Buttons actions also go through the relay).
+    var needsLocal: Bool {
+        switch self {
+        case .key, .modifier, .keyboard: return true
+        case .action, .volume, .brightness: return false
+        }
+    }
+}
+
+/// A page of a side column: a name and up to `RemoteRails.slotsPerPage`.
+struct RemoteRailPage: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var items: [RemoteRailItem]
+
+    var slots: Int { items.reduce(0) { $0 + $1.slots } }
+}
+
+enum RemoteRailSide: String, CaseIterable, Identifiable {
+    case left, right
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var key: String { self == .left ? RemotePrefs.railsLeft : RemotePrefs.railsRight }
+    var pageKey: String { self == .left ? RemotePrefs.railsLeftPage : RemotePrefs.railsRightPage }
+}
+
+/// The side columns of the full-screen screen and trackpad: their pages,
+/// as stored, and how each control reads.
+enum RemoteRails {
+    /// Six buttons stand in a column on a landscape iPhone.
+    static let slotsPerPage = 6
+    static let maxPages = 8
+
+    static let copy = PocketRemoteKeyPress(.character("c"), .command)
+    static let paste = PocketRemoteKeyPress(.character("v"), .command)
+    static let undo = PocketRemoteKeyPress(.character("z"), .command)
+    static let cut = PocketRemoteKeyPress(.character("x"), .command)
+    static let selectAll = PocketRemoteKeyPress(.character("a"), .command)
+    static let screenshot = PocketRemoteKeyPress(.character("4"), [.command, .shift])
+
+    /// The first set, made once so its pages keep their ids.
+    static func defaults(_ side: RemoteRailSide) -> [RemoteRailPage] {
+        side == .left ? firstLeft : firstRight
+    }
+
+    private static let firstLeft = makeDefaults(.left)
+    private static let firstRight = makeDefaults(.right)
+
+    private static func makeDefaults(_ side: RemoteRailSide) -> [RemoteRailPage] {
+        switch side {
+        case .left:
+            return [
+                RemoteRailPage(name: "Sound", items: [.volume, .action(.mute), .action(.playPause)]),
+                RemoteRailPage(name: "Media", items: [.action(.previous), .action(.playPause), .action(.next)]),
+                RemoteRailPage(name: "Desktop", items: [.action(.spaceLeft), .action(.spaceRight), .action(.missionControl),
+                                                        .action(.appExpose), .action(.showDesktop)]),
+            ]
+        case .right:
+            return [
+                RemoteRailPage(name: "Display", items: [.brightness, .keyboard, .action(.sleepDisplay)]),
+                RemoteRailPage(name: "Keys", items: [.key(.escape), .key(.tab), .key(.up), .key(.down), .key(.left), .key(.right)]),
+                RemoteRailPage(name: "Hold", items: [.modifier(PocketModifiers.command.rawValue), .modifier(PocketModifiers.option.rawValue),
+                                                     .modifier(PocketModifiers.control.rawValue), .modifier(PocketModifiers.shift.rawValue),
+                                                     .key(.return), .key(.delete)]),
+                RemoteRailPage(name: "Shortcuts", items: [.action(.shortcut(copy)), .action(.shortcut(paste)), .action(.shortcut(undo)),
+                                                          .action(.closeWindow), .action(.shortcut(screenshot))]),
+                RemoteRailPage(name: "Apps", items: [.action(.spotlight), .action(.launchpad),
+                                                     .action(.openApp(bundleID: "com.apple.Safari")),
+                                                     .action(.openApp(bundleID: "com.apple.finder"))]),
+            ]
+        }
+    }
+
+    /// What the editor offers, besides an app to open and a shortcut.
+    static let catalog: [(section: String, items: [RemoteRailItem])] = [
+        ("Controls", [.volume, .brightness, .keyboard]),
+        ("Keys", [.key(.escape), .key(.tab), .key(.return), .key(.delete), .key(.space),
+                  .key(.up), .key(.down), .key(.left), .key(.right), .key(.pageUp), .key(.pageDown)]),
+        ("Hold", RemoteModifierKeys.order.map { .modifier($0.modifier.rawValue) }),
+        ("Shortcuts", [copy, paste, cut, undo, selectAll, screenshot].map { .action(.shortcut($0)) }),
+        ("Buttons", RemoteButtons.catalog.map { .action($0) }),
+    ]
+
+    /// A column as stored; empty or unreadable is the first set. Pages
+    /// keep what fits.
+    static func decode(_ json: String, side: RemoteRailSide) -> [RemoteRailPage] {
+        guard !json.isEmpty, let data = json.data(using: .utf8),
+              let pages = try? JSONDecoder().decode([RemoteRailPage].self, from: data), !pages.isEmpty else { return defaults(side) }
+        return Array(pages.prefix(maxPages)).map(fitted)
+    }
+
+    static func encode(_ pages: [RemoteRailPage]) -> String {
+        guard let data = try? JSONEncoder().encode(pages) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The page with what doesn't fit left off the end.
+    static func fitted(_ page: RemoteRailPage) -> RemoteRailPage {
+        var page = page
+        var used = 0
+        page.items = page.items.filter { item in
+            guard used + item.slots <= slotsPerPage else { return false }
+            used += item.slots
+            return true
+        }
+        return page
+    }
+
+    static func fits(_ item: RemoteRailItem, in page: RemoteRailPage) -> Bool {
+        page.slots + item.slots <= slotsPerPage
+    }
+
+    static func title(_ item: RemoteRailItem) -> String {
+        switch item {
+        case .action(.shortcut(let press)): return shortcutName(press) ?? press.label
+        case .action(let action): return RemoteButtons.title(action)
+        case .key(let key): return key.name
+        case .modifier(let raw): return RemoteModifierKeys.order.first { $0.modifier.rawValue == raw }?.name ?? "Modifier"
+        case .volume: return "Volume"
+        case .brightness: return "Brightness"
+        case .keyboard: return "Keyboard"
+        }
+    }
+
+    static func detail(_ item: RemoteRailItem) -> String {
+        switch item {
+        case .action(.shortcut(let press)): return "presses " + press.label
+        case .action(let action): return RemoteButtons.detail(action)
+        case .key: return "a key, with what's held"
+        case .modifier: return "held for the next key"
+        case .volume, .brightness: return "drag up or down, tap a half"
+        case .keyboard: return "raises the iPhone keyboard"
+        }
+    }
+
+    /// A symbol, or nil where the control shows its key instead.
+    static func symbol(_ item: RemoteRailItem) -> String? {
+        switch item {
+        case .action(.shortcut(let press)): return shortcutSymbol(press)
+        case .action(let action): return RemoteButtons.symbol(action)
+        case .key(let key):
+            switch key {
+            case .up: return "arrow.up"
+            case .down: return "arrow.down"
+            case .left: return "arrow.left"
+            case .right: return "arrow.right"
+            case .return: return "return"
+            case .delete: return "delete.left"
+            case .tab: return "arrow.right.to.line"
+            case .space: return "space"
+            default: return nil
+            }
+        case .modifier: return nil
+        case .volume: return "speaker.wave.2.fill"
+        case .brightness: return "sun.max.fill"
+        case .keyboard: return "keyboard"
+        }
+    }
+
+    /// The text a control without a symbol shows: esc, ⌘, ⌘C.
+    static func glyph(_ item: RemoteRailItem) -> String {
+        switch item {
+        case .action(.shortcut(let press)): return press.label
+        case .key(let key): return key.label
+        case .modifier(let raw): return RemoteModifierKeys.order.first { $0.modifier.rawValue == raw }?.title ?? "?"
+        default: return title(item)
+        }
+    }
+
+    private static func shortcutName(_ press: PocketRemoteKeyPress) -> String? {
+        switch press {
+        case copy: return "Copy"
+        case paste: return "Paste"
+        case undo: return "Undo"
+        case cut: return "Cut"
+        case selectAll: return "Select All"
+        case screenshot: return "Screenshot"
+        default: return nil
+        }
+    }
+
+    private static func shortcutSymbol(_ press: PocketRemoteKeyPress) -> String? {
+        switch press {
+        case copy: return "doc.on.doc"
+        case paste: return "doc.on.clipboard"
+        case undo: return "arrow.uturn.backward"
+        case cut: return "scissors"
+        case selectAll: return "selection.pin.in.out"
+        case screenshot: return "camera.viewfinder"
+        default: return nil
+        }
+    }
 }
