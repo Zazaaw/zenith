@@ -75,6 +75,15 @@ private func mac(percent: Int = 47, charging: Bool = false, claude: PocketClaude
         #expect(size < 8_000, "small enough for the application context")
     }
 
+    @Test func keepsRemoteButtonsWithoutTheService() {
+        var state = mac()
+        #expect(PocketWatchPresentation.trimmed(state).remote == nil)
+        state.remote = PocketRemoteOffer(buttons: true, trackpad: true, screen: false, service: "zenith-abc")
+        let remote = PocketWatchPresentation.trimmed(state).remote
+        #expect(remote?.buttons == true && remote?.trackpad == true && remote?.screen == false)
+        #expect(remote?.service == nil)
+    }
+
     @Test func leavesShortMessagesWhole() {
         #expect(PocketWatchPresentation.tail("  All done.  ", limit: 100) == "All done.")
     }

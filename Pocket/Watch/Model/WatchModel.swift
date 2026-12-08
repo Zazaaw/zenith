@@ -55,6 +55,8 @@ final class WatchModel {
     private var active = false
     private var loop: Task<Void, Never>?
     private var glance: String?
+    private var pacer = PocketRemotePacer()
+    private var refusedAt: Date?
 
     init() {
         pairing = WatchVault.loadPairing()
@@ -225,6 +227,42 @@ final class WatchModel {
             return
         }
         send(.claudeReply(sessionID: session.id, text: trimmed))
+    }
+
+    /// Whether the Mac's Remote buttons are on, so the mini remote shows.
+    var remoteButtons: Bool { state?.remote?.buttons == true }
+
+    /// A Remote button, sent at once with no note and nothing read back: a
+    /// press shows in nothing the Mac's state says, and the crown sends one
+    /// per detent. Paced under the Mac's limit (`PocketRemotePacer`); true
+    /// when it went out, so the page plays its haptic.
+    @discardableResult
+    func press(_ action: PocketRemoteAction) -> Bool {
+        guard let pairing else { return false }
+        guard freshness().isReachable else {
+            show(PocketPresentation.unreachable, .quiet)
+            Haptics.failure()
+            return false
+        }
+        let now = Date()
+        guard pacer.allow(at: now) else {
+            // Once per turn of the crown, not on every detent.
+            if now.timeIntervalSince(refusedAt ?? .distantPast) > 2 {
+                show("Your Mac takes ten a minute. Try in \(pacer.wait(at: now))s.", .attention)
+                Haptics.failure()
+            }
+            refusedAt = now
+            return false
+        }
+        let command = PocketCommand.remote(action)
+        Task {
+            var sent = (try? await PocketCourier(pairing: pairing, me: .watch).send(.command(command))) != nil
+            if !sent { sent = await PhoneLink.shared.relay(command) }
+            guard !sent, pairing == self.pairing else { return }
+            show("Pocket couldn't reach your Mac. Try again.", .alert)
+            Haptics.failure()
+        }
+        return true
     }
 
     func isBusy(_ command: PocketCommand) -> Bool { busy.contains(Self.busyKey(command)) }

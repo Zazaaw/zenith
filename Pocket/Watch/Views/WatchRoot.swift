@@ -4,14 +4,15 @@
 import PocketKit
 import SwiftUI
 
-/// The pages, top to bottom: the Mac, Claude, what plays, the batteries.
+/// The pages, top to bottom: the Mac, Claude, what plays, the remote, the
+/// batteries.
 /// Before a pairing arrives from the iPhone, one page says how to get it.
 struct WatchRoot: View {
     @Environment(WatchModel.self) private var model
     @State private var page = Page.mac
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Page: Hashable { case mac, claude, media, batteries }
+    enum Page: Hashable { case mac, claude, media, remote, batteries }
 
     var body: some View {
         Group {
@@ -22,6 +23,7 @@ struct WatchRoot: View {
                     MacPage().tag(Page.mac)
                     ClaudePage().tag(Page.claude)
                     MediaPage().tag(Page.media)
+                    RemotePage().tag(Page.remote)
                     BatteriesPage().tag(Page.batteries)
                 }
                 .tabViewStyle(.verticalPage)

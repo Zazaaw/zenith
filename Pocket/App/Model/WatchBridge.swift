@@ -45,6 +45,8 @@ final class WatchBridge: NSObject {
         var away: Bool?
         var playing: String?
         var mic: Bool?
+        /// Remote's buttons, which show or hide the Watch's mini remote.
+        var remote: Bool
 
         init(_ state: PocketMacState?) {
             percent = state?.battery?.percent
@@ -56,6 +58,7 @@ final class WatchBridge: NSObject {
             away = state?.claude?.away
             playing = state?.nowPlaying.map { "\($0.title)|\($0.playing)" }
             mic = state?.sound?.micMuted
+            remote = state?.remote?.buttons == true
         }
     }
 
