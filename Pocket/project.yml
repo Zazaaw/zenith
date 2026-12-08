@@ -41,6 +41,9 @@ targets:
     platform: iOS
     sources:
       - path: App
+      # The control that opens Remote: an intent that opens its app is
+      # built into the app too.
+      - path: Widgets/OpenRemoteIntent.swift
     dependencies:
       - package: PocketKit
       - target: PocketWatch

@@ -7,8 +7,9 @@ import SwiftUI
 import WidgetKit
 
 /// Control Center (and the Lock Screen's and Action button's controls):
-/// lock the Mac, keep it awake for an hour, and its microphone. The toggles
-/// read the Mac's state from the widgets' file (or its box when that is old).
+/// lock the Mac, keep it awake for an hour, its microphone, play or pause
+/// what it plays, and open Pocket's Remote. The toggles and play/pause read
+/// the Mac's state from the widgets' file (or its box when that is old).
 
 struct LockControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
@@ -46,6 +47,33 @@ struct MicControl: ControlWidget {
     }
 }
 
+/// A button, not a toggle: the Mac's player may have changed since the
+/// state was read, and one press always flips it. Its symbol says what a
+/// tap does as far as Pocket knows.
+struct PlayPauseControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "id.satuvisual.zenith.pocket.playpause", provider: MacValue(read: PlayingRead())) { playing in
+            ControlWidgetButton(action: MacPlayPauseIntent()) {
+                Label(playing ? "Pause Mac" : "Play Mac", systemImage: playing ? "pause.fill" : "play.fill")
+            }
+        }
+        .displayName("Play/Pause Mac")
+        .description("Plays or pauses what plays on your Mac.")
+    }
+}
+
+struct RemoteControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "id.satuvisual.zenith.pocket.remote") {
+            ControlWidgetButton(action: OpenRemoteIntent()) {
+                Label("Mac Remote", systemImage: "av.remote.fill")
+            }
+        }
+        .displayName("Mac Remote")
+        .description("Opens Pocket's Remote for your Mac.")
+    }
+}
+
 // MARK: Values
 
 /// One reading of the Mac's state for a toggle.
@@ -62,6 +90,11 @@ struct AwakeRead: MacRead {
 struct MicRead: MacRead {
     var preview: Bool { true }
     func value(_ snapshot: PocketWidgetSnapshot?, now: Date) -> Bool { PocketWidgetPresentation.micIsOn(snapshot) }
+}
+
+struct PlayingRead: MacRead {
+    var preview: Bool { false }
+    func value(_ snapshot: PocketWidgetSnapshot?, now: Date) -> Bool { snapshot?.mac?.state.nowPlaying?.playing == true }
 }
 
 struct MacValue<Read: MacRead>: ControlValueProvider {

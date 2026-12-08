@@ -97,3 +97,16 @@ struct MacMicIntent: SetValueIntent {
         return .result()
     }
 }
+
+/// Plays or pauses what plays on the Mac, as the Watch's and the Mac tab's
+/// media buttons do: Zenith's player, else the media key. It needs no Remote
+/// switch on the Mac and no Face ID: it changes nothing but the music.
+struct MacPlayPauseIntent: AppIntent {
+    static let title: LocalizedStringResource = "Play or Pause on Mac"
+    static let description = IntentDescription("Plays or pauses what plays on your Mac.")
+
+    func perform() async throws -> some IntentResult {
+        try await WidgetCommand.send(.media(.playPause))
+        return .result()
+    }
+}
