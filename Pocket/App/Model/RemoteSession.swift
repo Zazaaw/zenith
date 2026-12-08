@@ -616,7 +616,10 @@ final class RemoteSession {
 
     /// Face ID here, then the Mac types Face Unlock's password into its
     /// lock screen: over the local link when it's up, else the relay.
-    func unlockMac() {
+    /// `model` for a caller outside the Remote tab (Home), which may come
+    /// before the tab ever synced.
+    func unlockMac(using model: PocketModel? = nil) {
+        if let model { self.model = model }
         guard isReady ? macLocked : model?.state?.locked == true, !unlocking else { return }
         unlocking = true
         Task { @MainActor [weak self] in

@@ -93,7 +93,7 @@ struct HomeView: View {
         return HStack(spacing: 10) {
             if state?.locked == true, state?.remote?.unlock == true {
                 QuickAction(symbol: "lock.open", title: "Unlock", tint: nil, dimmed: !reachable) {
-                    RemoteSession.shared.unlockMac()
+                    RemoteSession.shared.unlockMac(using: model)
                 }
             } else {
                 QuickAction(symbol: state?.locked == true ? "lock.fill" : "lock", title: state?.locked == true ? "Locked" : "Lock",
