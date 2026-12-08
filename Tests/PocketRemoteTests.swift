@@ -40,6 +40,7 @@ enum PocketRemoteTests {
         suite.expect(!fresh.askFirst, "the screen doesn't ask first unless asked to, like iPhone Mirroring")
         suite.expect(fresh.quality == .balanced && fresh.fps == 60 && fresh.display == 0, "balanced, 60 fps, the main display")
         suite.expect(fresh.showInNotch && fresh.idleMinutes == 10, "the island shows it; ten idle minutes")
+        suite.expect(!fresh.unlock, "unlocking from the phone is off until turned on")
         suite.expect(PocketRemoteDefaults.all.allSatisfy { $0.hasPrefix("zenithPocketRemote") }
                         && Set(PocketRemoteDefaults.all).count == PocketRemoteDefaults.all.count, "Remote's own keys, each once")
 
@@ -302,6 +303,12 @@ enum PocketRemoteTests {
         suite.expect(Rules.offer(PocketRemoteSettings(), serviceName: "zp", wake: target)?.wake == target, "the offer says how to wake")
         var noButtons = PocketRemoteSettings(); noButtons.buttons = false
         suite.expect(Rules.offer(noButtons, serviceName: "zp", wake: target)?.wake == nil, "not without buttons")
+        var unlocking = PocketRemoteSettings(); unlocking.unlock = true
+        suite.expect(Rules.offer(unlocking, serviceName: "zp", canUnlock: true)?.unlock == true, "unlock offered when on with a password")
+        suite.expect(Rules.offer(unlocking, serviceName: "zp", canUnlock: false)?.unlock == false, "no password, no unlock")
+        suite.expect(Rules.offer(PocketRemoteSettings(), serviceName: "zp", canUnlock: true)?.unlock == false, "off by default")
+        var buttonsOnly = unlocking; buttonsOnly.trackpad = false; buttonsOnly.screen = false
+        suite.expect(Rules.offer(buttonsOnly, serviceName: "zp", canUnlock: true)?.unlock == nil, "unlock needs the local link")
         suite.expect(Rules.isLight(.volumeUp) && Rules.isLight(.playPause) && Rules.isLight(.spaceLeft)
                         && Rules.isLight(.shortcut(PocketRemoteKeyPress(.right))), "volume, media, desktops and slides are light")
         suite.expect(!Rules.isLight(.lockScreen) && !Rules.isLight(.quitApp) && !Rules.isLight(.openApp(bundleID: "com.apple.Safari"))

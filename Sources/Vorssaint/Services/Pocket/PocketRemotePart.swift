@@ -64,7 +64,7 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
     func fill(_ state: inout PocketMacState) {
         guard let context else { return }
         state.remote = PocketRemoteRules.offer(settings, serviceName: context.pairing.localServiceName,
-                                               wake: PocketRemoteWake.current())
+                                               wake: PocketRemoteWake.current(), canUnlock: PocketRemoteUnlock.isReady)
     }
 
     func handle(_ command: PocketCommand, id: UUID) -> Bool {
@@ -89,7 +89,9 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
     private func preferencesChanged() {
         let next = PocketRemoteSettings.current()
         guard next != settings else { return }
-        let offerChanged = PocketRemoteRules.offer(next, serviceName: "") != PocketRemoteRules.offer(settings, serviceName: "")
+        let canUnlock = PocketRemoteUnlock.isReady
+        let offerChanged = PocketRemoteRules.offer(next, serviceName: "", canUnlock: canUnlock)
+            != PocketRemoteRules.offer(settings, serviceName: "", canUnlock: canUnlock)
         settings = next
         updateHost()
         syncServer()
@@ -100,7 +102,7 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
     private func updateHost(locked: Bool? = nil) {
         guard let context, let host else { return }
         let offer = PocketRemoteRules.offer(settings, serviceName: context.pairing.localServiceName,
-                                            wake: PocketRemoteWake.current())
+                                            wake: PocketRemoteWake.current(), canUnlock: PocketRemoteUnlock.isReady)
             ?? PocketRemoteOffer(buttons: false, trackpad: false, screen: false)
         host.update(settings: settings, offer: offer, displays: PocketRemoteDisplays.current(),
                     locked: locked ?? RemoteControlService.screenLocked(), phone: Self.phoneName())
@@ -167,6 +169,7 @@ final class PocketRemoteHost: @unchecked Sendable {
     private var windows: [PocketWindow] = []
     private var pointerTimer: DispatchSourceTimer?
     private var pointerSent: (x: Double, y: Double)?
+    private var unlockAskedAt = Date.distantPast
 
     /// Whether a stream is running, for the island. Called on the queue.
     var onStreaming: (@Sendable (Bool) -> Void)?
@@ -179,6 +182,7 @@ final class PocketRemoteHost: @unchecked Sendable {
                 locked: Bool, phone: String) {
         queue.async { [self] in
             let changed = self.offer != offer || self.displays != displays
+            let lockChanged = self.locked != locked
             self.settings = settings
             self.offer = offer
             self.displays = displays
@@ -189,7 +193,7 @@ final class PocketRemoteHost: @unchecked Sendable {
                 else if locked { stopScreen(reason: PocketRemoteText.macLocked) }
                 else if let request, let plan = plan(for: request), plan != screen?.plan { begin(plan) }
             }
-            if changed { welcome() }
+            if changed { welcome() } else if lockChanged { send(.lock(locked)) }
         }
     }
 
@@ -245,6 +249,7 @@ final class PocketRemoteHost: @unchecked Sendable {
 
     private func welcome() {
         send(.welcome(offer: offer, displays: displays))
+        send(.lock(locked))
     }
 
     /// A refusal, at most every few seconds for the same line: a trackpad
@@ -254,6 +259,22 @@ final class PocketRemoteHost: @unchecked Sendable {
         if let last = refusedAt[message], now.timeIntervalSince(last) < 3 { return }
         refusedAt[message] = now
         send(.refused(message))
+    }
+
+    /// The phone asked to unlock (it checked Face ID): Face Unlock types its
+    /// password, only while the screen is locked and the switch is on.
+    private func unlock() {
+        guard settings.unlock else { return refuse(PocketRemoteText.unlockOff) }
+        guard locked else { return send(.lock(false)) }
+        let now = Date()
+        guard now.timeIntervalSince(unlockAskedAt) >= PocketRemoteRules.unlockEvery else { return }
+        unlockAskedAt = now
+        DispatchQueue.main.async { [weak self] in
+            PocketRemoteUnlock.run { problem in
+                guard let problem else { return }
+                self?.queue.async { self?.refuse(problem) }
+            }
+        }
     }
 
     private func receive(_ data: Data) {
@@ -295,6 +316,8 @@ final class PocketRemoteHost: @unchecked Sendable {
             guard PocketRemoteRules.acceptsInput(settings, streaming: screen != nil) else { return refuse(PocketRemoteText.trackpadOff) }
             guard !locked else { return refuse(PocketRemoteText.locked) }
             DispatchQueue.main.async { PocketRemoteClipboard.write(text) }
+        case .unlock:
+            unlock()
         case .getClipboard:
             guard PocketRemoteRules.acceptsInput(settings, streaming: screen != nil) else { return refuse(PocketRemoteText.trackpadOff) }
             guard !locked else { return refuse(PocketRemoteText.locked) }

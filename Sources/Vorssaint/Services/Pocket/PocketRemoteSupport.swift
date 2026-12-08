@@ -27,9 +27,12 @@ enum PocketRemoteDefaults {
     static let screenDisplay = "zenithPocketRemoteScreenDisplay" // Int CGDirectDisplayID, 0 = the main display
     static let showInNotch = "zenithPocketRemoteShowInNotch"     // Bool, default true
     static let idleMinutes = "zenithPocketRemoteIdleMinutes"     // Int, default 10, 0 = never
+    /// The phone may unlock the lock screen with Face Unlock's password,
+    /// over the local link, after Face ID on the phone. Off by default.
+    static let unlock = "zenithPocketRemoteUnlock"               // Bool, default false
 
     static let all = [buttons, trackpad, screen, screenAsk, screenQuality, screenFPS, screenDisplay,
-                      showInNotch, idleMinutes]
+                      showInNotch, idleMinutes, unlock]
 }
 
 /// The switches as they stand.
@@ -44,6 +47,7 @@ struct PocketRemoteSettings: Equatable {
     var display: UInt32 = 0
     var showInNotch = true
     var idleMinutes = 10
+    var unlock = false
 
     static func current(in defaults: UserDefaults = .standard) -> PocketRemoteSettings {
         typealias Key = PocketRemoteDefaults
@@ -58,7 +62,8 @@ struct PocketRemoteSettings: Equatable {
             fps: PocketRemoteRules.fps(defaults.object(forKey: Key.screenFPS) as? Int ?? 60),
             display: UInt32(clamping: max(0, display)),
             showInNotch: defaults.object(forKey: Key.showInNotch) as? Bool ?? true,
-            idleMinutes: PocketRemoteRules.idleMinutes(defaults.object(forKey: Key.idleMinutes) as? Int ?? 10))
+            idleMinutes: PocketRemoteRules.idleMinutes(defaults.object(forKey: Key.idleMinutes) as? Int ?? 10),
+            unlock: defaults.object(forKey: Key.unlock) as? Bool ?? false)
     }
 
     /// Trackpad or screen: the modes that need the local link.
@@ -75,12 +80,20 @@ enum PocketRemoteRules {
 
     /// What the phone may do; nil when every mode is off, which hides the
     /// Remote tab's modes. The service name only while the local link runs.
-    static func offer(_ settings: PocketRemoteSettings, serviceName: String, wake: PocketWakeTarget? = nil) -> PocketRemoteOffer? {
+    /// `canUnlock`: Face Unlock holds a password to type. Unlocking needs the
+    /// local link, so it's offered only with the trackpad or the screen on.
+    static func offer(_ settings: PocketRemoteSettings, serviceName: String, wake: PocketWakeTarget? = nil,
+                      canUnlock: Bool = false) -> PocketRemoteOffer? {
         guard settings.buttons || settings.wantsLocal else { return nil }
         return PocketRemoteOffer(buttons: settings.buttons, trackpad: settings.trackpad, screen: settings.screen,
                                  service: settings.wantsLocal ? serviceName : nil,
-                                 wake: settings.buttons ? wake : nil)
+                                 wake: settings.buttons ? wake : nil,
+                                 unlock: settings.wantsLocal ? settings.unlock && canUnlock : nil)
     }
+
+    /// Unlock asks at most this often (seconds): typing a password twice
+    /// over itself would only fail.
+    static let unlockEvery: TimeInterval = 4
 
     /// The card and addresses to wake this Mac by: the first interface (en0
     /// first) with a private IPv4 address and a hardware address.
@@ -252,6 +265,10 @@ enum PocketRemoteText {
     static let windowStays = "That window can't be moved."
     static let noClipboardText = "Your Mac's clipboard has no text."
     static let clipboardConcealed = "Your Mac's clipboard holds a password, so it stays there."
+    static let unlockOff = "Unlocking from the phone is off in Zenith on your Mac (iPhone & Watch, Remote)."
+    static let unlockNoPassword = "Zenith has no Face Unlock password to type. Save one in Zenith's Face Unlock settings."
+    static let unlockSessionClosed = "Zenith's Face Unlock is locked until you unlock the Mac by hand once and confirm with Touch ID."
+    static let unlockFailed = "Your Mac couldn't type the password. Check Accessibility for Zenith on the Mac."
 
     static func idle(minutes: Int) -> String {
         "Stopped after \(minutes) \(minutes == 1 ? "minute" : "minutes") without input."

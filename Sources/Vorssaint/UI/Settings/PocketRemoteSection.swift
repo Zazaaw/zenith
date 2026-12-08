@@ -20,6 +20,7 @@ struct PocketRemoteSection: View {
     @AppStorage(PocketRemoteDefaults.screenDisplay) private var display = 0
     @AppStorage(PocketRemoteDefaults.showInNotch) private var showInNotch = true
     @AppStorage(PocketRemoteDefaults.idleMinutes) private var idleMinutes = 10
+    @AppStorage(PocketRemoteDefaults.unlock) private var unlock = false
 
     @State private var displays: [PocketDisplay] = []
 
@@ -56,7 +57,11 @@ struct PocketRemoteSection: View {
                     }
                 }
             }
-            if buttons || trackpad {
+            if trackpad || screen {
+                ZenithRow(text.unlock, isOn: $unlock,
+                          info: PocketRemoteUnlock.isReady ? text.unlockCaption : text.unlockNeedsPassword)
+            }
+            if buttons || trackpad || unlock {
                 PermissionRow(kind: .accessibility).padding(.vertical, 8)
             }
             if screen {

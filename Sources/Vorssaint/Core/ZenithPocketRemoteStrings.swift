@@ -32,6 +32,9 @@ struct ZenithPocketRemoteStrings {
     let idle = "Stop after idle"
     let idleCaption = "The screen stops when the phone sends nothing for this long."
     let never = "Never"
+    let unlock = "Unlock from iPhone"
+    let unlockCaption = "The Remote tab gets an Unlock button while this Mac is locked. The phone asks for Face ID, then Zenith types Face Unlock’s saved password. Same network only; not at the login window after a restart."
+    let unlockNeedsPassword = "Save a password in Face Unlock first: that’s what Zenith types."
 
     func minutes(_ value: Int) -> String { "\(value) min" }
 

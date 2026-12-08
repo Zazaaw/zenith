@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Satu Visual
 
 import AppKit
+import IOKit.pwr_mgt
 import ScreenCaptureKit
 
 /// Zenith fork: the windows Pocket Remote may stream alone, front to back,
@@ -121,5 +122,39 @@ enum PocketRemoteWake {
             }
         }
         return PocketRemoteRules.wakeTarget(order.map { (name: $0, hardware: hardware[$0], ipv4: ipv4[$0] ?? []) })
+    }
+}
+
+// MARK: - Unlocking
+
+/// The lock screen, unlocked from the phone: Face Unlock's own session types
+/// its stored password (`FaceUnlockCredentials.typeStoredPassword`, which
+/// types only while CGSession says the screen is locked). The display is
+/// woken first so the first keys aren't lost to it. Main thread.
+enum PocketRemoteUnlock {
+    /// Face Unlock holds a password to type.
+    static var isReady: Bool { FaceUnlock.credentials?.hasStoredPassword ?? false }
+
+    /// `done` gets nil when the password went in (or the Mac was already
+    /// unlocked), else the line for the phone.
+    static func run(_ done: @escaping (String?) -> Void) {
+        guard let credentials = FaceUnlock.credentials, credentials.hasStoredPassword else {
+            return done(PocketRemoteText.unlockNoPassword)
+        }
+        guard credentials.isSessionUnlocked else { return done(PocketRemoteText.unlockSessionClosed) }
+        guard FaceUnlockScreenLock.isLocked() else { return done(nil) }
+        wakeDisplay()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            credentials.typeStoredPassword { typed in
+                done(typed || !FaceUnlockScreenLock.isLocked() ? nil : PocketRemoteText.unlockFailed)
+            }
+        }
+    }
+
+    private static func wakeDisplay() {
+        var assertion: IOPMAssertionID = 0
+        guard IOPMAssertionDeclareUserActivity("Pocket unlock" as CFString, kIOPMUserActiveLocal, &assertion)
+            == kIOReturnSuccess else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { IOPMAssertionRelease(assertion) }
     }
 }
