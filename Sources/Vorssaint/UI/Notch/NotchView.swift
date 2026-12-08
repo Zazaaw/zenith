@@ -264,6 +264,7 @@ struct NotchView: View {
             case .batteries: BatteriesCapsuleStrip(service: service, size: size) // Zenith fork
             case .meeting: MeetingsCapsuleStrip(service: service, size: size) // Zenith fork
             case .capsLock: CapsLockCapsuleStrip(service: service, size: size) // Zenith fork
+            case .pocketRemote: PocketRemoteCapsuleStrip(service: service, size: size) // Zenith fork
             }
         } else {
             // Handed down, the wings stay as they were drawn while a strip
@@ -289,6 +290,7 @@ struct NotchView: View {
             case .batteries: BatteriesActivityStrip(service: service, displayGeometry: geometry) // Zenith fork
             case .meeting: MeetingsActivityStrip(service: service, displayGeometry: geometry) // Zenith fork
             case .capsLock: CapsLockActivityStrip(service: service, displayGeometry: geometry) // Zenith fork
+            case .pocketRemote: PocketRemoteActivityStrip(service: service, displayGeometry: geometry) // Zenith fork
             }
         }
     }

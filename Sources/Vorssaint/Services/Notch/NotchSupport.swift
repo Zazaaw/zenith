@@ -956,6 +956,8 @@ enum NotchCompactActivity: String, Identifiable {
     case meeting
     /// Zenith fork: Caps Lock on, over whatever else shows (CapsLockIslandService).
     case capsLock
+    /// Zenith fork: the paired iPhone sees the screen, over everything (PocketRemoteViewing).
+    case pocketRemote
 
     var id: String { rawValue }
 
@@ -979,6 +981,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .batteries: return ZenithStrings.batteriesIsland(language).title // Zenith fork
         case .meeting: return ZenithStrings.meetings(language).title // Zenith fork
         case .capsLock: return CapsLockIslandText.title // Zenith fork
+        case .pocketRemote: return PocketRemoteIslandText.title // Zenith fork
         }
     }
 
@@ -1002,7 +1005,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .git: return .git // Zenith fork
         case .batteries: return .batteries // Zenith fork
         case .meeting: return .calendar // Zenith fork: a click brings the call forward instead
-        case .capsLock: return .controls // Zenith fork
+        case .capsLock, .pocketRemote: return .controls // Zenith fork
         }
     }
 
@@ -1014,6 +1017,7 @@ enum NotchCompactActivity: String, Identifiable {
         if self == .golden { return "sun.horizon.fill" } // Zenith fork
         if self == .meeting { return "video.fill" } // Zenith fork
         if self == .capsLock { return "capslock.fill" } // Zenith fork
+        if self == .pocketRemote { return PocketRemoteIslandText.symbol } // Zenith fork
         return self == .keepAwake ? NotchControlItem.keepAwake.symbol : module.symbol
     }
 }

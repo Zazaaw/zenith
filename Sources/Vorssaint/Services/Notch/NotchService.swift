@@ -713,16 +713,23 @@ final class NotchService: ObservableObject {
         CapsLockIslandService.shared.isOn
     }
 
+    /// Zenith fork: the paired iPhone sees the screen (Pocket Remote).
+    var hasPocketRemoteActivity: Bool {
+        PocketRemoteViewing.shared.isShown
+    }
+
     var compactActivity: NotchCompactActivity? {
         // A new song waiting for its notice is not drawn yet.
         // Zenith fork: Caps Lock on takes the wings over whatever was picked.
-        CapsLockIslandSupport.activity(capsLockOn: hasCapsLockActivity, otherwise:
+        // Zenith fork: the iPhone seeing the screen takes them over Caps Lock too.
+        hasPocketRemoteActivity ? .pocketRemote : CapsLockIslandSupport.activity(capsLockOn: hasCapsLockActivity, otherwise:
             activitySelection.current(available: awaitsTrackNotice ? compactActivities.filter { $0 != .music } : compactActivities))
     }
 
     var compactActivities: [NotchCompactActivity] {
         // Zenith fork: Caps Lock on, then a live call, come before everything else.
-        (hasCapsLockActivity ? [NotchCompactActivity.capsLock] : [])
+        (hasPocketRemoteActivity ? [NotchCompactActivity.pocketRemote] : []) // Zenith fork
+            + (hasCapsLockActivity ? [NotchCompactActivity.capsLock] : [])
             + (hasMeetingActivity ? [NotchCompactActivity.meeting] : []) + NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
                                       agents: hasAgentActivity, calendar: hasCalendarActivity,
                                       music: hasMusicActivity, keepAwake: hasKeepAwakeActivity,
@@ -738,6 +745,7 @@ final class NotchService: ObservableObject {
             && !dragPlaceholder && notice == nil && captureControls == nil
             && compactActivities.count > 1
             && !hasCapsLockActivity // Zenith fork: nothing to pick while Caps Lock holds the wings
+            && !hasPocketRemoteActivity // Zenith fork: nor while the iPhone sees the screen
     }
 
     var compactActivityPickerLayout: NotchActivityPickerLayout {
@@ -870,6 +878,8 @@ final class NotchService: ObservableObject {
         case .meeting: return geometry.compactWatchGeometry(wing: meetingStripWing(in: geometry)) // Zenith fork
         // Zenith fork: a dot and two characters, in the narrowest wings (the timer's).
         case .capsLock: return geometry.compactTimerGeometry(showsDownloads: false, wing: capsLockStripWing(in: geometry))
+        case .pocketRemote: // Zenith fork: a glyph and a word, in the timer's wings
+            return geometry.compactTimerGeometry(showsDownloads: false, wing: pocketRemoteStripWing(in: geometry))
         default: return geometry
         }
     }
@@ -931,6 +941,11 @@ final class NotchService: ObservableObject {
     /// Zenith fork: the dot on one side, "A↑" on the other.
     private func capsLockStripWing(in geometry: NotchGeometry) -> CGFloat {
         CapsLockStripLayout.stripWing(in: geometry)
+    }
+
+    /// Zenith fork: the iPhone on one side, "Viewing" on the other.
+    private func pocketRemoteStripWing(in geometry: NotchGeometry) -> CGFloat {
+        PocketRemoteStripLayout.stripWing(in: geometry)
     }
 
     /// Zenith fork: the device's symbol on one side, the red battery and its level on the other.
@@ -1404,6 +1419,8 @@ final class NotchService: ObservableObject {
             return MeetingsStripLayout.capsuleSurface(MeetingsService.shared.call, geometry: geometry)
         case .capsLock: // Zenith fork
             return CapsLockStripLayout.capsuleSurface(geometry: geometry)
+        case .pocketRemote: // Zenith fork
+            return PocketRemoteStripLayout.capsuleSurface(geometry: geometry)
         }
     }
 
@@ -4961,6 +4978,14 @@ final class NotchService: ObservableObject {
         // Zenith fork: Caps Lock turning on or off. Not past the first value:
         // Caps Lock already on when the island starts shows at once.
         CapsLockIslandService.shared.$isOn.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.syncMenuSpaceMonitoring()
+                self?.objectWillChange.send()
+                self?.refreshPresentation()
+            }.store(in: &subscriptions)
+        // Zenith fork: the paired iPhone starting or stopping to see the screen;
+        // already seeing it when the island starts, it shows at once.
+        PocketRemoteViewing.shared.$isShown.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.syncMenuSpaceMonitoring()
                 self?.objectWillChange.send()

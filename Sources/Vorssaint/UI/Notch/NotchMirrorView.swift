@@ -61,6 +61,7 @@ struct NotchMirrorView: View {
             case .batteries: BatteriesCapsuleStrip(service: service, size: size, displayGeometry: geometry) // Zenith fork
             case .meeting: MeetingsCapsuleStrip(service: service, size: size, displayGeometry: geometry) // Zenith fork
             case .capsLock: CapsLockCapsuleStrip(service: service, size: size, displayGeometry: geometry) // Zenith fork
+            case .pocketRemote: PocketRemoteCapsuleStrip(service: service, size: size, displayGeometry: geometry) // Zenith fork
             }
         } else {
             switch activity {
@@ -82,6 +83,7 @@ struct NotchMirrorView: View {
             case .batteries: BatteriesActivityStrip(service: service, displayGeometry: mirror.strip) // Zenith fork
             case .meeting: MeetingsActivityStrip(service: service, displayGeometry: mirror.strip) // Zenith fork
             case .capsLock: CapsLockActivityStrip(service: service, displayGeometry: mirror.strip) // Zenith fork
+            case .pocketRemote: PocketRemoteActivityStrip(service: service, displayGeometry: mirror.strip) // Zenith fork
             }
         }
     }

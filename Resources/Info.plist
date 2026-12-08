@@ -83,7 +83,11 @@
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Zenith organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Zenith finds phones and computers running LocalSend on your Wi-Fi and swaps the files you choose with them, only while LocalSend is on. Nothing goes through the internet.</string>
+	<string>Zenith finds phones and computers running LocalSend on your Wi-Fi and swaps the files you choose with them, only while LocalSend is on. Zenith Pocket's Remote lets your paired iPhone reach this Mac directly, for the trackpad and the screen. Nothing goes through the internet.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_zenith-pocket._tcp</string>
+	</array>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

@@ -49,6 +49,7 @@ struct PocketSettingsPage: View {
                 sharingSection
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
+                PocketRemoteSection().disabled(!enabled).opacity(enabled ? 1 : 0.5) // Zenith fork: Pocket Remote
                 PocketWatchtowerSection().disabled(!enabled).opacity(enabled ? 1 : 0.5)
             }
         }

@@ -106,6 +106,7 @@ enum NotchMusicVisibilityTests {
         var hasBatteriesActivity = false // Zenith fork
         var hasMeetingActivity = false // Zenith fork
         var hasCapsLockActivity = false // Zenith fork
+        var hasPocketRemoteActivity = false // Zenith fork
         var awaitsTrackNotice = false
         var timerStripWing: CGFloat = 44
         func timerStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry) -> CGFloat { timerStripWing }
@@ -142,6 +143,8 @@ enum NotchMusicVisibilityTests {
         func meetingStripWing(in geometry: NotchGeometry) -> CGFloat { meetingStripWing }
         var capsLockStripWing: CGFloat = 44 // Zenith fork
         func capsLockStripWing(in geometry: NotchGeometry) -> CGFloat { capsLockStripWing }
+        var pocketRemoteStripWing: CGFloat = 70 // Zenith fork
+        func pocketRemoteStripWing(in geometry: NotchGeometry) -> CGFloat { pocketRemoteStripWing }
         var notchNeedsMonitor = false
         var heldDrag = false
         var pinned = false
@@ -353,6 +356,15 @@ enum NotchMusicVisibilityTests {
             suite.expect(service.compactCompanion == nil, "Caps Lock never shares its wings")
             service.hasCapsLockActivity = false
             suite.expect(service.compactActivity == .music, "Caps Lock off gives the wings back to the song")
+            // Zenith fork: the iPhone seeing the screen takes them over everything, Caps Lock too.
+            service.hasCapsLockActivity = true
+            service.hasPocketRemoteActivity = true
+            suite.expect(service.compactActivity == .pocketRemote && service.compactActivities.first == .pocketRemote
+                            && service.surfaceSize.width > closed.width && service.compactCompanion == nil,
+                         "the iPhone viewing the screen shows over Caps Lock and a chosen song, alone")
+            service.hasPocketRemoteActivity = false
+            service.hasCapsLockActivity = false
+            suite.expect(service.compactActivity == .music, "and gives the wings back when it stops")
             defaults.set(true, forKey: DefaultsKey.notchOpenOnHover)
             defaults.set(true, forKey: DefaultsKey.notchHideUntilHover)
             service.syncVisibleConsumers()

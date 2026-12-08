@@ -129,6 +129,7 @@ enum NotchHoverTests {
         var compactActivity: NotchCompactActivity?
         var compactActivities: [NotchCompactActivity] = []
         var hasCapsLockActivity = false // Zenith fork
+        var hasPocketRemoteActivity = false // Zenith fork
         var activityPickerMenuOpen = false
         var hoverState = NotchHoverState()
         var hiddenHoverMonitors: [Any] = []
@@ -223,6 +224,9 @@ enum NotchHoverTests {
                 picker.hasCapsLockActivity = true
                 suite.expect(!picker.showsCompactActivityPicker, "no activity picker while Caps Lock holds the wings")
                 picker.hasCapsLockActivity = false
+                picker.hasPocketRemoteActivity = true // Zenith fork: nor while the iPhone sees the screen
+                suite.expect(!picker.showsCompactActivityPicker, "no activity picker while the iPhone sees the screen")
+                picker.hasPocketRemoteActivity = false
                 DispatchQueue.main.advance(2)
                 suite.expect(picker.openings == 0, "the activity chooser stays available while the person decides")
                 picker.activityPickerMenuOpen = true

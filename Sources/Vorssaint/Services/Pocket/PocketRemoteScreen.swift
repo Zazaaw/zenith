@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import AppKit
+import CoreMedia
+import ScreenCaptureKit
+import VideoToolbox
+
+/// Zenith fork: Pocket Remote's Screen mode, one display streamed to the
+/// phone over the local link. ScreenCaptureKit hands over the display (with
+/// the pointer) only when it changes, VideoToolbox makes HEVC of it in real
+/// time (low-latency rate control where the encoder has it, no reordered
+/// frames, a key frame every two seconds and whenever the phone asks), and
+/// each frame goes out as a `PocketVideoPacket`: the format (VPS, SPS, PPS)
+/// before every key frame, then the frame in 4-byte length-prefixed NAL
+/// units. A socket that falls behind loses frames rather than seconds; after
+/// a lost frame nothing goes until the next key frame, which is asked for at
+/// once. Capture and encoding run on their own queue, sending on the
+/// connection's. `stop()` may be called from anywhere, any number of times.
+final class PocketRemoteScreen: NSObject, @unchecked Sendable {
+    struct Plan: Equatable {
+        let display: PocketDisplay
+        let width: Int
+        let height: Int
+        let fps: Int
+        let bitRate: Int
+
+        /// The stream for `display` at `quality` and `fps`: the display's
+        /// pixels (its mode says how many per point), capped by the quality.
+        static func make(display: PocketDisplay, quality: PocketScreenQuality, fps: Int) -> Plan {
+            var scale = 2.0
+            if let mode = CGDisplayCopyDisplayMode(display.id), mode.width > 0 {
+                scale = Double(mode.pixelWidth) / Double(mode.width)
+            }
+            let size = pocketStreamSize(width: display.width, height: display.height, scale: scale, quality: quality)
+            return Plan(display: display, width: size.width, height: size.height, fps: fps,
+                        bitRate: quality.bitRate(fps: fps))
+        }
+    }
+
+    let plan: Plan
+    private let connection: PocketLocalConnection
+    private let captureQueue = DispatchQueue(label: "id.satuvisual.zenith.pocket.remote.capture", qos: .userInteractive)
+    private let lock = NSLock()
+    // Guarded by `lock`.
+    private var stream: SCStream?
+    private var encoder: VTCompressionSession?
+    private var stopped = false
+    private var forceKeyFrame = true
+    private var lastImage: CVImageBuffer?
+    private var lastTime: CMTime = .invalid
+    private var startTime: CMTime?
+    // The connection's queue only.
+    private var awaitingKeyFrame = true
+
+    /// The stream ended by itself (the system stopped it), with a line for
+    /// the phone. Called on the connection's queue.
+    var onEnded: ((String) -> Void)?
+
+    init(connection: PocketLocalConnection, plan: Plan) {
+        self.connection = connection
+        self.plan = plan
+        super.init()
+    }
+
+    // MARK: Starting and stopping
+
+    /// Starts capturing and encoding; `completion` runs on the connection's
+    /// queue with nil once frames flow, or the line the phone shows.
+    func start(completion: @escaping (String?) -> Void) {
+        let queue = connection.queue
+        func finish(_ message: String?) { queue.async { completion(message) } }
+        guard PocketRemoteAccess.canCapture else { return finish(PocketRemoteText.needsScreenRecording) }
+        Task { [self] in
+            let content: SCShareableContent
+            do {
+                content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            } catch {
+                return finish(PocketRemoteAccess.canCapture ? PocketRemoteText.screenFailed : PocketRemoteText.needsScreenRecording)
+            }
+            guard let display = content.displays.first(where: { $0.displayID == plan.display.id }) else {
+                return finish(PocketRemoteText.noDisplay)
+            }
+            guard let encoder = makeEncoder() else { return finish(PocketRemoteText.screenFailed) }
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let stream = SCStream(filter: filter, configuration: configuration(), delegate: self)
+            let proceed = lock.withLock { () -> Bool in
+                guard !stopped else { return false }
+                self.stream = stream
+                self.encoder = encoder
+                return true
+            }
+            guard proceed else {
+                VTCompressionSessionInvalidate(encoder)
+                return finish(nil)
+            }
+            do {
+                try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: captureQueue)
+                try await stream.startCapture()
+            } catch {
+                stop()
+                return finish(PocketRemoteText.screenFailed)
+            }
+            finish(nil)
+        }
+    }
+
+    func stop() {
+        let (stream, encoder) = lock.withLock { () -> (SCStream?, VTCompressionSession?) in
+            guard !stopped else { return (nil, nil) }
+            stopped = true
+            defer { self.stream = nil; self.encoder = nil; lastImage = nil }
+            return (self.stream, self.encoder)
+        }
+        stream?.stopCapture { _ in }
+        // After any encode already on its way.
+        if let encoder { captureQueue.async { VTCompressionSessionInvalidate(encoder) } }
+    }
+
+    private var isStopped: Bool { lock.withLock { stopped } }
+
+    /// The phone's decoder lost its place, or a frame was dropped: the next
+    /// frame is a key frame, and the screen as last seen is sent again at
+    /// once (a still screen sends nothing by itself).
+    func requestKeyFrame() {
+        let image = lock.withLock { () -> CVImageBuffer? in
+            forceKeyFrame = true
+            return lastImage
+        }
+        if let image { captureQueue.async { [weak self] in self?.encode(image) } }
+    }
+
+    private func configuration() -> SCStreamConfiguration {
+        let configuration = SCStreamConfiguration()
+        configuration.width = plan.width
+        configuration.height = plan.height
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(plan.fps))
+        configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        configuration.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
+        configuration.showsCursor = true
+        configuration.queueDepth = 6
+        configuration.capturesAudio = false
+        return configuration
+    }
+
+    // MARK: Encoding
+
+    private func makeEncoder() -> VTCompressionSession? {
+        func create(_ specification: CFDictionary?) -> VTCompressionSession? {
+            var session: VTCompressionSession?
+            let status = VTCompressionSessionCreate(allocator: nil, width: Int32(plan.width), height: Int32(plan.height),
+                                                    codecType: kCMVideoCodecType_HEVC,
+                                                    encoderSpecification: specification, imageBufferAttributes: nil,
+                                                    compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
+                                                    compressionSessionOut: &session)
+            return status == noErr ? session : nil
+        }
+        // Low-latency rate control where the HEVC encoder offers it.
+        let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: kCFBooleanTrue] as CFDictionary
+        guard let session = create(lowLatency) ?? create(nil) else { return nil }
+        let keyEvery = plan.fps * PocketRemoteRules.keyFrameSeconds
+        let properties: [CFString: CFTypeRef] = [
+            kVTCompressionPropertyKey_RealTime: kCFBooleanTrue,
+            kVTCompressionPropertyKey_AllowFrameReordering: kCFBooleanFalse,
+            kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
+            kVTCompressionPropertyKey_AverageBitRate: plan.bitRate as CFNumber,
+            kVTCompressionPropertyKey_ExpectedFrameRate: plan.fps as CFNumber,
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: keyEvery as CFNumber,
+            kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: PocketRemoteRules.keyFrameSeconds as CFNumber,
+            kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: kCFBooleanTrue,
+        ]
+        // Each is best effort: an encoder that lacks one still streams.
+        for (key, value) in properties { _ = VTSessionSetProperty(session, key: key, value: value) }
+        VTCompressionSessionPrepareToEncodeFrames(session)
+        return session
+    }
+
+    /// On the capture queue.
+    private func encode(_ image: CVImageBuffer) {
+        let taken = lock.withLock { () -> (VTCompressionSession, Bool, CMTime)? in
+            guard !stopped, let encoder else { return nil }
+            lastImage = image
+            let key = forceKeyFrame
+            forceKeyFrame = false
+            // The host clock, always forward: a frame sent again keeps the order.
+            var time = CMClockGetTime(CMClockGetHostTimeClock())
+            if lastTime.isValid, time <= lastTime { time = CMTimeAdd(lastTime, CMTime(value: 1, timescale: 1_000_000)) }
+            lastTime = time
+            if startTime == nil { startTime = time }
+            return (encoder, key, time)
+        }
+        guard let (encoder, key, time) = taken else { return }
+        let options = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue] as CFDictionary : nil
+        let status = VTCompressionSessionEncodeFrame(encoder, imageBuffer: image, presentationTimeStamp: time,
+                                                     duration: .invalid, frameProperties: options,
+                                                     infoFlagsOut: nil) { [weak self] status, flags, sample in
+            self?.encoded(status: status, flags: flags, sample: sample)
+        }
+        if status != noErr, key { lock.withLock { forceKeyFrame = true } }
+    }
+
+    private func encoded(status: OSStatus, flags: VTEncodeInfoFlags, sample: CMSampleBuffer?) {
+        guard status == noErr, !flags.contains(.frameDropped), let sample, let data = Self.bytes(sample) else { return }
+        let key = Self.isKeyFrame(sample)
+        let start = lock.withLock { startTime } ?? sample.presentationTimeStamp
+        let elapsed = CMTimeSubtract(sample.presentationTimeStamp, start)
+        let micros = UInt64(max(0, CMTimeConvertScale(elapsed, timescale: 1_000_000, method: .roundTowardZero).value))
+        var format: Data?
+        if key {
+            guard let description = sample.formatDescription, let sets = Self.parameterSets(description) else {
+                lock.withLock { forceKeyFrame = true }
+                return
+            }
+            let size = CMVideoFormatDescriptionGetDimensions(description)
+            format = PocketVideoPacket.format(width: Int(size.width), height: Int(size.height), parameterSets: sets).encoded()
+        }
+        let frame = PocketVideoPacket.frame(keyFrame: key, time: micros, data: data).encoded()
+        connection.queue.async { [weak self] in self?.deliver(format: format, frame: frame, key: key) }
+    }
+
+    /// On the connection's queue.
+    private func deliver(format: Data?, frame: Data, key: Bool) {
+        guard !isStopped, connection.isReady else { return }
+        if key, let format {
+            connection.send(format, on: .video)
+            connection.send(frame, on: .video)
+            awaitingKeyFrame = false
+            return
+        }
+        guard !awaitingKeyFrame else { return }
+        if !connection.send(frame, on: .video, dropIfBehind: PocketRemoteRules.videoBacklog) {
+            // Every frame after this one leans on it: wait for a key frame.
+            awaitingKeyFrame = true
+            requestKeyFrame()
+        }
+    }
+
+    // MARK: Samples
+
+    private static func isComplete(_ sample: CMSampleBuffer) -> Bool {
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+              let raw = attachments.first?[.status] as? Int,
+              let status = SCFrameStatus(rawValue: raw) else { return false }
+        return status == .complete
+    }
+
+    private static func isKeyFrame(_ sample: CMSampleBuffer) -> Bool {
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]],
+              let first = attachments.first else { return true }
+        return !(first[kCMSampleAttachmentKey_NotSync] as? Bool ?? false)
+    }
+
+    private static func bytes(_ sample: CMSampleBuffer) -> Data? {
+        guard let block = sample.dataBuffer else { return nil }
+        let length = CMBlockBufferGetDataLength(block)
+        guard length > 0 else { return nil }
+        var data = Data(count: length)
+        let status = data.withUnsafeMutableBytes { raw -> OSStatus in
+            guard let base = raw.baseAddress else { return -1 }
+            return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: base)
+        }
+        return status == noErr ? data : nil
+    }
+
+    /// The VPS, SPS and PPS, in order.
+    private static func parameterSets(_ description: CMFormatDescription) -> [Data]? {
+        var count = 0
+        guard CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(description, parameterSetIndex: 0,
+                                                                 parameterSetPointerOut: nil, parameterSetSizeOut: nil,
+                                                                 parameterSetCountOut: &count,
+                                                                 nalUnitHeaderLengthOut: nil) == noErr, count > 0
+        else { return nil }
+        var sets: [Data] = []
+        for index in 0..<count {
+            var pointer: UnsafePointer<UInt8>?
+            var size = 0
+            guard CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(description, parameterSetIndex: index,
+                                                                     parameterSetPointerOut: &pointer,
+                                                                     parameterSetSizeOut: &size,
+                                                                     parameterSetCountOut: nil,
+                                                                     nalUnitHeaderLengthOut: nil) == noErr,
+                  let pointer else { return nil }
+            sets.append(Data(bytes: pointer, count: size))
+        }
+        return sets
+    }
+}
+
+extension PocketRemoteScreen: SCStreamOutput {
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, CMSampleBufferIsValid(sampleBuffer), Self.isComplete(sampleBuffer),
+              let image = sampleBuffer.imageBuffer else { return }
+        encode(image)
+    }
+}
+
+extension PocketRemoteScreen: SCStreamDelegate {
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        guard !isStopped else { return }
+        stop()
+        // Stopped from the system's own screen sharing menu, or failed.
+        let nsError = error as NSError
+        let byPerson = nsError.domain == SCStreamErrorDomain && nsError.code == SCStreamError.Code.userStopped.rawValue
+        let message = byPerson ? PocketRemoteText.stoppedOnMac : PocketRemoteText.screenFailed
+        connection.queue.async { [weak self] in self?.onEnded?(message) }
+    }
+}

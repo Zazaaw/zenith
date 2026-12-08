@@ -14,6 +14,7 @@ enum PocketParts {
             PocketMediaPart(),
             PocketToolsPart(),
             PocketDropPart(),
+            PocketRemotePart(),
         ]
         return parts
     }

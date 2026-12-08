@@ -95,6 +95,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case zenithLockScreenTerminal, zenithLockScreenLyrics, zenithLockScreenMusic
     case zenithRemote
     case zenithPocket, zenithPocketRelay, zenithPocketPairing, zenithPocketSharing, zenithPocketWatchtower, zenithPocketExpiry
+    case zenithPocketRemote // Zenith fork: Pocket Remote
     case zenithFaceUnlock
     case zenithBatteries, zenithBatteriesAlerts, zenithBatteriesIPhone
     case zenithTranslate, zenithTranslateLanguages, zenithTranslateDownloads
@@ -154,7 +155,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .zenithLockScreen, .zenithLockScreenTerminal, .zenithLockScreenLyrics, .zenithLockScreenMusic: return .lockScreen
         case .zenithRemote: return .remote
         case .zenithPocket, .zenithPocketRelay, .zenithPocketPairing, .zenithPocketSharing, .zenithPocketWatchtower,
-             .zenithPocketExpiry: return .pocket
+             .zenithPocketExpiry, .zenithPocketRemote: return .pocket
         case .zenithFaceUnlock: return .faceUnlock
         case .zenithBatteries, .zenithBatteriesAlerts, .zenithBatteriesIPhone: return .batteries
         case .zenithTranslate, .zenithTranslateLanguages, .zenithTranslateDownloads: return .translate
