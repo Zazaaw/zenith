@@ -57,10 +57,8 @@ struct PocketRemoteSection: View {
                     }
                 }
             }
-            if trackpad || screen {
-                ZenithRow(text.unlock, isOn: $unlock,
-                          info: PocketRemoteUnlock.isReady ? text.unlockCaption : text.unlockNeedsPassword)
-            }
+            ZenithRow(text.unlock, isOn: $unlock,
+                      info: PocketRemoteUnlock.isReady ? text.unlockCaption : text.unlockNeedsPassword)
             if buttons || trackpad || unlock {
                 PermissionRow(kind: .accessibility).padding(.vertical, 8)
             }

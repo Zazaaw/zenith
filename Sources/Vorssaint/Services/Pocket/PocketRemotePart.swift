@@ -68,6 +68,10 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
     }
 
     func handle(_ command: PocketCommand, id: UUID) -> Bool {
+        if case .unlockMac = command {
+            unlock(id)
+            return true
+        }
         guard case .remote(let action) = command else { return false }
         guard settings.buttons else {
             context?.reply(id, false, PocketRemoteText.buttonsOff)
@@ -77,6 +81,21 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
                                                  locked: RemoteControlService.screenLocked())
         context?.reply(id, result.ok, result.message)
         return true
+    }
+
+    /// An unlock through the relay (the service checked it's fresh).
+    private func unlock(_ id: UUID) {
+        guard settings.unlock else {
+            context?.reply(id, false, PocketRemoteText.unlockOff)
+            return
+        }
+        guard RemoteControlService.screenLocked() else {
+            context?.reply(id, true, PocketRemoteText.alreadyUnlocked)
+            return
+        }
+        PocketRemoteUnlock.run { [weak self] problem in
+            self?.context?.reply(id, problem == nil, problem ?? PocketRemoteText.unlocking)
+        }
     }
 
     /// The paired iPhone's name, for the lock screen and the question.

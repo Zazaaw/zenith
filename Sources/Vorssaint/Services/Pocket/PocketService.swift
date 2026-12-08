@@ -72,6 +72,8 @@ final class PocketService {
     private var sentInputs: PocketMacInputs?
     private var sentSharing: PocketSharing?
     private var sentAt: Date?
+    /// Unlocks taken lately, so none is taken twice (`pocketUnlockIsFresh`).
+    private var unlocksSeen: [UUID: Date] = [:]
     private var boxInputs: PocketMacInputs?
     private var boxSharing: PocketSharing?
     private var boxAt: Date?
@@ -337,7 +339,7 @@ final class PocketService {
         seen(at: Date())
         switch envelope.body {
         case .report(let report): apply(report)
-        case .command(let command): run(command, id: envelope.id, from: envelope.from)
+        case .command(let command): run(command, id: envelope.id, from: envelope.from, sentAt: envelope.sentAt)
         case .macState, .result, .wallpaperChanged: break
         }
     }
@@ -423,12 +425,18 @@ final class PocketService {
 
     // MARK: Commands
 
-    private func run(_ command: PocketCommand, id: UUID, from sender: PocketSender) {
+    private func run(_ command: PocketCommand, id: UUID, from sender: PocketSender, sentAt: Date) {
         // Presence comes once a minute from an open phone; it doesn't count
         // against the command limit.
         if case .presence(let open) = command {
             setWatching(open)
             reply(id, ok: true)
+            return
+        }
+        // An unlock only fresh and once: a sealed one recorded off the relay
+        // can't be sent again later.
+        if case .unlockMac = command, !pocketUnlockIsFresh(id: id, sentAt: sentAt, now: Date(), seen: &unlocksSeen) {
+            reply(id, ok: false, PocketRemoteText.unlockStale)
             return
         }
         let light: Bool

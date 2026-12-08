@@ -80,15 +80,14 @@ enum PocketRemoteRules {
 
     /// What the phone may do; nil when every mode is off, which hides the
     /// Remote tab's modes. The service name only while the local link runs.
-    /// `canUnlock`: Face Unlock holds a password to type. Unlocking needs the
-    /// local link, so it's offered only with the trackpad or the screen on.
+    /// `canUnlock`: Face Unlock holds a password to type.
     static func offer(_ settings: PocketRemoteSettings, serviceName: String, wake: PocketWakeTarget? = nil,
                       canUnlock: Bool = false) -> PocketRemoteOffer? {
-        guard settings.buttons || settings.wantsLocal else { return nil }
+        guard settings.buttons || settings.wantsLocal || settings.unlock else { return nil }
         return PocketRemoteOffer(buttons: settings.buttons, trackpad: settings.trackpad, screen: settings.screen,
                                  service: settings.wantsLocal ? serviceName : nil,
                                  wake: settings.buttons ? wake : nil,
-                                 unlock: settings.wantsLocal ? settings.unlock && canUnlock : nil)
+                                 unlock: settings.unlock && canUnlock)
     }
 
     /// Unlock asks at most this often (seconds): typing a password twice
@@ -268,6 +267,9 @@ enum PocketRemoteText {
     static let unlockOff = "Unlocking from the phone is off in Zenith on your Mac (iPhone & Watch, Remote)."
     static let unlockNoPassword = "Zenith has no Face Unlock password to type. Save one in Zenith's Face Unlock settings."
     static let unlockSessionClosed = "Zenith's Face Unlock is locked until you unlock the Mac by hand once and confirm with Touch ID."
+    static let unlockStale = "That unlock came too late or twice, so your Mac ignored it. Try again."
+    static let alreadyUnlocked = "Your Mac is already unlocked."
+    static let unlocking = "Unlocking your Mac."
     static let unlockFailed = "Your Mac couldn't type the password. Check Accessibility for Zenith on the Mac."
 
     static func idle(minutes: Int) -> String {

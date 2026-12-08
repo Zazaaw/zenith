@@ -67,7 +67,7 @@ enum PocketRemoteTests {
         var buttonsOnly = off
         buttonsOnly.buttons = true
         suite.expect(PocketRemoteRules.offer(buttonsOnly, serviceName: "zp-x")
-                        == PocketRemoteOffer(buttons: true, trackpad: false, screen: false, service: nil),
+                        == PocketRemoteOffer(buttons: true, trackpad: false, screen: false, service: nil, unlock: false),
                      "buttons alone travel by the relay: no service")
         var screenOnly = off
         screenOnly.screen = true
@@ -308,7 +308,9 @@ enum PocketRemoteTests {
         suite.expect(Rules.offer(unlocking, serviceName: "zp", canUnlock: false)?.unlock == false, "no password, no unlock")
         suite.expect(Rules.offer(PocketRemoteSettings(), serviceName: "zp", canUnlock: true)?.unlock == false, "off by default")
         var buttonsOnly = unlocking; buttonsOnly.trackpad = false; buttonsOnly.screen = false
-        suite.expect(Rules.offer(buttonsOnly, serviceName: "zp", canUnlock: true)?.unlock == nil, "unlock needs the local link")
+        suite.expect(Rules.offer(buttonsOnly, serviceName: "zp", canUnlock: true)?.unlock == true, "unlock goes through the relay too")
+        var onlyUnlock = buttonsOnly; onlyUnlock.buttons = false
+        suite.expect(Rules.offer(onlyUnlock, serviceName: "zp", canUnlock: true)?.unlock == true, "unlock alone still offers")
         suite.expect(Rules.isLight(.volumeUp) && Rules.isLight(.playPause) && Rules.isLight(.spaceLeft)
                         && Rules.isLight(.shortcut(PocketRemoteKeyPress(.right))), "volume, media, desktops and slides are light")
         suite.expect(!Rules.isLight(.lockScreen) && !Rules.isLight(.quitApp) && !Rules.isLight(.openApp(bundleID: "com.apple.Safari"))
