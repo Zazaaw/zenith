@@ -18,6 +18,12 @@ import UIKit
 /// button down; two fingers tapped together right-click; two fingers
 /// moving scroll, with a glide after they leave; two fingers pinching zoom.
 ///
+/// Three fingers drag with the left button down (trackpad style), as the
+/// Mac's three-finger drag does. Four fingers do what they do on the Mac's
+/// own trackpad: swipe left or right for the next desktop, up for Mission
+/// Control, down for the app's windows, pinch in for Apps, spread for the
+/// desktop.
+///
 /// Touch style (over the screen): the finger is the pointer. A tap clicks
 /// where it lands, a long press right-clicks there, a one-finger drag drags
 /// from where it started; two fingers scroll or pinch as above.
@@ -61,6 +67,11 @@ final class TouchPad {
     static let pinchStart: CGFloat = 22
     /// Scrolling moves the Mac's content a little more than the fingers.
     static let scrollScale = 1.6
+    /// Four fingers travelling this far together swipe; their spread
+    /// shrinking or growing past these ratios pinches.
+    static let swipeStart: CGFloat = 60
+    static let pinchIn: CGFloat = 0.72
+    static let spreadOut: CGFloat = 1.4
 
     let session: RemoteSession
 
@@ -84,6 +95,18 @@ final class TouchPad {
         var samples: [(time: TimeInterval, dx: Double, dy: Double)] = []
     }
 
+    /// Three or four fingers together.
+    private struct Many {
+        var count: Int
+        var startCentroid: CGPoint
+        var lastCentroid: CGPoint
+        var startSpread: CGFloat
+        /// Three fingers moved: the left button is down.
+        var dragging = false
+        /// Four fingers already swiped or pinched: nothing more until they lift.
+        var done = false
+    }
+
     private enum Gesture {
         case idle
         /// One finger: `moved` once past the slop, `second` when it is a
@@ -92,6 +115,7 @@ final class TouchPad {
         /// The left button is down while a finger moves.
         case dragging
         case two(Two)
+        case many(Many)
         /// Waiting for every finger to leave before anything new.
         case lifting
     }
@@ -145,11 +169,57 @@ final class TouchPad {
                 break // A drag carries on with its first finger.
             }
         default:
-            if case .two(let two) = gesture, two.kind == .scroll { session.scroll(dx: 0, dy: 0, phase: .ended) }
-            if case .dragging = gesture { session.input(.button(.left, down: false)) }
             holdTimer?.cancel()
-            gesture = .lifting
+            switch gesture {
+            case .many(var many):
+                // Another finger joins: a three-finger drag carries on, and a
+                // four-finger gesture measures from here.
+                guard !many.dragging, !many.done, fingers.count <= 4 else { return }
+                let (centroid, spread) = cluster()
+                many.count = fingers.count
+                many.startCentroid = centroid; many.lastCentroid = centroid; many.startSpread = spread
+                gesture = .many(many)
+            case .two(let two):
+                if two.kind == .scroll { session.scroll(dx: 0, dy: 0, phase: .ended) }
+                startMany()
+            case .dragging:
+                // A one-finger drag keeps its button; the extra fingers are ignored.
+                break
+            case .one, .idle:
+                startMany()
+            case .lifting:
+                break
+            }
         }
+    }
+
+    private func startMany() {
+        guard fingers.count <= 4 else { gesture = .lifting; return }
+        let (centroid, spread) = cluster()
+        gesture = .many(Many(count: fingers.count, startCentroid: centroid, lastCentroid: centroid, startSpread: spread))
+    }
+
+    /// Where the fingers are together, and how far apart (mean distance from the middle).
+    private func cluster() -> (CGPoint, CGFloat) {
+        let points = fingers.values.map(\.last)
+        guard !points.isEmpty else { return (.zero, 1) }
+        let c = CGPoint(x: points.map(\.x).reduce(0, +) / CGFloat(points.count),
+                        y: points.map(\.y).reduce(0, +) / CGFloat(points.count))
+        let spread = points.map { distance($0, c) }.reduce(0, +) / CGFloat(points.count)
+        return (c, max(1, spread))
+    }
+
+    /// The four-finger gesture the fingers made so far, if any.
+    private func fourFingerAction(_ many: Many, centroid: CGPoint, spread: CGFloat) -> PocketRemoteAction? {
+        let ratio = spread / many.startSpread
+        if ratio < Self.pinchIn { return .launchpad }
+        if ratio > Self.spreadOut { return .showDesktop }
+        let dx = centroid.x - many.startCentroid.x, dy = centroid.y - many.startCentroid.y
+        guard max(abs(dx), abs(dy)) > Self.swipeStart else { return nil }
+        // As on the Mac: the desktops follow the fingers, so swiping left
+        // brings the one on the right.
+        if abs(dx) > abs(dy) { return dx < 0 ? .spaceRight : .spaceLeft }
+        return dy < 0 ? .missionControl : .appExpose
     }
 
     func moved(_ id: ObjectIdentifier, to point: CGPoint, time: TimeInterval) {
@@ -218,6 +288,26 @@ final class TouchPad {
             two.lastCentroid = centroid
             two.lastDistance = spread
             gesture = .two(two)
+        case .many(var many):
+            guard fingers.count == many.count else { return }
+            let (centroid, spread) = cluster()
+            let step = CGPoint(x: centroid.x - many.lastCentroid.x, y: centroid.y - many.lastCentroid.y)
+            many.lastCentroid = centroid
+            if many.count == 3, style == .trackpad {
+                if many.dragging {
+                    pointer(step, dt: dt)
+                } else if distance(centroid, many.startCentroid) > Self.slop {
+                    many.dragging = true
+                    session.input(.button(.left, down: true))
+                    Haptics.soft()
+                    pointer(CGPoint(x: centroid.x - many.startCentroid.x, y: centroid.y - many.startCentroid.y), dt: dt)
+                }
+            } else if many.count == 4, !many.done, let action = fourFingerAction(many, centroid: centroid, spread: spread) {
+                many.done = true
+                session.press(action)
+                Haptics.press()
+            }
+            gesture = .many(many)
         case .idle, .lifting:
             break
         }
@@ -271,6 +361,10 @@ final class TouchPad {
             case .pinch:
                 break
             }
+        case .many(let many):
+            lastTap = nil
+            if many.dragging { session.input(.button(.left, down: false)) }
+            gesture = fingers.isEmpty ? .idle : .lifting
         case .lifting:
             if fingers.isEmpty { gesture = .idle }
         case .idle:
@@ -283,6 +377,7 @@ final class TouchPad {
         holdTimer?.cancel()
         if case .dragging = gesture { session.input(.button(.left, down: false)) }
         if case .two(let two) = gesture, two.kind == .scroll { session.scroll(dx: 0, dy: 0, phase: .ended) }
+        if case .many(let many) = gesture, many.dragging { session.input(.button(.left, down: false)) }
         for button in Set(zoneFingers.values) { session.input(.button(button, down: false)) }
         zoneFingers.removeAll()
         fingers.removeAll()
@@ -361,6 +456,10 @@ class TouchSurfaceView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// iOS's own three-finger gestures (undo, copy, paste) would take the
+    /// touches meant for the Mac.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches { pad.began(ObjectIdentifier(touch), at: touch.location(in: reference ?? self), time: touch.timestamp) }
     }
@@ -437,6 +536,8 @@ struct TrackpadPanel: View {
                 Image(systemName: "hand.point.up.left").font(.system(size: 22, weight: .medium))
                 Text(tapToClick ? "Move with one finger, tap to click.\nTwo fingers scroll, tap them to right-click."
                                 : "Move with one finger, click below.\nTwo fingers scroll.")
+                    .font(K.sans(13)).multilineTextAlignment(.center)
+                Text("Three fingers drag. Four fingers switch desktops.")
                     .font(K.sans(13)).multilineTextAlignment(.center)
             }
             .foregroundStyle(K.faint)

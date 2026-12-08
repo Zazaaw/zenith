@@ -86,6 +86,7 @@ enum RemoteButtons {
         .volumeDown, .volumeUp, .mute,
         .brightnessDown, .brightnessUp,
         .missionControl, .appSwitcher, .showDesktop, .launchpad, .spotlight,
+        .spaceLeft, .spaceRight, .appExpose,
         .fullScreen, .space, .closeWindow, .quitApp,
         .lockScreen, .sleepDisplay,
     ]
@@ -135,6 +136,9 @@ enum RemoteButtons {
         case .brightnessUp: return "Brighter"
         case .brightnessDown: return "Dimmer"
         case .missionControl: return "Mission Control"
+        case .spaceLeft: return "Desktop Left"
+        case .spaceRight: return "Desktop Right"
+        case .appExpose: return "App Windows"
         case .appSwitcher: return "App Switcher"
         case .showDesktop: return "Show Desktop"
         case .launchpad: return "Launchpad"
@@ -172,6 +176,9 @@ enum RemoteButtons {
         case .brightnessUp: return "sun.max.fill"
         case .brightnessDown: return "sun.min.fill"
         case .missionControl: return "rectangle.3.group"
+        case .spaceLeft: return "rectangle.lefthalf.inset.filled.arrow.left"
+        case .spaceRight: return "rectangle.righthalf.inset.filled.arrow.right"
+        case .appExpose: return "rectangle.grid.2x2"
         case .appSwitcher: return "square.stack.3d.up"
         case .showDesktop: return "menubar.dock.rectangle"
         case .launchpad: return "square.grid.3x3"

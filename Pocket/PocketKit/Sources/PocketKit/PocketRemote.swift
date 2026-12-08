@@ -39,6 +39,9 @@ public enum PocketRemoteAction: Codable, Hashable, Sendable {
     case volumeUp, volumeDown, mute
     case brightnessUp, brightnessDown
     case missionControl, appSwitcher, showDesktop, launchpad, spotlight
+    /// One desktop (Space) to the left or right, and the front app's windows:
+    /// what four fingers swiping on the trackpad do.
+    case spaceLeft, spaceRight, appExpose
     /// ⌃⌘F, the front window in or out of full screen.
     case fullScreen
     /// Space, which pauses most players in a browser.

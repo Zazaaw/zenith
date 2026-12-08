@@ -215,6 +215,11 @@ enum PocketRemoteActions {
     /// SymbolicHotKeys ids: Show Desktop (F11) and Spotlight (⌘Space).
     static let showDesktopHotKey: Int32 = 36
     static let spotlightHotKey: Int32 = 64
+    /// Move left / right a space, and Application windows (as the Mouse
+    /// Buttons feature reads them: `SpaceWindowBridge`).
+    static let spaceLeftHotKey: Int32 = 79
+    static let spaceRightHotKey: Int32 = 81
+    static let appExposeHotKey: Int32 = 33
 
     static func plan(_ action: PocketRemoteAction) -> PocketRemotePlan {
         switch action {
@@ -230,6 +235,9 @@ enum PocketRemoteActions {
         case .appSwitcher: return .keys(PocketRemoteKeyPress(.tab, .command))
         case .showDesktop: return .systemShortcut(id: showDesktopHotKey, fallback: PocketRemoteKeyPress(.function(11)))
         case .launchpad: return .systemApp(paths: launchpadApps, arguments: [])
+        case .spaceLeft: return .systemShortcut(id: spaceLeftHotKey, fallback: PocketRemoteKeyPress(.left, .control))
+        case .spaceRight: return .systemShortcut(id: spaceRightHotKey, fallback: PocketRemoteKeyPress(.right, .control))
+        case .appExpose: return .systemShortcut(id: appExposeHotKey, fallback: PocketRemoteKeyPress(.down, .control))
         case .spotlight: return .systemShortcut(id: spotlightHotKey, fallback: PocketRemoteKeyPress(.space, .command))
         case .fullScreen: return .keys(PocketRemoteKeyPress(.character("f"), [.control, .command]))
         case .space: return .keys(PocketRemoteKeyPress(.space))

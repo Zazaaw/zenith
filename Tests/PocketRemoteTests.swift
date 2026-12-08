@@ -132,6 +132,10 @@ enum PocketRemoteTests {
                      "Spotlight as set on the Mac, else ⌘Space")
         suite.expect(plan(.showDesktop) == .systemShortcut(id: 36, fallback: PocketRemoteKeyPress(.function(11))),
                      "Show Desktop as set, else F11")
+        suite.expect(plan(.spaceLeft) == .systemShortcut(id: 79, fallback: PocketRemoteKeyPress(.left, .control))
+                        && plan(.spaceRight) == .systemShortcut(id: 81, fallback: PocketRemoteKeyPress(.right, .control))
+                        && plan(.appExpose) == .systemShortcut(id: 33, fallback: PocketRemoteKeyPress(.down, .control)),
+                     "desktops and app windows as set on the Mac, else ⌃← ⌃→ ⌃↓")
         suite.expect(plan(.missionControl) == .systemApp(paths: [PocketRemoteActions.missionControlApp], arguments: [])
                         && plan(.launchpad) == .systemApp(paths: PocketRemoteActions.launchpadApps, arguments: []),
                      "Mission Control and Apps open as apps")
@@ -158,6 +162,7 @@ enum PocketRemoteTests {
         let allowed: [PocketRemoteAction] = [.playPause, .next, .previous, .volumeUp, .volumeDown, .mute, .brightnessUp,
                                              .brightnessDown, .lockScreen, .sleepDisplay]
         let refused: [PocketRemoteAction] = [.missionControl, .appSwitcher, .showDesktop, .launchpad, .spotlight, .fullScreen,
+                                             .spaceLeft, .spaceRight, .appExpose,
                                              .space, .closeWindow, .quitApp, .openApp(bundleID: "com.apple.Safari"),
                                              .shortcut(PocketRemoteKeyPress(.return))]
         suite.expect(allowed.allSatisfy(PocketRemoteRules.allowedWhileLocked), "media, levels, lock and display off while locked")
