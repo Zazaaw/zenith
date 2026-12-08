@@ -112,6 +112,8 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     public var tools: PocketTools? = nil
     public var sites: PocketSites? = nil
     public var safety: PocketSafety? = nil
+    /// What the Remote tab may do (PocketRemote.swift); nil when Remote is off.
+    public var remote: PocketRemoteOffer? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],
@@ -193,6 +195,9 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     case openURL(String)
     /// A file waits in drop slot `slot`; the Mac saves it to ~/Downloads/Pocket.
     case collectDrop(slot: Int)
+    /// A Remote button pressed while the phone is away from the Mac's
+    /// network (on it, buttons take the local link).
+    case remote(PocketRemoteAction)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }

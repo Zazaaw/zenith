@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import Foundation
+
+// Pocket Remote: the phone as the Mac's remote, in three modes the person
+// turns on in Zenith. Buttons travel either way (the local link when the
+// phone is on the Mac's network, the relay otherwise); the trackpad, the
+// keyboard and the screen only over the local link (PocketLocal*.swift),
+// because the relay is far too slow to move a pointer.
+
+// MARK: What the Mac offers
+
+/// What the Mac lets the phone do, in `PocketMacState.remote`. nil (an older
+/// Zenith, or Remote off) hides the Remote tab's modes.
+public struct PocketRemoteOffer: Codable, Hashable, Sendable {
+    public var buttons: Bool
+    public var trackpad: Bool
+    public var screen: Bool
+    /// The Bonjour instance name the Mac advertises while trackpad or screen
+    /// is on: derived from the pairing (`PocketPairing.localServiceName`), so
+    /// it says nothing about the Mac and the phone finds its own Mac only.
+    public var service: String?
+
+    public init(buttons: Bool, trackpad: Bool, screen: Bool, service: String? = nil) {
+        self.buttons = buttons; self.trackpad = trackpad; self.screen = screen; self.service = service
+    }
+
+    /// Trackpad or screen: the modes that need the local link.
+    public var wantsLocal: Bool { trackpad || screen }
+}
+
+// MARK: Buttons
+
+/// One button of the Buttons grid. A closed list: no shell, no files, no
+/// unlock. `openApp` names an app by bundle id, which the Mac checks.
+public enum PocketRemoteAction: Codable, Hashable, Sendable {
+    case playPause, next, previous
+    case volumeUp, volumeDown, mute
+    case brightnessUp, brightnessDown
+    case missionControl, appSwitcher, showDesktop, launchpad, spotlight
+    /// ⌃⌘F, the front window in or out of full screen.
+    case fullScreen
+    /// Space, which pauses most players in a browser.
+    case space
+    case closeWindow, quitApp
+    case lockScreen, sleepDisplay
+    case openApp(bundleID: String)
+    /// A key with modifiers, such as ⌘⇧4.
+    case shortcut(PocketRemoteKeyPress)
+}
+
+// MARK: Input (local link only)
+
+public enum PocketMouseButton: String, Codable, Hashable, Sendable {
+    case left, right
+}
+
+public enum PocketScrollPhase: String, Codable, Hashable, Sendable {
+    /// Fingers on the glass.
+    case began, changed, ended
+    /// The glide after the fingers left.
+    case momentum, momentumEnded
+}
+
+/// The keys the keyboard row and shortcuts may press. Letters and digits
+/// come as `.character`, so the Mac types them in its own layout.
+public enum PocketRemoteKey: Codable, Hashable, Sendable {
+    case `return`, tab, space, delete, forwardDelete, escape
+    case up, down, left, right
+    case home, end, pageUp, pageDown
+    case function(Int)
+    /// One printable character, pressed as the key that types it.
+    case character(String)
+}
+
+public struct PocketModifiers: OptionSet, Codable, Hashable, Sendable {
+    public let rawValue: UInt8
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+    public static let command = PocketModifiers(rawValue: 1 << 0)
+    public static let option = PocketModifiers(rawValue: 1 << 1)
+    public static let control = PocketModifiers(rawValue: 1 << 2)
+    public static let shift = PocketModifiers(rawValue: 1 << 3)
+}
+
+public struct PocketRemoteKeyPress: Codable, Hashable, Sendable {
+    public var key: PocketRemoteKey
+    public var modifiers: PocketModifiers
+    public init(_ key: PocketRemoteKey, _ modifiers: PocketModifiers = []) {
+        self.key = key; self.modifiers = modifiers
+    }
+}
+
+/// What the trackpad, the keyboard and the screen send, many times a second.
+public enum PocketRemoteInput: Codable, Hashable, Sendable {
+    /// Moves the pointer by points on the Mac (the phone applies speed).
+    case move(dx: Double, dy: Double)
+    /// Puts the pointer at a point of the shared display, 0…1 from its top left.
+    case point(x: Double, y: Double)
+    case button(PocketMouseButton, down: Bool)
+    /// A whole click, `count` 2 for a double click.
+    case click(PocketMouseButton, count: Int)
+    /// Scrolls by points; positive dy moves the content down, as a finger does.
+    case scroll(dx: Double, dy: Double, phase: PocketScrollPhase)
+    case key(PocketRemoteKeyPress)
+    /// Text typed on the phone's keyboard, inserted as typed.
+    case text(String)
+    /// Two fingers pinching: 1 + magnification, for apps that zoom.
+    case magnify(Double)
+}
+
+// MARK: Screen
+
+public enum PocketScreenQuality: String, Codable, Hashable, Sendable, CaseIterable {
+    case saver, balanced, sharp
+
+    /// Longest side of the stream, in pixels.
+    public var maxPixels: Int {
+        switch self {
+        case .saver: return 1280
+        case .balanced: return 1920
+        case .sharp: return 2880
+        }
+    }
+
+    /// Average bit rate at 30 fps; 60 fps asks for half again as much.
+    public func bitRate(fps: Int) -> Int {
+        let base: Int
+        switch self {
+        case .saver: base = 2_500_000
+        case .balanced: base = 6_000_000
+        case .sharp: base = 12_000_000
+        }
+        return fps > 30 ? base * 3 / 2 : base
+    }
+}
+
+/// The size of a stream for a display of `width`×`height` points scaled by
+/// `scale`: never larger than the display's pixels nor the quality's longest
+/// side, even numbers for the encoder.
+public func pocketStreamSize(width: Double, height: Double, scale: Double, quality: PocketScreenQuality) -> (width: Int, height: Int) {
+    guard width > 0, height > 0 else { return (2, 2) }
+    let pixelsW = width * max(scale, 1), pixelsH = height * max(scale, 1)
+    let fit = min(1, Double(quality.maxPixels) / max(pixelsW, pixelsH))
+    func even(_ v: Double) -> Int { max(2, Int(v.rounded()) & ~1) }
+    return (even(pixelsW * fit), even(pixelsH * fit))
+}
+
+public struct PocketDisplay: Codable, Hashable, Sendable, Identifiable {
+    public var id: UInt32
+    public var name: String
+    /// Points.
+    public var width: Double
+    public var height: Double
+    public var main: Bool
+    public init(id: UInt32, name: String, width: Double, height: Double, main: Bool) {
+        self.id = id; self.name = name; self.width = width; self.height = height; self.main = main
+    }
+}
+
+/// The phone's ask for a stream.
+public struct PocketScreenRequest: Codable, Hashable, Sendable {
+    public var quality: PocketScreenQuality
+    public var fps: Int
+    /// nil: the Mac's choice (Settings, else the main display).
+    public var display: UInt32?
+    public init(quality: PocketScreenQuality, fps: Int, display: UInt32? = nil) {
+        self.quality = quality; self.fps = fps; self.display = display
+    }
+}
+
+// MARK: Control messages (local link)
+
+/// Phone → Mac over the local link.
+public enum PocketLocalRequest: Codable, Hashable, Sendable {
+    case input(PocketRemoteInput)
+    case action(PocketRemoteAction)
+    case startScreen(PocketScreenRequest)
+    case stopScreen
+    /// The decoder lost its place: send a key frame.
+    case keyFrame
+    /// Still here (every few seconds while the Remote tab is open).
+    case ping
+}
+
+/// Mac → phone over the local link.
+public enum PocketLocalEvent: Codable, Hashable, Sendable {
+    /// Right after the handshake: what the Mac allows and the displays.
+    case welcome(offer: PocketRemoteOffer, displays: [PocketDisplay])
+    /// The stream started (or changed size): its display and pixel size.
+    case screen(display: PocketDisplay, width: Int, height: Int)
+    case screenStopped(reason: String?)
+    /// An action or input the Mac refused, in an English line.
+    case refused(String)
+    case pong
+}
