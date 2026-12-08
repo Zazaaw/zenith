@@ -19,6 +19,7 @@ enum PocketRemoteTests {
         suite.run("pocket-remote-pointer") { pointer(suite) }
         suite.run("pocket-remote-scroll") { scroll(suite) }
         suite.run("pocket-remote-text") { text(suite) }
+        suite.run("pocket-remote-focus") { focus(suite) }
     }
 
     // MARK: Settings and the offer
@@ -281,6 +282,34 @@ enum PocketRemoteTests {
     }
 
     // MARK: Text, lines and words
+
+    private static func focus(_ suite: TestSuite) {
+        typealias Rules = PocketRemoteFocusRules
+        suite.expect(Rules.isText(role: "AXTextField", valueSettable: false, hasSelection: false, enabled: true)
+                        && Rules.isText(role: "AXTextArea", valueSettable: false, hasSelection: true, enabled: true),
+                     "a field and Terminal's text area take typing")
+        suite.expect(!Rules.isText(role: "AXTextField", valueSettable: true, hasSelection: true, enabled: false),
+                     "a disabled field doesn't")
+        suite.expect(Rules.isText(role: "AXGroup", valueSettable: true, hasSelection: true, enabled: true),
+                     "an editable page with an insertion point does")
+        suite.expect(!Rules.isText(role: "AXButton", valueSettable: false, hasSelection: false, enabled: true)
+                        && !Rules.isText(role: "AXWebArea", valueSettable: false, hasSelection: true, enabled: true)
+                        && !Rules.isText(role: nil, valueSettable: true, hasSelection: false, enabled: true),
+                     "a button, a page being read, a slider don't")
+        suite.expect(Rules.isSecure(role: "AXTextField", subrole: "AXSecureTextField") && !Rules.isSecure(role: "AXTextField", subrole: nil),
+                     "a password field is secure")
+        suite.expect(Rules.isChromium(frameworks: ["Electron Framework.framework", "Squirrel.framework"])
+                        && Rules.isChromium(frameworks: ["Google Chrome Framework.framework"])
+                        && Rules.isChromium(frameworks: ["Microsoft Edge Framework.framework"])
+                        && Rules.isChromium(frameworks: ["Chromium Embedded Framework.framework"]),
+                     "Electron, Chrome, Edge and CEF apps are told apart")
+        suite.expect(!Rules.isChromium(frameworks: ["Sparkle.framework", "Chrome.txt"]) && !Rules.isChromium(frameworks: []),
+                     "other apps aren't")
+        suite.expect(Rules.isCaret(width: 0, height: 18) && !Rules.isCaret(width: 0, height: 0) && !Rules.isCaret(width: 800, height: 18)
+                        && !Rules.isCaret(width: .nan, height: 18), "a caret is thin and short")
+        suite.expect(Rules.fieldStandsInForCaret(height: 28) && !Rules.fieldStandsInForCaret(height: 600),
+                     "a one-line field's frame stands in, a whole editor's doesn't")
+    }
 
     private static func text(_ suite: TestSuite) {
         typealias Piece = PocketRemoteTyping.Piece

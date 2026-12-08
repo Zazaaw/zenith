@@ -149,6 +149,15 @@ final class PocketRemoteHost: @unchecked Sendable {
     private var refusedAt: [String: Date] = [:]
     private var canPost = false
     private var canPostReadAt = Date.distantPast
+    // The focused text field, while the phone watches (`.watchTyping`).
+    private let focus = PocketRemoteFocus()
+    private var watchingTyping = false
+    /// What the phone last heard; nil inside means no field.
+    private var sentTyping: PocketTypingFocus??
+    private var typingCheck: DispatchWorkItem?
+    private var typingAsking = false
+    private var typingAgain = false
+    private var typingTimer: DispatchSourceTimer?
 
     /// Whether a stream is running, for the island. Called on the queue.
     var onStreaming: (@Sendable (Bool) -> Void)?
@@ -217,6 +226,7 @@ final class PocketRemoteHost: @unchecked Sendable {
         connection = nil
         approved = false
         idleTimer?.cancel(); idleTimer = nil
+        watchTyping(false)
     }
 
     private func send(_ event: PocketLocalEvent) {
@@ -260,6 +270,8 @@ final class PocketRemoteHost: @unchecked Sendable {
             stopScreen(reason: nil, tell: true)
         case .keyFrame:
             screen?.requestKeyFrame()
+        case .watchTyping(let on):
+            watchTyping(on)
         }
     }
 
@@ -277,6 +289,13 @@ final class PocketRemoteHost: @unchecked Sendable {
         }
         guard !locked else { return refuse(PocketRemoteText.locked) }
         guard mayPost else { return refuse(PocketRemoteText.needsAccessibility) }
+        switch input {
+        case .click, .button(_, down: false), .key, .text:
+            // A click may have focused a field; typing moves the caret.
+            scheduleTypingCheck(after: 0.15)
+        default:
+            break
+        }
         switch input {
         case .move(let dx, let dy):
             pointer.move(dx: dx, dy: dy)
@@ -309,6 +328,68 @@ final class PocketRemoteHost: @unchecked Sendable {
             guard let message = body() else { return }
             self?.queue.async { self?.refuse(message) }
         }
+    }
+
+    // MARK: The focused text field
+
+    private func watchTyping(_ on: Bool) {
+        guard on != watchingTyping else { return }
+        watchingTyping = on
+        sentTyping = nil
+        typingCheck?.cancel(); typingCheck = nil
+        typingTimer?.cancel(); typingTimer = nil
+        guard on else { return focus.release() }
+        scheduleTypingCheck(after: 0)
+        // Now and then too, for a field focused some other way, while the
+        // phone has been used lately.
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(250))
+        timer.setEventHandler { [weak self] in
+            guard let self, Date().timeIntervalSince(self.heardAt) < PocketRemoteFocusRules.watchAfterInput else { return }
+            self.checkTyping()
+        }
+        timer.resume()
+        typingTimer = timer
+    }
+
+    private func scheduleTypingCheck(after delay: TimeInterval) {
+        guard watchingTyping else { return }
+        typingCheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.checkTyping() }
+        typingCheck = work
+        queue.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// One question at a time; one asked meanwhile runs after it.
+    private func checkTyping() {
+        guard watchingTyping, connection != nil, !locked else { return }
+        guard !typingAsking else { typingAgain = true; return }
+        typingAsking = true
+        focus.check { [weak self] found in
+            guard let self else { return }
+            self.queue.async { self.typingFound(found) }
+        }
+    }
+
+    private func typingFound(_ found: PocketRemoteFocus.Found?) {
+        typingAsking = false
+        if typingAgain {
+            typingAgain = false
+            return checkTyping()
+        }
+        guard watchingTyping else { return }
+        let next = found.map { found in
+            PocketTypingFocus(secure: found.secure, caret: found.caret.flatMap { caret -> PocketRect? in
+                guard let display = screen?.plan.display else { return nil }
+                let bounds = CGDisplayBounds(display.id)
+                return PocketRect.normalized(x: caret.minX, y: caret.minY, width: caret.width, height: caret.height,
+                                             inDisplayX: bounds.minX, y: bounds.minY,
+                                             width: bounds.width, height: bounds.height)
+            })
+        }
+        if case .some(let sent) = sentTyping, sent == next { return }
+        sentTyping = .some(next)
+        send(.typing(next))
     }
 
     // MARK: The screen

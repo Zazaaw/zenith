@@ -388,6 +388,57 @@ enum PocketRemoteTyping {
     }
 }
 
+// MARK: - The focused text field
+
+/// What counts as a text field taking the focus, so the phone raises its
+/// keyboard (`PocketRemoteFocus` asks Accessibility; this decides).
+enum PocketRemoteFocusRules {
+    /// Roles that take typing wherever they appear: fields, search fields,
+    /// text views and editors, Terminal's text area, combo boxes.
+    static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"]
+
+    /// A role above, or anything whose value can be set and that has an
+    /// insertion point (an editable web page, a custom editor). A disabled
+    /// field takes no typing.
+    static func isText(role: String?, valueSettable: Bool, hasSelection: Bool, enabled: Bool) -> Bool {
+        guard enabled else { return false }
+        if let role, textRoles.contains(role) { return true }
+        return valueSettable && hasSelection
+    }
+
+    static func isSecure(role: String?, subrole: String?) -> Bool {
+        subrole == "AXSecureTextField" || role == "AXSecureTextField"
+    }
+
+    /// A Chromium or Electron app (Chrome, Edge, Brave, VS Code, Slack…),
+    /// which tells Accessibility nothing until asked with
+    /// AXManualAccessibility. Read from the names in Contents/Frameworks.
+    static func isChromium(frameworks: [String]) -> Bool {
+        frameworks.contains { name in
+            guard name.hasSuffix(".framework") else { return false }
+            return name.hasPrefix("Electron Framework") || name.hasPrefix("Chromium Embedded Framework")
+                || (name.hasSuffix(" Framework.framework")
+                    && ["Chrome", "Chromium", "Edge", "Brave", "Vivaldi", "Opera"].contains(where: name.contains))
+        }
+    }
+
+    /// A caret is a thin, short box; anything else is a guess not worth
+    /// moving the picture for.
+    static func isCaret(width: Double, height: Double) -> Bool {
+        width.isFinite && height.isFinite && width >= 0 && width < 200 && height > 0 && height < 200
+    }
+
+    /// Without a caret, a one-line field's own frame will do.
+    static func fieldStandsInForCaret(height: Double) -> Bool {
+        height > 0 && height <= 80
+    }
+
+    /// How long after the phone's last input the Mac keeps looking, once a
+    /// second, for a field focused some other way (a click that opened a
+    /// sheet, a page that focused its search box).
+    static let watchAfterInput: TimeInterval = 30
+}
+
 // MARK: - Pointer
 
 enum PocketRemoteGeometry {
