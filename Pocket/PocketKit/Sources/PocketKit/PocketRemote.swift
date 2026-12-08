@@ -21,13 +21,55 @@ public struct PocketRemoteOffer: Codable, Hashable, Sendable {
     /// is on: derived from the pairing (`PocketPairing.localServiceName`), so
     /// it says nothing about the Mac and the phone finds its own Mac only.
     public var service: String?
+    /// How to wake this Mac from sleep over the local network, while
+    /// buttons are on; nil from an older Zenith.
+    public var wake: PocketWakeTarget?
 
-    public init(buttons: Bool, trackpad: Bool, screen: Bool, service: String? = nil) {
-        self.buttons = buttons; self.trackpad = trackpad; self.screen = screen; self.service = service
+    public init(buttons: Bool, trackpad: Bool, screen: Bool, service: String? = nil, wake: PocketWakeTarget? = nil) {
+        self.buttons = buttons; self.trackpad = trackpad; self.screen = screen; self.service = service; self.wake = wake
     }
 
     /// Trackpad or screen: the modes that need the local link.
     public var wantsLocal: Bool { trackpad || screen }
+}
+
+// MARK: Waking
+
+/// The Mac's network card and its local addresses, for a Wake-on-LAN magic
+/// packet sent straight to it (iOS lets an app without a special
+/// entitlement send to an address, not to the whole network).
+public struct PocketWakeTarget: Codable, Hashable, Sendable {
+    /// "aa:bb:cc:dd:ee:ff".
+    public var hardware: String
+    /// IPv4 addresses on the local network.
+    public var addresses: [String]
+
+    public init(hardware: String, addresses: [String]) {
+        self.hardware = hardware; self.addresses = addresses
+    }
+
+    /// Six 0xFF bytes, then the card's six bytes sixteen times; nil for a
+    /// card address that isn't six hex bytes.
+    public var magicPacket: Data? {
+        let parts = hardware.split(whereSeparator: { $0 == ":" || $0 == "-" })
+        guard parts.count == 6 else { return nil }
+        var bytes: [UInt8] = []
+        for part in parts {
+            guard part.count == 2, let byte = UInt8(part, radix: 16) else { return nil }
+            bytes.append(byte)
+        }
+        guard bytes.contains(where: { $0 != 0 }) else { return nil }
+        return Data(repeating: 0xFF, count: 6) + Data((0..<16).flatMap { _ in bytes })
+    }
+}
+
+/// Where a window goes, as Zenith's window layout places it.
+public enum PocketWindowPlacement: String, Codable, Hashable, Sendable, CaseIterable {
+    case leftHalf, rightHalf, topHalf, bottomHalf
+    case leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds
+    case topLeft, topRight, bottomLeft, bottomRight
+    case maximize, center, restore
+    case previousDisplay, nextDisplay
 }
 
 // MARK: Buttons
@@ -51,6 +93,8 @@ public enum PocketRemoteAction: Codable, Hashable, Sendable {
     case openApp(bundleID: String)
     /// A key with modifiers, such as ⌘⇧4.
     case shortcut(PocketRemoteKeyPress)
+    /// The front window, placed by Zenith's window layout.
+    case placeWindow(PocketWindowPlacement)
 }
 
 extension PocketRemoteAction {
@@ -136,6 +180,10 @@ public enum PocketRemoteInput: Codable, Hashable, Sendable {
     case text(String)
     /// Two fingers pinching: 1 + magnification, for apps that zoom.
     case magnify(Double)
+    /// A key held down or let go, as a game reads it (the gamepad).
+    case hold(PocketRemoteKey, down: Bool)
+    /// ⌘ ⌥ ⌃ ⇧ held down or let go on their own (Shift to run).
+    case holdModifier(PocketModifiers, down: Bool)
 }
 
 // MARK: Screen

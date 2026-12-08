@@ -142,6 +142,8 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
             .input(.key(PocketRemoteKeyPress(.escape))), .input(.text("halo")), .action(.openApp(bundleID: "com.apple.Safari")),
             .startScreen(PocketScreenRequest(quality: .sharp, fps: 60)), .stopScreen, .keyFrame, .ping,
             .watchTyping(true), .listWindows, .setClipboard("halo"), .getClipboard,
+            .input(.hold(.character("w"), down: true)), .input(.holdModifier(.shift, down: false)),
+            .action(.placeWindow(.leftHalf)),
             .startScreen(PocketScreenRequest(quality: .saver, fps: 30, window: 42, audio: true)),
         ]
         for request in requests {
@@ -170,6 +172,23 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
         }
         #expect(window.name == "Safari — Apple")
         #expect(PocketWindow(id: 1, app: "Finder", title: "", width: 1, height: 1).name == "Finder")
+    }
+
+    @Test func aMagicPacketWakesTheCard() throws {
+        let target = PocketWakeTarget(hardware: "a4:83:e7:01:02:ff", addresses: ["192.168.1.20"])
+        let packet = try #require(target.magicPacket)
+        #expect(packet.count == 102)
+        #expect(packet.prefix(6).allSatisfy { $0 == 0xFF })
+        #expect(Array(packet[6..<12]) == [0xA4, 0x83, 0xE7, 0x01, 0x02, 0xFF])
+        #expect(Array(packet[96..<102]) == [0xA4, 0x83, 0xE7, 0x01, 0x02, 0xFF])
+        #expect(PocketWakeTarget(hardware: "a4-83-e7-01-02-ff", addresses: []).magicPacket == packet)
+        #expect(PocketWakeTarget(hardware: "nope", addresses: []).magicPacket == nil)
+        #expect(PocketWakeTarget(hardware: "00:00:00:00:00:00", addresses: []).magicPacket == nil)
+        var offer = PocketRemoteOffer(buttons: true, trackpad: true, screen: true, wake: target)
+        #expect(try JSONDecoder().decode(PocketRemoteOffer.self, from: JSONEncoder().encode(offer)) == offer)
+        offer.wake = nil
+        let old = Data(#"{"buttons":true,"trackpad":false,"screen":false}"#.utf8)
+        #expect(try JSONDecoder().decode(PocketRemoteOffer.self, from: old) == PocketRemoteOffer(buttons: true, trackpad: false, screen: false))
     }
 
     @Test func anOlderScreenRequestStillReads() throws {
