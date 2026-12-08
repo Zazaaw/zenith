@@ -44,6 +44,11 @@ public final class PocketLocalConnection: @unchecked Sendable {
         self.queue = queue
     }
 
+    deinit {
+        // A connection nobody holds any more must not linger half open.
+        connection.cancel()
+    }
+
     /// The other end, as text for logs ("192.168.1.4:51000").
     public var peer: String { "\(connection.endpoint)" }
 
@@ -167,6 +172,9 @@ public final class PocketLocalServer: @unchecked Sendable {
     private let queue: DispatchQueue
     private var listener: NWListener?
     private var current: PocketLocalConnection?
+    /// Connections still saying hello. Held here, or nothing would: the
+    /// socket's own handlers only hold them weakly.
+    private var pending: [ObjectIdentifier: PocketLocalConnection] = [:]
 
     /// A phone finished the handshake.
     public var onConnection: (@Sendable (PocketLocalConnection) -> Void)?
@@ -208,20 +216,34 @@ public final class PocketLocalServer: @unchecked Sendable {
 
     private func accept(_ raw: NWConnection) {
         let connection = PocketLocalConnection(connection: raw, pairing: pairing, me: .mac, queue: queue)
+        let id = ObjectIdentifier(connection)
+        pending[id] = connection
         connection.onState = { [weak self, weak connection] state in
             guard let self, let connection else { return }
-            if state == .ready {
+            switch state {
+            case .handshaking:
+                break
+            case .ready:
+                self.pending[id] = nil
                 if let old = self.current, old !== connection { old.close("replaced") }
                 self.current = connection
                 self.onConnection?(connection)
+            case .closed:
+                self.pending[id] = nil
+                if self.current === connection { self.current = nil }
             }
         }
         // A connection that never says a good hello goes after a few seconds.
-        queue.asyncAfter(deadline: .now() + 5) { [weak connection] in
-            if let connection, !connection.isReady { connection.close("no hello") }
+        queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, let waiting = self.pending[id] else { return }
+            self.pending[id] = nil
+            waiting.close("no hello")
         }
         connection.start()
     }
+
+    /// The port it listens on once ready (for tests; the phone uses Bonjour).
+    var port: UInt16? { listener?.port?.rawValue }
 
     public func stop() {
         queue.async { [self] in
@@ -229,6 +251,8 @@ public final class PocketLocalServer: @unchecked Sendable {
             listener = nil
             current?.close("stopped")
             current = nil
+            pending.values.forEach { $0.close("stopped") }
+            pending = [:]
         }
     }
 }

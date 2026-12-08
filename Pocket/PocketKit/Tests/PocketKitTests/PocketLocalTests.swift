@@ -240,4 +240,45 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
         listener.cancel()
         #expect(outcome != .ready)
     }
+
+    /// The server as Zenith runs it, holding its own connections: nothing
+    /// else keeps one alive between its first byte and the handshake.
+    @Test func theServerAnswersAPhoneOnItsOwn() async throws {
+        let pairing = PocketPairing.make(relay: relay, macName: "Mac")
+        let queue = DispatchQueue(label: "test.local.server")
+        let server = PocketLocalServer(pairing: pairing, queue: queue)
+        let welcomed = Box(false)
+        server.onConnection = { mac in mac.send(Data("welcome".utf8), on: .control) }
+        server.start()
+        defer { server.stop() }
+        var port: UInt16?
+        for _ in 0..<50 where port == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            port = queue.sync { server.port }
+        }
+        let listening = try #require(port)
+        let phoneSide = Box<PocketLocalConnection?>(nil)
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let finished = Box(false)
+            @Sendable func finish() {
+                guard !finished.value else { return }
+                finished.value = true
+                done.resume()
+            }
+            queue.async {
+                let raw = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: listening)!,
+                                       using: PocketLocalConnection.parameters())
+                let phone = PocketLocalConnection(connection: raw, pairing: pairing, me: .phone, queue: queue)
+                phoneSide.value = phone
+                phone.onControl = { data in
+                    welcomed.value = String(decoding: data, as: UTF8.self) == "welcome"
+                    finish()
+                }
+                phone.onState = { state in if case .closed = state { finish() } }
+                phone.start()
+                queue.asyncAfter(deadline: .now() + 5) { finish() }
+            }
+        }
+        #expect(welcomed.value, "the Mac answered the hello and spoke first after it")
+    }
 }
