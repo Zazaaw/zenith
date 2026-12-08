@@ -56,6 +56,8 @@ final class WatchModel {
     private var loop: Task<Void, Never>?
     private var glance: String?
     private var pacer = PocketRemotePacer()
+    /// Volume, media and slides, under the Mac's roomier limit for them.
+    private var lightPacer = PocketRemotePacer(limit: PocketRemotePacer.lightLimit)
     private var refusedAt: Date?
 
     init() {
@@ -245,10 +247,12 @@ final class WatchModel {
             return false
         }
         let now = Date()
-        guard pacer.allow(at: now) else {
+        let light = action.isLight
+        guard light ? lightPacer.allow(at: now) : pacer.allow(at: now) else {
             // Once per turn of the crown, not on every detent.
             if now.timeIntervalSince(refusedAt ?? .distantPast) > 2 {
-                show("Your Mac takes ten a minute. Try in \(pacer.wait(at: now))s.", .attention)
+                let wait = light ? lightPacer.wait(at: now) : pacer.wait(at: now)
+                show("Your Mac takes only so many a minute. Try in \(wait)s.", .attention)
                 Haptics.failure()
             }
             refusedAt = now

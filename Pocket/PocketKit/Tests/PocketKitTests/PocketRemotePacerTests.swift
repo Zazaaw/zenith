@@ -36,6 +36,14 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(pacer.wait(at: now) == 0)
     }
 
+    @Test func lightPressesHaveMoreRoom() {
+        var light = PocketRemotePacer(limit: PocketRemotePacer.lightLimit)
+        let fits = (0..<60).map { light.allow(at: now.addingTimeInterval(Double($0) * 0.2)) }
+        #expect(fits.allSatisfy { $0 }, "a crown turned for the volume isn't cut off")
+        #expect(PocketRemotePacer.lightLimit < pocketLightPressesPerMinute)
+        #expect(PocketRemoteAction.volumeUp.isLight && !PocketRemoteAction.lockScreen.isLight)
+    }
+
     @Test func forgetsAClockThatWentBack() {
         var pacer = PocketRemotePacer()
         for _ in 0..<PocketRemotePacer.limit { _ = pacer.allow(at: now) }

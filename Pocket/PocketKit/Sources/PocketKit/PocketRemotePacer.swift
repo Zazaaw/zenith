@@ -7,19 +7,26 @@ import Foundation
 /// ten commands in any minute, every device together, after which the Mac
 /// refuses the rest of that minute. A Watch hears no refusal, so it counts
 /// its own presses and stops a little short, leaving room for the refresh
-/// it asks for on opening and a press from the iPhone.
+/// it asks for on opening and a press from the iPhone. Light presses
+/// (`PocketRemoteAction.isLight`: the crown's volume, media, slides) have
+/// the Mac's roomier limit, so they're paced apart under `lightLimit`.
 public struct PocketRemotePacer: Hashable, Sendable {
     public static let limit = 8
+    /// Under the Mac's `pocketLightPressesPerMinute`, with room for the iPhone.
+    public static let lightLimit = pocketLightPressesPerMinute - 30
     public static let window: TimeInterval = 60
 
+    public let limit: Int
     public private(set) var sent: [Date] = []
 
-    public init() {}
+    public init(limit: Int = PocketRemotePacer.limit) {
+        self.limit = limit
+    }
 
     /// Counts a press at `now` when it fits; false when it would pass the limit.
     public mutating func allow(at now: Date) -> Bool {
         sent.removeAll { now.timeIntervalSince($0) >= Self.window || $0 > now }
-        guard sent.count < Self.limit else { return false }
+        guard sent.count < limit else { return false }
         sent.append(now)
         return true
     }
@@ -27,7 +34,7 @@ public struct PocketRemotePacer: Hashable, Sendable {
     /// Whole seconds until the next press fits; 0 when one fits now.
     public func wait(at now: Date) -> Int {
         let live = sent.filter { now.timeIntervalSince($0) < Self.window && $0 <= now }
-        guard live.count >= Self.limit, let oldest = live.min() else { return 0 }
+        guard live.count >= limit, let oldest = live.min() else { return 0 }
         return max(1, Int((Self.window - now.timeIntervalSince(oldest)).rounded(.up)))
     }
 }
