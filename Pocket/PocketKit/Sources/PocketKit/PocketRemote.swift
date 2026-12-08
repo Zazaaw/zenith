@@ -25,8 +25,8 @@ public struct PocketRemoteOffer: Codable, Hashable, Sendable {
     /// buttons are on; nil from an older Zenith.
     public var wake: PocketWakeTarget?
     /// The Mac types Face Unlock's stored password into its lock screen when
-    /// the phone asks over the local link (the phone asks for Face ID
-    /// first); nil from an older Zenith.
+    /// the phone asks (the phone asks for Face ID first), over the local link
+    /// or the relay; nil from an older Zenith.
     public var unlock: Bool?
 
     public init(buttons: Bool, trackpad: Bool, screen: Bool, service: String? = nil, wake: PocketWakeTarget? = nil,
@@ -326,6 +326,20 @@ public enum PocketLocalEvent: Codable, Hashable, Sendable {
     case pointer(x: Double, y: Double)
     /// Whether the Mac's screen is locked: after the welcome, and on change.
     case lock(Bool)
+}
+
+/// How far an unlock's sending time (sealed in its envelope) may be from the
+/// Mac's clock, in seconds; outside it, or seen before, it's refused, so a
+/// recorded unlock can't be played back later.
+public let pocketUnlockWindow: TimeInterval = 60
+
+/// Whether an unlock sent at `sentAt` with `id` is fresh and new; `seen`
+/// keeps the ids of the fresh ones (and forgets the stale).
+public func pocketUnlockIsFresh(id: UUID, sentAt: Date, now: Date, seen: inout [UUID: Date]) -> Bool {
+    seen = seen.filter { now.timeIntervalSince($0.value) < pocketUnlockWindow * 2 }
+    guard abs(now.timeIntervalSince(sentAt)) <= pocketUnlockWindow, seen[id] == nil else { return false }
+    seen[id] = now
+    return true
 }
 
 /// The most clipboard text that travels at once, in UTF-8 bytes.

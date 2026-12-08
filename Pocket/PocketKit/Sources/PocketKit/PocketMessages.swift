@@ -198,6 +198,9 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// A Remote button pressed while the phone is away from the Mac's
     /// network (on it, buttons take the local link).
     case remote(PocketRemoteAction)
+    /// Unlock the lock screen with Face Unlock's password, after Face ID on
+    /// the phone. The Mac takes it only fresh and once (`pocketUnlockWindow`).
+    case unlockMac
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }

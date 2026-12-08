@@ -204,6 +204,22 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
         #expect(try JSONDecoder().decode(PocketRemoteOffer.self, from: old).unlock == nil)
     }
 
+    @Test func anUnlockIsTakenFreshAndOnce() throws {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var seen: [UUID: Date] = [:]
+        let id = UUID()
+        #expect(pocketUnlockIsFresh(id: id, sentAt: now.addingTimeInterval(-5), now: now, seen: &seen))
+        #expect(!pocketUnlockIsFresh(id: id, sentAt: now.addingTimeInterval(-5), now: now.addingTimeInterval(1), seen: &seen),
+                "the same unlock played back")
+        #expect(!pocketUnlockIsFresh(id: UUID(), sentAt: now.addingTimeInterval(-120), now: now, seen: &seen), "too old")
+        #expect(!pocketUnlockIsFresh(id: UUID(), sentAt: now.addingTimeInterval(120), now: now, seen: &seen), "from the future")
+        #expect(pocketUnlockIsFresh(id: UUID(), sentAt: now.addingTimeInterval(30), now: now, seen: &seen), "a phone clock a bit ahead")
+        _ = pocketUnlockIsFresh(id: UUID(), sentAt: now.addingTimeInterval(600), now: now.addingTimeInterval(600), seen: &seen)
+        #expect(seen[id] == nil, "old ids are forgotten")
+        let command = PocketCommand.unlockMac
+        #expect(try JSONDecoder().decode(PocketCommand.self, from: JSONEncoder().encode(command)) == command)
+    }
+
     @Test func anOlderScreenRequestStillReads() throws {
         let old = Data(#"{"quality":"balanced","fps":30}"#.utf8)
         let request = try JSONDecoder().decode(PocketScreenRequest.self, from: old)
