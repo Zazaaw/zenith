@@ -58,6 +58,11 @@ final class RemoteSession {
     /// What the Mac said in its welcome over the local link.
     private(set) var welcome: PocketRemoteOffer?
     private(set) var displays: [PocketDisplay] = []
+    /// The Mac's screen is locked, as it says over the local link.
+    private(set) var macLocked = false
+    /// Face ID passed and the Mac is typing the password.
+    private(set) var unlocking = false
+    private var unlockTimeout: Task<Void, Never>?
     private(set) var screen: Screen = .idle
     /// The last ping's round trip, in milliseconds.
     private(set) var latency: Int?
@@ -220,6 +225,8 @@ final class RemoteSession {
         heldModifiers = []
         typingFocus = nil
         listingWindows = false
+        macLocked = false
+        finishUnlocking()
         sound.stop()
         stopAirMouse()
         if keyboardAuto { keyboardUp = false; keyboardAuto = false }
@@ -276,7 +283,14 @@ final class RemoteSession {
             decoders.removeAll { $0.value == nil }
             decoders.last?.value?.onPointer?(CGPoint(x: x, y: y))
         case .refused(let line):
+            finishUnlocking()
             model?.show(line, ok: false)
+        case .lock(let locked):
+            macLocked = locked
+            if !locked, unlocking {
+                finishUnlocking()
+                Haptics.success()
+            }
         case .pong:
             if let sent = pingSentAt { latency = max(1, Int(Date().timeIntervalSince(sent) * 1000)) }
             pingSentAt = nil
@@ -596,6 +610,42 @@ final class RemoteSession {
             }
         }
         model?.show("Sent a wake-up to your Mac.", ok: true)
+    }
+
+    // MARK: Unlocking
+
+    /// Face ID here, then the Mac types Face Unlock's password into its
+    /// lock screen. Only over the local link.
+    func unlockMac() {
+        guard isReady, macLocked, !unlocking else { return }
+        unlocking = true
+        Task { @MainActor [weak self] in
+            let outcome = await OwnerCheck.confirm(reason: "Unlock your Mac.")
+            guard let self else { return }
+            switch outcome {
+            case .passed:
+                guard self.isReady, self.macLocked else { return self.finishUnlocking() }
+                Haptics.press()
+                self.send(.unlock)
+                self.unlockTimeout = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(8))
+                    guard !Task.isCancelled, let self, self.unlocking else { return }
+                    self.finishUnlocking()
+                    self.model?.show("Your Mac didn't unlock. Try again, or unlock it by hand.", ok: false)
+                }
+            case .cancelled:
+                self.finishUnlocking()
+            case .unavailable:
+                self.finishUnlocking()
+                self.model?.show("Set a passcode on this iPhone to unlock your Mac from it.", ok: false)
+            }
+        }
+    }
+
+    private func finishUnlocking() {
+        unlocking = false
+        unlockTimeout?.cancel()
+        unlockTimeout = nil
     }
 
     // MARK: Air mouse

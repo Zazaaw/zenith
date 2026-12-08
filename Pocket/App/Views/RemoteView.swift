@@ -36,6 +36,11 @@ struct RemoteView: View {
                  onSettings: { model.showingSettings = true })
                 .animation(Motion.spring, value: session.link)
                 .blurFade()
+            if session.isReady, session.macLocked, let offer, offer.unlock != nil {
+                RemoteUnlockCard(available: offer.unlock == true, unlocking: session.unlocking) { session.unlockMac() }
+                    .padding(.horizontal, 20).padding(.top, 16)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             if !reachable, model.state != nil, model.state?.remote?.wake != nil {
                 RemoteWakeCard { session.wakeMac() }
                     .padding(.horizontal, 20).padding(.top, 16)
@@ -65,6 +70,7 @@ struct RemoteView: View {
         .remoteDictation(session)
         .animation(Motion.spring, value: current)
         .animation(Motion.spring, value: modes)
+        .animation(Motion.spring, value: session.macLocked)
         .onAppear { visible = true; sync() }
         .onDisappear {
             // A full-screen cover hides the tab, but the stream goes on.
@@ -200,6 +206,36 @@ private struct RemoteWaiting: View {
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(K.border, lineWidth: 1))
         .contentShape(Rectangle())
         .animation(Motion.quick, value: link)
+    }
+}
+
+/// The Mac is locked and the link is up: Face ID here, then Zenith types
+/// Face Unlock's password. Off in Zenith, it says where to turn it on.
+private struct RemoteUnlockCard: View {
+    let available: Bool
+    let unlocking: Bool
+    let unlock: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(K.amber)
+                .frame(width: 36, height: 36)
+                .background(K.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your Mac is locked").font(K.sans(15, bold: true))
+                Text(available ? "Unlock it with Face ID on this iPhone."
+                               : "Turn on Unlock from iPhone in Zenith on your Mac (iPhone & Watch, Remote).")
+                    .font(K.sans(12)).foregroundStyle(K.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            if available {
+                PillButton(title: unlocking ? "Unlocking" : "Unlock", primary: true, compact: true, action: unlock)
+                    .frame(width: 104)
+                    .disabled(unlocking)
+            }
+        }
+        .padding(14)
+        .surface(radius: 20)
     }
 }
 
