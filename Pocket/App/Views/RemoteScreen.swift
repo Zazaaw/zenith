@@ -22,6 +22,8 @@ final class ScreenDecoder {
     private(set) var size: CGSize?
     /// The stream's pixel size, when it first arrives or changes.
     var onSize: ((CGSize) -> Void)?
+    /// Where the Mac's pointer is now, 0…1 of the picture.
+    var onPointer: ((CGPoint) -> Void)?
 
     init(layer: AVSampleBufferDisplayLayer, session: RemoteSession) {
         self.layer = layer
@@ -164,6 +166,7 @@ final class ScreenView: TouchSurfaceView {
         stage.addSubview(video)
         reference = stage
         decoder.onSize = { [weak self] size in self?.setStreamSize(size) }
+        decoder.onPointer = { [weak self] point in self?.follow(point) }
         pad.normalize = { [weak self] point in self?.normalized(point) }
         pad.onZoom = { [weak self] scale, around, moved in self?.zoom(by: scale, around: around, moved: moved) }
         for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
@@ -185,6 +188,25 @@ final class ScreenView: TouchSurfaceView {
         keyboardCover = cover
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         UIView.animate(withDuration: duration, delay: 0, options: [.beginFromCurrentState]) { self.layoutVideo() }
+    }
+
+    /// Zoomed in, the picture moves to keep the Mac's pointer in view
+    /// (not while a finger on the picture is the pointer itself).
+    private func follow(_ point: CGPoint) {
+        guard zoom > 1.01, abs(rotation) < 0.01, pad.style == .trackpad || !pad.touching else { return }
+        let fit = fit
+        let width = fit.width * zoom, height = fit.height * zoom
+        let center = CGPoint(x: fit.midX + offset.x, y: fit.midY + offset.y)
+        let at = CGPoint(x: center.x - width / 2 + point.x * width, y: center.y - height / 2 + point.y * height)
+        let keep = stage.bounds.insetBy(dx: stage.bounds.width * 0.18, dy: stage.bounds.height * 0.18)
+        var shift = CGPoint.zero
+        if at.x < keep.minX { shift.x = keep.minX - at.x } else if at.x > keep.maxX { shift.x = keep.maxX - at.x }
+        if at.y < keep.minY { shift.y = keep.minY - at.y } else if at.y > keep.maxY { shift.y = keep.maxY - at.y }
+        guard abs(shift.x) > 0.5 || abs(shift.y) > 0.5 else { return }
+        offset = CGPoint(x: offset.x + shift.x, y: offset.y + shift.y)
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
+            self.layoutVideo()
+        }
     }
 
     func setCaret(_ point: CGPoint?) {
@@ -355,7 +377,11 @@ struct ScreenPanel: View {
     @AppStorage(RemotePrefs.screenStyle) private var style = RemoteScreenStyle.touch
     @AppStorage(RemotePrefs.speed) private var speed = RemotePrefs.defaultSpeed
     @AppStorage(RemotePrefs.naturalScrolling) private var natural = true
+    @AppStorage(RemotePrefs.screenSound) private var sound = false
     @State private var display: UInt32?
+    /// One window alone instead of a display.
+    @State private var window: UInt32?
+    @State private var picking = false
     @State private var handle = ScreenHandle()
     @State private var fullScreen = false
 
@@ -381,19 +407,25 @@ struct ScreenPanel: View {
             .animation(Motion.spring, value: handle.zoomed)
             HStack(spacing: 8) {
                 RemoteSegments(options: RemoteScreenStyle.allCases.map { ($0, $0.title) }, selection: $style, compact: true)
-                    .frame(maxWidth: 200)
+                    .frame(maxWidth: 136)
                 Spacer(minLength: 0)
-                if session.displays.count > 1 {
-                    Menu {
-                        Picker("Display", selection: $display) {
-                            Text("Zenith's choice").tag(UInt32?.none)
-                            ForEach(session.displays) { Text($0.name).tag(UInt32?.some($0.id)) }
-                        }
-                    } label: {
-                        IconLabel(symbol: "display.2")
-                    }
-                    .accessibilityLabel("Display")
+                Button {
+                    Haptics.tap()
+                    picking = true
+                } label: {
+                    IconLabel(symbol: window == nil ? "display" : "macwindow")
                 }
+                .pressable()
+                .disabled(!session.isReady)
+                .accessibilityLabel("What to share")
+                Button {
+                    Haptics.tap()
+                    sound.toggle()
+                } label: {
+                    IconLabel(symbol: sound ? "speaker.wave.2.fill" : "speaker.slash")
+                }
+                .pressable()
+                .accessibilityLabel(sound ? "Mac sound on this iPhone, on" : "Mac sound on this iPhone, off")
                 Button {
                     Haptics.tap()
                     session.showKeyboard(!session.keyboardUp)
@@ -420,6 +452,11 @@ struct ScreenPanel: View {
         .onChange(of: quality) { start() }
         .onChange(of: fps) { start() }
         .onChange(of: display) { start() }
+        .onChange(of: window) { start() }
+        .onChange(of: sound) { start() }
+        .sheet(isPresented: $picking) {
+            RemoteSharePicker(session: session, display: $display, window: $window)
+        }
         .onChange(of: fullScreen) { _, shown in if !shown { session.fullScreen = false } }
         .fullScreenCover(isPresented: $fullScreen) {
             ScreenFullView(session: session, style: $style).environment(model)
@@ -428,7 +465,7 @@ struct ScreenPanel: View {
 
     private func start(again: Bool = false) {
         if again { Haptics.tap() }
-        session.startScreen(PocketScreenRequest(quality: quality, fps: fps, display: display))
+        session.startScreen(PocketScreenRequest(quality: quality, fps: fps, display: display, window: window, audio: sound))
     }
 }
 
@@ -447,10 +484,10 @@ private struct ScreenStatus: View {
                         .font(K.sans(13)).foregroundStyle(.white.opacity(0.7))
                 }
                 .transition(.opacity)
-            case .streaming(let display, _, _):
+            case .streaming(let name, _, _):
                 VStack {
                     HStack {
-                        Text("Shared from \(display.name)").font(K.mono(11)).foregroundStyle(.white.opacity(0.85))
+                        Text("Shared from \(name)").font(K.mono(11)).foregroundStyle(.white.opacity(0.85))
                             .padding(.horizontal, 10).padding(.vertical, 5)
                             .background(.black.opacity(0.45), in: Capsule())
                         Spacer()
@@ -495,6 +532,7 @@ struct ScreenFullView: View {
     @State private var handle = ScreenHandle()
     /// The columns over the picture, where they don't fit beside it.
     @State private var railsOver = false
+    @AppStorage(RemotePrefs.screenSound) private var sound = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -524,6 +562,7 @@ struct ScreenFullView: View {
             .animation(Motion.spring, value: railsOver)
         }
         .ignoresSafeArea()
+        .remoteDictation(session)
         .environment(\.colorScheme, .dark)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -550,6 +589,8 @@ struct ScreenFullView: View {
                     GlassIcon(symbol: "sidebar.squares.leading", label: railsOver ? "Hide side controls" : "Show side controls",
                               on: railsOver) { railsOver.toggle() }
                 }
+                GlassIcon(symbol: sound ? "speaker.wave.2.fill" : "speaker.slash", label: sound ? "Mac sound, on" : "Mac sound, off",
+                          on: sound) { sound.toggle() }
                 GlassIcon(symbol: "keyboard", label: session.keyboardUp ? "Hide keyboard" : "Show keyboard", on: session.keyboardUp) {
                     session.showKeyboard(!session.keyboardUp)
                 }
@@ -573,6 +614,98 @@ struct ScreenFullView: View {
     private func close() {
         RemoteOrientation.allow(.portrait)
         dismiss()
+    }
+}
+
+/// What to share: a display, or one window alone (which fits the phone
+/// better and reads larger). The windows are asked of the Mac each time.
+private struct RemoteSharePicker: View {
+    let session: RemoteSession
+    @Binding var display: UInt32?
+    @Binding var window: UInt32?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    choice(symbol: "display", title: "Zenith's choice", detail: "the display set in Zenith",
+                           selected: window == nil && display == nil) { display = nil; window = nil }
+                    ForEach(session.displays) { item in
+                        choice(symbol: "display", title: item.name, detail: "\(Int(item.width))×\(Int(item.height)) points",
+                               selected: window == nil && display == item.id) { display = item.id; window = nil }
+                    }
+                } header: {
+                    header("A display")
+                }
+                Section {
+                    if session.windows.isEmpty {
+                        HStack(spacing: 10) {
+                            if session.listingWindows { ProgressView().tint(K.muted) }
+                            Text(session.listingWindows ? "Asking your Mac…" : "No windows to share.")
+                                .font(K.sans(14)).foregroundStyle(K.muted)
+                        }
+                        .listRowBackground(K.card)
+                    }
+                    ForEach(session.windows) { item in
+                        choice(symbol: "macwindow", title: item.app, detail: item.title.isEmpty ? "untitled" : item.title,
+                               selected: window == item.id) { window = item.id }
+                    }
+                } header: {
+                    header("One window")
+                } footer: {
+                    Text("A window alone fills more of the iPhone. Its app comes to the front on your Mac.")
+                        .font(K.sans(13)).foregroundStyle(K.faint)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(K.bg)
+            .navigationTitle("Share")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { session.listWindows() } label: { Image(systemName: "arrow.clockwise") }
+                        .disabled(session.listingWindows)
+                        .accessibilityLabel("Ask again")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.font(K.sans(15, bold: true))
+                }
+            }
+        }
+        .foregroundStyle(K.fg)
+        .tint(K.fg)
+        .presentationDetents([.medium, .large])
+        .presentationBackground(K.bg)
+        .onAppear { session.listWindows() }
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text.uppercased()).font(K.sans(11, bold: true)).tracking(1.1).foregroundStyle(K.faint)
+    }
+
+    private func choice(symbol: String, title: String, detail: String, selected: Bool,
+                        pick: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.select()
+            pick()
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(K.muted)
+                    .frame(width: 32, height: 32)
+                    .background(K.wash, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(K.sans(15, bold: true)).foregroundStyle(K.fg).lineLimit(1)
+                    Text(detail).font(K.mono(11)).foregroundStyle(K.faint).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if selected { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(K.fg) }
+            }
+            .contentShape(Rectangle())
+        }
+        .listRowBackground(K.card)
     }
 }
 

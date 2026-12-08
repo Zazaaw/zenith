@@ -48,9 +48,9 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Pocket finds your Mac on this network to use it as a trackpad and to show its screen.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Pocket listens while you dictate a reply to Claude Code.</string>
+	<string>Pocket listens while you dictate a reply to Claude Code or text for your Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Pocket turns what you dictate into the text of your reply to Claude Code.</string>
+	<string>Pocket turns what you dictate into text, for a reply to Claude Code or for your Mac.</string>
 	<key>PocketKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared</string>
 	<key>UIAppFonts</key>

@@ -55,6 +55,14 @@ struct KeyboardPanel: View {
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .surface(radius: 22)
+            HStack(spacing: 8) {
+                RemoteToolButton(symbol: session.dictation.listening ? "stop.fill" : "mic.fill",
+                                 title: session.dictation.listening ? "Stop" : "Dictate",
+                                 on: session.dictation.listening) { session.toggleDictation() }
+                RemoteToolButton(symbol: "arrow.up.doc.on.clipboard", title: "To Mac", on: false) { session.sendClipboard() }
+                RemoteToolButton(symbol: "arrow.down.doc", title: "From Mac", on: false) { session.fetchClipboard() }
+            }
+            .disabled(!session.isReady)
             RemoteKeyRows(session: session)
         }
         .remoteKeyboard(session, active: !session.fullScreen)
@@ -106,6 +114,17 @@ struct RemoteKeyAccessory: View {
                 RemoteKeyCap(session: session, key: .up, title: "↑", compact: true)
                 RemoteKeyCap(session: session, key: .down, title: "↓", compact: true)
                 RemoteKeyCap(session: session, key: .right, title: "→", compact: true)
+                Button {
+                    Haptics.tap()
+                    session.toggleDictation()
+                } label: {
+                    Image(systemName: session.dictation.listening ? "stop.fill" : "mic.fill").font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(session.dictation.listening ? K.red : K.fg)
+                        .frame(width: 44, height: 38)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle(haptic: false))
+                .accessibilityLabel(session.dictation.listening ? "Stop dictation" : "Dictate")
                 Button {
                     Haptics.tap()
                     session.showKeyboard(false)
@@ -292,5 +311,75 @@ extension View {
     /// rises over it while `session.keyboardUp` and `active`.
     func remoteKeyboard(_ session: RemoteSession, active: Bool) -> some View {
         background { KeyCatcher(session: session, active: active).frame(width: 1, height: 1).opacity(0.01) }
+    }
+}
+
+/// A wide key under the typed text: dictation and the clipboard.
+struct RemoteToolButton: View {
+    let symbol: String
+    let title: String
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
+                Text(title).font(K.sans(13, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(on ? K.inverse : K.fg)
+            .frame(maxWidth: .infinity).frame(height: 42)
+            .background(on ? K.fg : K.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? .clear : K.border, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .animation(Motion.quick, value: on)
+        }
+        .buttonStyle(PressStyle(haptic: false))
+        .accessibilityLabel(title)
+    }
+}
+
+/// While dictating into the Mac: what's heard so far, at the top.
+struct RemoteDictationBadge: View {
+    let session: RemoteSession
+
+    var body: some View {
+        if session.dictation.listening {
+            HStack(spacing: 8) {
+                Circle().fill(K.red).frame(width: 8, height: 8)
+                    .symbolEffect(.pulse)
+                Text(session.dictation.transcript.isEmpty ? "Listening… it's typed on your Mac when you stop."
+                     : session.dictation.transcript)
+                    .font(K.sans(13, bold: true)).foregroundStyle(K.fg)
+                    .lineLimit(2).truncationMode(.head)
+                Button {
+                    Haptics.tap()
+                    session.toggleDictation()
+                } label: {
+                    Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(K.red)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle(haptic: false))
+                .accessibilityLabel("Stop dictation")
+            }
+            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+            .glassEffect(.regular, in: Capsule())
+            .padding(.top, 8)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}
+
+extension View {
+    /// What's heard while dictating into the Mac, over the top of this view.
+    func remoteDictation(_ session: RemoteSession) -> some View {
+        overlay(alignment: .top) {
+            RemoteDictationBadge(session: session)
+                .animation(Motion.spring, value: session.dictation.listening)
+        }
     }
 }

@@ -121,6 +121,8 @@ final class TouchPad {
     }
 
     private var fingers: [ObjectIdentifier: Finger] = [:]
+    /// A finger is on the glass.
+    var touching: Bool { !fingers.isEmpty || !zoneFingers.isEmpty }
     private var zoneFingers: [ObjectIdentifier: PocketMouseButton] = [:]
     private var gesture = Gesture.idle
     private var lastTap: (point: CGPoint, time: TimeInterval)?

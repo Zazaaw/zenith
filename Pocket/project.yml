@@ -68,8 +68,8 @@ targets:
           - PlusJakartaSans-ExtraBold.ttf
         NSCameraUsageDescription: Pocket uses the camera to scan the pairing code Zenith shows on your Mac.
         NSFaceIDUsageDescription: Pocket asks for Face ID before a reply reaches Claude Code on your Mac.
-        NSMicrophoneUsageDescription: Pocket listens while you dictate a reply to Claude Code.
-        NSSpeechRecognitionUsageDescription: Pocket turns what you dictate into the text of your reply to Claude Code.
+        NSMicrophoneUsageDescription: Pocket listens while you dictate a reply to Claude Code or text for your Mac.
+        NSSpeechRecognitionUsageDescription: Pocket turns what you dictate into text, for a reply to Claude Code or for your Mac.
         # Remote's trackpad, keyboard and screen find the paired Mac over Bonjour.
         NSLocalNetworkUsageDescription: Pocket finds your Mac on this network to use it as a trackpad and to show its screen.
         NSBonjourServices: [_zenith-pocket._tcp]

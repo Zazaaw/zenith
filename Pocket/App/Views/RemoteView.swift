@@ -57,6 +57,7 @@ struct RemoteView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .remoteDictation(session)
         .animation(Motion.spring, value: current)
         .animation(Motion.spring, value: modes)
         .onAppear { visible = true; sync() }

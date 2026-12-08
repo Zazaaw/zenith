@@ -110,6 +110,7 @@ struct TrackpadFullView: View {
             .animation(Motion.spring, value: rails)
         }
         .background(K.bg.ignoresSafeArea())
+        .remoteDictation(session)
         .ignoresSafeArea(.keyboard)
         .persistentSystemOverlays(.hidden)
         .remoteFullScreen(.allButUpsideDown)

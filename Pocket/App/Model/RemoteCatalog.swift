@@ -62,6 +62,8 @@ enum RemotePrefs {
     static let lastMode = "pocket.remote.lastMode"
     static let buttons = "pocket.remote.buttons"
     static let screenStyle = "pocket.remote.screenStyle"
+    /// The Mac's sound plays on the phone while its screen is shared.
+    static let screenSound = "pocket.remote.screenSound"
     /// The keyboard rises when a text field on the Mac takes the focus.
     static let autoKeyboard = "pocket.remote.autoKeyboard"
     /// The side controls' pages, as JSON (`RemoteRails`), and the page each shows.
@@ -311,6 +313,12 @@ enum RemoteRailItem: Codable, Hashable {
     case volume, brightness
     /// Raises or lowers the iOS keyboard.
     case keyboard
+    /// The phone's clipboard text onto the Mac's, and back.
+    case clipboardToMac, clipboardFromMac
+    /// Speaks into the Mac: what's heard is typed there.
+    case dictate
+    /// Held, the phone moves the pointer through the air.
+    case airMouse
 
     /// Room it takes in a column: a strip three buttons' worth.
     var slots: Int {
@@ -323,7 +331,7 @@ enum RemoteRailItem: Codable, Hashable {
     /// Needs the local link (Buttons actions also go through the relay).
     var needsLocal: Bool {
         switch self {
-        case .key, .modifier, .keyboard: return true
+        case .key, .modifier, .keyboard, .clipboardToMac, .clipboardFromMac, .dictate, .airMouse: return true
         case .action, .volume, .brightness: return false
         }
     }
@@ -360,6 +368,8 @@ enum RemoteRails {
     static let cut = PocketRemoteKeyPress(.character("x"), .command)
     static let selectAll = PocketRemoteKeyPress(.character("a"), .command)
     static let screenshot = PocketRemoteKeyPress(.character("4"), [.command, .shift])
+    /// ⌥⌘P, Keynote's Play Slideshow.
+    static let playSlides = PocketRemoteKeyPress(.character("p"), [.command, .option])
 
     /// The first set, made once so its pages keep their ids.
     static func defaults(_ side: RemoteRailSide) -> [RemoteRailPage] {
@@ -377,10 +387,14 @@ enum RemoteRails {
                 RemoteRailPage(name: "Media", items: [.action(.previous), .action(.playPause), .action(.next)]),
                 RemoteRailPage(name: "Desktop", items: [.action(.spaceLeft), .action(.spaceRight), .action(.missionControl),
                                                         .action(.appExpose), .action(.showDesktop)]),
+                RemoteRailPage(name: "Present", items: [.airMouse, .key(.left), .key(.right), .key(.escape),
+                                                        .action(.shortcut(playSlides))]),
             ]
         case .right:
             return [
                 RemoteRailPage(name: "Display", items: [.brightness, .keyboard, .action(.sleepDisplay)]),
+                RemoteRailPage(name: "Clipboard", items: [.clipboardToMac, .clipboardFromMac, .dictate,
+                                                          .action(.shortcut(copy)), .action(.shortcut(paste))]),
                 RemoteRailPage(name: "Keys", items: [.key(.escape), .key(.tab), .key(.up), .key(.down), .key(.left), .key(.right)]),
                 RemoteRailPage(name: "Hold", items: [.modifier(PocketModifiers.command.rawValue), .modifier(PocketModifiers.option.rawValue),
                                                      .modifier(PocketModifiers.control.rawValue), .modifier(PocketModifiers.shift.rawValue),
@@ -396,11 +410,11 @@ enum RemoteRails {
 
     /// What the editor offers, besides an app to open and a shortcut.
     static let catalog: [(section: String, items: [RemoteRailItem])] = [
-        ("Controls", [.volume, .brightness, .keyboard]),
+        ("Controls", [.volume, .brightness, .keyboard, .dictate, .airMouse, .clipboardToMac, .clipboardFromMac]),
         ("Keys", [.key(.escape), .key(.tab), .key(.return), .key(.delete), .key(.space),
                   .key(.up), .key(.down), .key(.left), .key(.right), .key(.pageUp), .key(.pageDown)]),
         ("Hold", RemoteModifierKeys.order.map { .modifier($0.modifier.rawValue) }),
-        ("Shortcuts", [copy, paste, cut, undo, selectAll, screenshot].map { .action(.shortcut($0)) }),
+        ("Shortcuts", [copy, paste, cut, undo, selectAll, screenshot, playSlides].map { .action(.shortcut($0)) }),
         ("Buttons", RemoteButtons.catalog.map { .action($0) }),
     ]
 
@@ -442,6 +456,10 @@ enum RemoteRails {
         case .volume: return "Volume"
         case .brightness: return "Brightness"
         case .keyboard: return "Keyboard"
+        case .clipboardToMac: return "Clipboard to Mac"
+        case .clipboardFromMac: return "Clipboard from Mac"
+        case .dictate: return "Dictate"
+        case .airMouse: return "Air Mouse"
         }
     }
 
@@ -453,6 +471,10 @@ enum RemoteRails {
         case .modifier: return "held for the next key"
         case .volume, .brightness: return "drag up or down, tap a half"
         case .keyboard: return "raises the iPhone keyboard"
+        case .clipboardToMac: return "this iPhone's copied text, on the Mac"
+        case .clipboardFromMac: return "the Mac's copied text, on this iPhone"
+        case .dictate: return "speak, and it's typed on the Mac"
+        case .airMouse: return "hold, and point the iPhone"
         }
     }
 
@@ -477,6 +499,10 @@ enum RemoteRails {
         case .volume: return "speaker.wave.2.fill"
         case .brightness: return "sun.max.fill"
         case .keyboard: return "keyboard"
+        case .clipboardToMac: return "arrow.up.doc.on.clipboard"
+        case .clipboardFromMac: return "arrow.down.doc"
+        case .dictate: return "mic.fill"
+        case .airMouse: return "cursorarrow.motionlines"
         }
     }
 
@@ -498,6 +524,7 @@ enum RemoteRails {
         case cut: return "Cut"
         case selectAll: return "Select All"
         case screenshot: return "Screenshot"
+        case playSlides: return "Play Slideshow"
         default: return nil
         }
     }
@@ -510,6 +537,7 @@ enum RemoteRails {
         case cut: return "scissors"
         case selectAll: return "selection.pin.in.out"
         case screenshot: return "camera.viewfinder"
+        case playSlides: return "play.rectangle.fill"
         default: return nil
         }
     }

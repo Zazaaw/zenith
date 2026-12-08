@@ -40,7 +40,8 @@ final class RemoteSession {
         case idle
         /// Asked for; the Mac hasn't said which display yet.
         case starting
-        case streaming(display: PocketDisplay, width: Int, height: Int)
+        /// `name`: the display's, or the window's ("Safari — Apple").
+        case streaming(name: String, width: Int, height: Int)
         case stopped(String?)
     }
 
@@ -72,6 +73,16 @@ final class RemoteSession {
     private(set) var keyboardUp = false
     /// The text field focused on the Mac, while the phone watches.
     private(set) var typingFocus: PocketTypingFocus?
+    /// The windows the Mac last listed, to stream one alone.
+    private(set) var windows: [PocketWindow] = []
+    /// Asked for the windows and waiting.
+    private(set) var listingWindows = false
+    /// Speaking into the Mac: what's heard is typed there when it ends.
+    let dictation = Dictation()
+    /// The phone is moving the pointer through the air.
+    private(set) var airMouse = false
+    @ObservationIgnored private let sound = RemoteSound()
+    @ObservationIgnored private let air = RemoteAirMouse()
     /// The keyboard rose because a field took the focus, so it goes when
     /// the focus leaves; one the person raised stays.
     @ObservationIgnored private var keyboardAuto = false
@@ -126,6 +137,7 @@ final class RemoteSession {
         client.onState = { [weak self] state in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.clientChanged(state, client: id) } }
         }
+        let sound = self.sound
         client.onConnection = { [weak self] connection in
             // On the link's queue, before any frame after the handshake is read.
             connection.onControl = { [weak self, weak connection] data in
@@ -135,6 +147,11 @@ final class RemoteSession {
             connection.onVideo = { [weak self, weak connection] data in
                 guard let connection, let packet = try? PocketVideoPacket(decoding: data) else { return }
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(packet, on: connection) } }
+            }
+            // Played right here on the link's queue, never waiting for the main thread.
+            connection.onAudio = { data in
+                guard let packet = try? PocketAudioPacket(decoding: data) else { return }
+                sound.play(packet)
             }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.connected(connection, client: id) } }
         }
@@ -196,6 +213,9 @@ final class RemoteSession {
     private func dropConnection() {
         connection = nil
         typingFocus = nil
+        listingWindows = false
+        sound.stop()
+        stopAirMouse()
         if keyboardAuto { keyboardUp = false; keyboardAuto = false }
         pinger?.cancel(); pinger = nil
         pingSentAt = nil
@@ -227,10 +247,28 @@ final class RemoteSession {
             self.displays = displays
         case .screen(let display, let width, let height):
             guard screenWanted != nil else { return }
-            screen = .streaming(display: display, width: width, height: height)
+            screen = .streaming(name: display.name, width: width, height: height)
+        case .windowScreen(let window, let width, let height):
+            guard screenWanted != nil else { return }
+            screen = .streaming(name: window.name, width: width, height: height)
         case .screenStopped(let reason):
             screenWanted = nil
             screen = .stopped(reason)
+            sound.stop()
+        case .windows(let list):
+            windows = list
+            listingWindows = false
+        case .clipboard(let text):
+            guard let text else {
+                model?.show("Your Mac's clipboard has no text.", ok: false)
+                return
+            }
+            UIPasteboard.general.string = text
+            Haptics.success()
+            model?.show("Copied from your Mac.", ok: true)
+        case .pointer(let x, let y):
+            decoders.removeAll { $0.value == nil }
+            decoders.last?.value?.onPointer?(CGPoint(x: x, y: y))
         case .refused(let line):
             model?.show(line, ok: false)
         case .pong:
@@ -438,7 +476,83 @@ final class RemoteSession {
         guard screenWanted != nil else { return }
         screenWanted = nil
         screen = .idle
+        sound.stop()
         send(.stopScreen)
+    }
+
+    /// Asks the Mac which windows it could stream alone.
+    func listWindows() {
+        guard isReady else { return }
+        listingWindows = true
+        send(.listWindows)
+    }
+
+    // MARK: Clipboard
+
+    /// The phone's clipboard text onto the Mac's (iOS asks once whether
+    /// Pocket may paste).
+    func sendClipboard() {
+        guard isReady else { return }
+        guard let text = UIPasteboard.general.string, !text.isEmpty else {
+            Haptics.failure()
+            model?.show("This iPhone's clipboard has no text.", ok: false)
+            return
+        }
+        guard text.utf8.count <= pocketClipboardLimit else {
+            Haptics.failure()
+            model?.show("That's too much text for your Mac's clipboard.", ok: false)
+            return
+        }
+        send(.setClipboard(text))
+        Haptics.success()
+        model?.show("On your Mac's clipboard.", ok: true)
+    }
+
+    /// The Mac's clipboard text onto the phone's.
+    func fetchClipboard() {
+        guard isReady else { return }
+        send(.getClipboard)
+    }
+
+    // MARK: Dictation
+
+    /// Starts listening, or stops early; what was heard is typed on the Mac
+    /// once listening ends.
+    func toggleDictation() {
+        if dictation.listening {
+            dictation.stop()
+            return
+        }
+        guard isReady else { return }
+        // The microphone takes the audio session from the Mac's sound.
+        sound.stop()
+        Task { [weak self] in
+            guard let self else { return }
+            await self.dictation.start()
+            if let problem = self.dictation.problem {
+                self.model?.show(problem, ok: false)
+                return
+            }
+            while self.dictation.listening { try? await Task.sleep(for: .milliseconds(100)) }
+            let heard = self.dictation.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !heard.isEmpty else { return }
+            self.type(heard)
+        }
+    }
+
+    // MARK: Air mouse
+
+    func startAirMouse() {
+        guard isReady, !airMouse else { return }
+        let speed = UserDefaults.standard.object(forKey: RemotePrefs.speed) as? Double ?? RemotePrefs.defaultSpeed
+        airMouse = true
+        air.start(speed: speed) { [weak self] dx, dy in self?.move(dx: dx, dy: dy) }
+    }
+
+    func stopAirMouse() {
+        guard airMouse else { return }
+        airMouse = false
+        air.stop()
     }
 
     private var isStreaming: Bool {

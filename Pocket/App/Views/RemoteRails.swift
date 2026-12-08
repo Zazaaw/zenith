@@ -125,6 +125,21 @@ private struct RemoteRailControl: View {
                     Haptics.tap()
                     session.showKeyboard(!session.keyboardUp)
                 }
+            case .clipboardToMac:
+                RemoteRailButton(item: item, on: false) { session.sendClipboard() }
+            case .clipboardFromMac:
+                RemoteRailButton(item: item, on: false) {
+                    Haptics.tap()
+                    session.fetchClipboard()
+                }
+            case .dictate:
+                RemoteRailButton(item: item, on: session.dictation.listening) {
+                    Haptics.tap()
+                    session.toggleDictation()
+                }
+            case .airMouse:
+                RemoteHoldButton(item: item, on: session.airMouse,
+                                 begin: { session.startAirMouse() }, end: { session.stopAirMouse() })
             case .key(let key):
                 RemoteRailButton(item: item, on: false) {
                     Haptics.tap()
@@ -169,6 +184,46 @@ private struct RemoteRailButton: View {
         .buttonStyle(PressStyle(haptic: false))
         .accessibilityLabel(RemoteRails.title(item))
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A key that works while held: the air mouse moves the pointer only
+/// while a finger stays on it.
+struct RemoteHoldButton: View {
+    let item: RemoteRailItem
+    let on: Bool
+    let begin: () -> Void
+    let end: () -> Void
+    @State private var held = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Image(systemName: RemoteRails.symbol(item) ?? "hand.point.up")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(on ? K.inverse : K.fg)
+            .frame(width: RemoteRailMetrics.button, height: RemoteRailMetrics.button)
+            .background { if on { shape.fill(K.fg) } }
+            .glassEffect(.regular.interactive(), in: shape)
+            .contentShape(shape)
+            .scaleEffect(held ? 0.94 : 1)
+            .animation(Motion.quick, value: held)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard !held else { return }
+                        held = true
+                        Haptics.soft()
+                        begin()
+                    }
+                    .onEnded { _ in
+                        held = false
+                        end()
+                    }
+            )
+            .onDisappear { if held { held = false; end() } }
+            .accessibilityLabel(RemoteRails.title(item))
+            .accessibilityHint("Hold, then point the iPhone to move the pointer")
+            .accessibilityAddTraits(.isButton)
     }
 }
 
