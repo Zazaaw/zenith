@@ -191,6 +191,19 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
         #expect(try JSONDecoder().decode(PocketRemoteOffer.self, from: old) == PocketRemoteOffer(buttons: true, trackpad: false, screen: false))
     }
 
+    @Test func unlockAndTheLockTravel() throws {
+        for request in [PocketLocalRequest.unlock] {
+            #expect(try PocketLocalCoding.decode(PocketLocalRequest.self, PocketLocalCoding.encode(request)) == request)
+        }
+        for event in [PocketLocalEvent.lock(true), .lock(false)] {
+            #expect(try PocketLocalCoding.decode(PocketLocalEvent.self, PocketLocalCoding.encode(event)) == event)
+        }
+        let offer = PocketRemoteOffer(buttons: true, trackpad: true, screen: false, unlock: true)
+        #expect(try JSONDecoder().decode(PocketRemoteOffer.self, from: JSONEncoder().encode(offer)).unlock == true)
+        let old = Data(#"{"buttons":true,"trackpad":true,"screen":true}"#.utf8)
+        #expect(try JSONDecoder().decode(PocketRemoteOffer.self, from: old).unlock == nil)
+    }
+
     @Test func anOlderScreenRequestStillReads() throws {
         let old = Data(#"{"quality":"balanced","fps":30}"#.utf8)
         let request = try JSONDecoder().decode(PocketScreenRequest.self, from: old)

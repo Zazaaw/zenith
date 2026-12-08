@@ -24,9 +24,15 @@ public struct PocketRemoteOffer: Codable, Hashable, Sendable {
     /// How to wake this Mac from sleep over the local network, while
     /// buttons are on; nil from an older Zenith.
     public var wake: PocketWakeTarget?
+    /// The Mac types Face Unlock's stored password into its lock screen when
+    /// the phone asks over the local link (the phone asks for Face ID
+    /// first); nil from an older Zenith.
+    public var unlock: Bool?
 
-    public init(buttons: Bool, trackpad: Bool, screen: Bool, service: String? = nil, wake: PocketWakeTarget? = nil) {
+    public init(buttons: Bool, trackpad: Bool, screen: Bool, service: String? = nil, wake: PocketWakeTarget? = nil,
+                unlock: Bool? = nil) {
         self.buttons = buttons; self.trackpad = trackpad; self.screen = screen; self.service = service; self.wake = wake
+        self.unlock = unlock
     }
 
     /// Trackpad or screen: the modes that need the local link.
@@ -292,6 +298,9 @@ public enum PocketLocalRequest: Codable, Hashable, Sendable {
     case setClipboard(String)
     /// The Mac's clipboard text, please (answered with `.clipboard`).
     case getClipboard
+    /// Unlock the Mac's lock screen with Face Unlock's password (the phone
+    /// has asked for Face ID). Answered by `.lock(false)`, or `.refused`.
+    case unlock
 }
 
 /// Mac → phone over the local link.
@@ -315,6 +324,8 @@ public enum PocketLocalEvent: Codable, Hashable, Sendable {
     /// Where the pointer is while the screen is shared: 0…1 of what's
     /// shared, from its top left; sent when it moves, a few times a second.
     case pointer(x: Double, y: Double)
+    /// Whether the Mac's screen is locked: after the welcome, and on change.
+    case lock(Bool)
 }
 
 /// The most clipboard text that travels at once, in UTF-8 bytes.
