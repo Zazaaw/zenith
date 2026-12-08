@@ -177,6 +177,83 @@ struct ClaudeView: View {
     }
 }
 
+// MARK: Remote
+
+/// On the Lock Screen: play or pause on the Mac. The circle is one round
+/// button while the Mac is in reach; the rectangle says what plays beside
+/// the button, and a tap off the button opens Remote.
+struct RemoteAccessoryView: View {
+    let entry: PocketEntry
+    @Environment(\.widgetFamily) private var family
+
+    private var reachable: Bool {
+        entry.paired && PocketPresentation.freshness(heardAt: entry.snapshot?.mac?.heardAt, live: false, now: entry.date).isReachable
+    }
+
+    private var playing: Bool { entry.snapshot?.mac?.state.nowPlaying?.playing == true }
+    private var symbol: String { playing ? "pause.fill" : "play.fill" }
+    private var label: String { playing ? "Pause your Mac" : "Play on your Mac" }
+
+    var body: some View {
+        Group {
+            if family == .accessoryRectangular { rectangle } else { circle }
+        }
+        .containerBackground(.clear, for: .widget)
+        .widgetURL(WidgetRoute.url("remote"))
+    }
+
+    @ViewBuilder
+    private var circle: some View {
+        let round = ZStack {
+            AccessoryWidgetBackground()
+            Image(systemName: reachable ? symbol : "av.remote.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .widgetAccentable()
+        }
+        if reachable {
+            Button(intent: MacPlayPauseIntent()) { round }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+        } else {
+            round.accessibilityLabel("Open Remote")
+        }
+    }
+
+    private var rectangle: some View {
+        let playing = entry.snapshot?.mac?.state.nowPlaying
+        let line = !entry.paired ? "Open Pocket" : !reachable ? "Out of reach" : playing?.title ?? "Nothing playing"
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("REMOTE")
+                    .font(K.sans(10, bold: true))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                Text(line)
+                    .font(K.sans(16, bold: true))
+                    .widgetAccentable()
+                if reachable, let artist = playing?.artist, !artist.isEmpty {
+                    Text(artist).font(K.sans(14))
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            if reachable {
+                Button(intent: MacPlayPauseIntent()) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 17, weight: .bold))
+                        .frame(width: 38, height: 38)
+                        .background(AccessoryWidgetBackground().clipShape(Circle()))
+                        .widgetAccentable()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+            }
+        }
+    }
+}
+
 // MARK: Batteries
 
 /// Up to four rings, Apple's Batteries widget's way: the Mac, this iPhone,

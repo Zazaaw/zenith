@@ -133,6 +133,9 @@ public enum PocketWatchPresentation {
             sound.outputs = sound.outputs.filter(\.current)
             next.sound = sound
         }
+        // Whether Remote's buttons are on, for the Watch's mini remote; the
+        // local link's service name stays behind (only the iPhone uses it).
+        next.remote = state.remote.map { PocketRemoteOffer(buttons: $0.buttons, trackpad: $0.trackpad, screen: $0.screen) }
         return next
     }
 

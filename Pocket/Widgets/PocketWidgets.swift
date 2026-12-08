@@ -7,8 +7,8 @@ import UIKit
 import WidgetKit
 
 /// Pocket's iPhone widgets: the Mac's battery, its lock, Claude Code, and
-/// every battery Pocket knows; their Lock Screen accessories; and three
-/// Control Center controls.
+/// every battery Pocket knows; their Lock Screen accessories and Remote's
+/// play/pause; and five Control Center controls.
 ///
 /// They show what the app last heard (a file in the App Group, see
 /// `WidgetVault`), and read the Mac's box themselves over HTTPS when that is
@@ -22,9 +22,12 @@ struct PocketWidgets: WidgetBundle {
         LockWidget()
         ClaudeWidget()
         BatteriesWidget()
+        RemoteWidget()
         LockControl()
         AwakeControl()
         MicControl()
+        PlayPauseControl()
+        RemoteControl()
     }
 }
 
@@ -155,5 +158,16 @@ struct BatteriesWidget: Widget {
         .configurationDisplayName("Batteries")
         .description("Your Mac, this iPhone, your Apple Watch and what Zenith reads.")
         .supportedFamilies([.systemMedium])
+    }
+}
+
+struct RemoteWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "PocketRemote", provider: PocketProvider()) { entry in
+            RemoteAccessoryView(entry: entry)
+        }
+        .configurationDisplayName("Mac Remote")
+        .description("Play or pause on your Mac, or open Remote.")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
     }
 }
