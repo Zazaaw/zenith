@@ -141,10 +141,32 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
             .input(.move(dx: 1.5, dy: -2)), .input(.scroll(dx: 0, dy: 12, phase: .momentum)),
             .input(.key(PocketRemoteKeyPress(.escape))), .input(.text("halo")), .action(.openApp(bundleID: "com.apple.Safari")),
             .startScreen(PocketScreenRequest(quality: .sharp, fps: 60)), .stopScreen, .keyFrame, .ping,
+            .watchTyping(true),
         ]
         for request in requests {
             #expect(try PocketLocalCoding.decode(PocketLocalRequest.self, PocketLocalCoding.encode(request)) == request)
         }
+    }
+
+    @Test func typingEventsRoundTrip() throws {
+        let events: [PocketLocalEvent] = [
+            .typing(nil), .typing(PocketTypingFocus(secure: true)),
+            .typing(PocketTypingFocus(secure: false, caret: PocketRect(x: 0.25, y: 0.5, width: 0.001, height: 0.02))),
+        ]
+        for event in events {
+            #expect(try PocketLocalCoding.decode(PocketLocalEvent.self, PocketLocalCoding.encode(event)) == event)
+        }
+    }
+
+    @Test func aCaretIsPlacedOnTheSharedDisplay() throws {
+        // A second display to the right of a 1512-point main one.
+        let caret = try #require(PocketRect.normalized(x: 1512 + 960, y: 540, width: 2, height: 20,
+                                                       inDisplayX: 1512, y: 0, width: 1920, height: 1080))
+        #expect(abs(caret.x - 0.5) < 0.0001 && abs(caret.y - 0.5) < 0.0001)
+        #expect(abs(caret.height - 20.0 / 1080) < 0.0001)
+        #expect(PocketRect.normalized(x: 100, y: 100, width: 2, height: 20, inDisplayX: 1512, y: 0, width: 1920, height: 1080) == nil,
+                "a caret on another display isn't on this one")
+        #expect(PocketRect.normalized(x: 0, y: 0, width: 1, height: 1, inDisplayX: 0, y: 0, width: 0, height: 0) == nil)
     }
 
     @Test func anOlderStateWithoutRemoteStillReads() throws {

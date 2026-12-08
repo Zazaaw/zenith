@@ -184,6 +184,9 @@ public enum PocketLocalRequest: Codable, Hashable, Sendable {
     case keyFrame
     /// Still here (every few seconds while the Remote tab is open).
     case ping
+    /// Whether the phone wants `.typing` events: it raises its keyboard
+    /// when a text field on the Mac takes the focus. Off by default.
+    case watchTyping(Bool)
 }
 
 /// Mac → phone over the local link.
@@ -196,4 +199,46 @@ public enum PocketLocalEvent: Codable, Hashable, Sendable {
     /// An action or input the Mac refused, in an English line.
     case refused(String)
     case pong
+    /// A text field on the Mac took the focus (or, nil, lost it), sent
+    /// only while the phone watches and only when it changes.
+    case typing(PocketTypingFocus?)
+}
+
+// MARK: Typing
+
+/// A text field has the Mac's focus, so the phone may raise its keyboard.
+public struct PocketTypingFocus: Codable, Hashable, Sendable {
+    /// A password field: the phone echoes nothing and its keyboard learns nothing.
+    public var secure: Bool
+    /// The insertion point, 0…1 of the shared display from its top left,
+    /// while the screen is shared and the app says where it is.
+    public var caret: PocketRect?
+
+    public init(secure: Bool, caret: PocketRect? = nil) {
+        self.secure = secure; self.caret = caret
+    }
+}
+
+public struct PocketRect: Codable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x; self.y = y; self.width = width; self.height = height
+    }
+
+    public var midX: Double { x + width / 2 }
+    public var midY: Double { y + height / 2 }
+
+    /// `rect` (global points, top left origin, as Accessibility gives) as
+    /// 0…1 of `display`; nil when it lies outside or either is empty.
+    public static func normalized(x: Double, y: Double, width: Double, height: Double,
+                                  inDisplayX dx: Double, y dy: Double, width dw: Double, height dh: Double) -> PocketRect? {
+        guard dw > 0, dh > 0, width >= 0, height >= 0, x.isFinite, y.isFinite else { return nil }
+        let midX = x + width / 2, midY = y + height / 2
+        guard midX >= dx, midX <= dx + dw, midY >= dy, midY <= dy + dh else { return nil }
+        return PocketRect(x: (x - dx) / dw, y: (y - dy) / dh, width: width / dw, height: height / dh)
+    }
 }
