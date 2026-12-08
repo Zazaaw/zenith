@@ -23,7 +23,8 @@ struct IslandBar: View {
 
     private static let items: [(PocketModel.Tab, String, String)] = [
         (.home, "house.fill", "Home"), (.claude, "sparkles", "Claude"),
-        (.mac, "macbook", "Mac"), (.devices, "battery.75percent", "Devices"),
+        (.mac, "macbook", "Mac"), (.remote, "av.remote.fill", "Remote"),
+        (.devices, "battery.75percent", "Devices"),
     ]
 
     /// What the island is open on, if anything. A question outranks a wait.

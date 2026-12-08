@@ -25,7 +25,7 @@ final class PocketModel {
 
     /// The tabs, in the island bar's order.
     enum Tab: Int, CaseIterable, Identifiable {
-        case home, claude, mac, devices
+        case home, claude, mac, remote, devices
         var id: Int { rawValue }
 
         /// A widget's link: `zenith-pocket://claude` and the like.
@@ -35,6 +35,7 @@ final class PocketModel {
             case "home": self = .home
             case "claude": self = .claude
             case "mac": self = .mac
+            case "remote": self = .remote
             case "devices": self = .devices
             default: return nil
             }
@@ -440,7 +441,8 @@ final class PocketModel {
         guard let command = pending.removeValue(forKey: result.commandID) else { return }
         let line = PocketPresentation.resultLine(result, for: command)
         switch command {
-        case .refresh:
+        case .refresh, .remote:
+            // A Remote button through the relay says nothing when it worked.
             if !result.ok { show(line, ok: false) }
         case .answer(let questionID, _):
             answering.remove(questionID)

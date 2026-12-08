@@ -1,0 +1,496 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import Foundation
+import Observation
+import PocketKit
+import QuartzCore
+import UIKit
+
+/// The Remote tab's link to the Mac, kept beside the model.
+///
+/// The trackpad, the keyboard and the screen go over the local link
+/// (`PocketLocalClient`), which runs only while the Remote tab is on screen,
+/// the app is in front and the Mac offers a mode that needs it. Buttons take
+/// the local link when it is ready and the relay otherwise.
+///
+/// Pointer moves, scrolls and pinches are summed and sent at most once a
+/// display frame, so a 120 Hz finger doesn't flood the link; anything
+/// discrete (a click, a key) first sends what was summed, so the Mac sees
+/// everything in the order it happened. The glide after a scroll is drawn
+/// here too, a frame at a time.
+@MainActor
+@Observable
+final class RemoteSession {
+    static let shared = RemoteSession()
+
+    enum Link: Equatable {
+        /// Not wanted: the tab is away, the app is behind, or the Mac offers
+        /// nothing that needs the local link.
+        case off
+        case searching
+        case connecting
+        case ready
+        /// Searched a while without finding the Mac: another network, or
+        /// Local Network access turned off. The search goes on.
+        case unavailable
+    }
+
+    enum Screen: Equatable {
+        case idle
+        /// Asked for; the Mac hasn't said which display yet.
+        case starting
+        case streaming(display: PocketDisplay, width: Int, height: Int)
+        case stopped(String?)
+    }
+
+    /// Searching longer than this reads as another network.
+    static let unavailableAfter: Duration = .seconds(8)
+    static let pingEvery: Duration = .seconds(5)
+    /// The glide after a scroll slows like an iOS list: per millisecond.
+    static let glideDecay = 0.998
+    /// Below this (points a second) the glide stops.
+    static let glideStop = 18.0
+
+    private(set) var link: Link = .off
+    /// What the Mac said in its welcome over the local link.
+    private(set) var welcome: PocketRemoteOffer?
+    private(set) var displays: [PocketDisplay] = []
+    private(set) var screen: Screen = .idle
+    /// The last ping's round trip, in milliseconds.
+    private(set) var latency: Int?
+    /// Modifiers armed on the keyboard row; they go with the next key or
+    /// character, then let go.
+    var armed: PocketModifiers = []
+    /// What was typed lately, for the keyboard page's echo.
+    private(set) var typed = ""
+    /// The screen is shown full screen: the tab under it keeps the link
+    /// and the stream even though SwiftUI says it disappeared.
+    var fullScreen = false
+
+    @ObservationIgnored private weak var model: PocketModel?
+    @ObservationIgnored private var pairing: PocketPairing?
+    @ObservationIgnored private var client: PocketLocalClient?
+    @ObservationIgnored private var connection: PocketLocalConnection?
+    @ObservationIgnored private let queue = DispatchQueue(label: "id.satuvisual.zenith.pocket.remote", qos: .userInteractive)
+    @ObservationIgnored private var unavailableTimer: Task<Void, Never>?
+    @ObservationIgnored private var pinger: Task<Void, Never>?
+    @ObservationIgnored private var pingSentAt: Date?
+    @ObservationIgnored private var screenWanted: PocketScreenRequest?
+    @ObservationIgnored private var decoders: [WeakDecoder] = []
+    @ObservationIgnored private var keyFrameAskedAt: Date?
+
+    // Summed input, sent on the next display frame.
+    @ObservationIgnored private var pendingPoint: (x: Double, y: Double)?
+    @ObservationIgnored private var pendingMove: (dx: Double, dy: Double) = (0, 0)
+    @ObservationIgnored private var pendingScroll: (dx: Double, dy: Double, phase: PocketScrollPhase)?
+    @ObservationIgnored private var pendingMagnify = 1.0
+    @ObservationIgnored private var glide: (vx: Double, vy: Double)?
+    @ObservationIgnored private var idleFrames = 0
+    @ObservationIgnored private lazy var ticker = DisplayTicker { [weak self] dt in self?.tick(dt) }
+
+    // MARK: Lifecycle
+
+    /// The Remote tab calls this whenever what decides the link changes:
+    /// it shows or hides, the app comes or goes, the Mac's offer moves.
+    func sync(model: PocketModel, visible: Bool, active: Bool) {
+        self.model = model
+        if model.pairing != pairing {
+            stopLink()
+            pairing = model.pairing
+            welcome = nil
+            displays = []
+        }
+        let wanted = visible && active && pairing != nil && (model.state?.remote?.wantsLocal ?? false)
+        if wanted { startLink() } else { stopLink() }
+    }
+
+    private func startLink() {
+        guard client == nil, let pairing else { return }
+        let client = PocketLocalClient(pairing: pairing, queue: queue)
+        let id = ObjectIdentifier(client)
+        self.client = client
+        client.onState = { [weak self] state in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.clientChanged(state, client: id) } }
+        }
+        client.onConnection = { [weak self] connection in
+            // On the link's queue, before any frame after the handshake is read.
+            connection.onControl = { [weak self, weak connection] data in
+                guard let connection, let event = try? PocketLocalCoding.decode(PocketLocalEvent.self, data) else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(event, on: connection) } }
+            }
+            connection.onVideo = { [weak self, weak connection] data in
+                guard let connection, let packet = try? PocketVideoPacket(decoding: data) else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(packet, on: connection) } }
+            }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.connected(connection, client: id) } }
+        }
+        link = .searching
+        armUnavailable()
+        client.start()
+    }
+
+    private func stopLink() {
+        guard client != nil || link != .off else { return }
+        client?.stop()
+        client = nil
+        dropConnection()
+        unavailableTimer?.cancel(); unavailableTimer = nil
+        link = .off
+        latency = nil
+        if screenWanted != nil { screen = .starting }
+    }
+
+    private func clientChanged(_ state: PocketLocalClient.State, client id: ObjectIdentifier) {
+        guard let client, ObjectIdentifier(client) == id else { return }
+        switch state {
+        case .searching:
+            if connection != nil { dropConnection() }
+            if link != .unavailable {
+                link = .searching
+                armUnavailable()
+            }
+        case .connecting:
+            if link != .ready { link = .connecting }
+        case .ready:
+            break // `connected` follows with the connection.
+        }
+    }
+
+    private func connected(_ connection: PocketLocalConnection, client id: ObjectIdentifier) {
+        // A client stopped since closes its own connection.
+        guard let client, ObjectIdentifier(client) == id else { return }
+        self.connection = connection
+        unavailableTimer?.cancel(); unavailableTimer = nil
+        link = .ready
+        ping()
+        pinger?.cancel()
+        pinger = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.pingEvery)
+                guard !Task.isCancelled, let self else { return }
+                self.ping()
+            }
+        }
+        if let screenWanted {
+            screen = .starting
+            send(.startScreen(screenWanted))
+        }
+    }
+
+    private func dropConnection() {
+        connection = nil
+        pinger?.cancel(); pinger = nil
+        pingSentAt = nil
+        clearPending()
+        if screenWanted != nil { screen = .starting }
+    }
+
+    private func armUnavailable() {
+        unavailableTimer?.cancel()
+        unavailableTimer = Task { [weak self] in
+            try? await Task.sleep(for: Self.unavailableAfter)
+            guard !Task.isCancelled, let self, self.link == .searching || self.link == .connecting else { return }
+            self.link = .unavailable
+        }
+    }
+
+    private func ping() {
+        pingSentAt = Date()
+        send(.ping)
+    }
+
+    // MARK: From the Mac
+
+    private func received(_ event: PocketLocalEvent, on from: PocketLocalConnection) {
+        guard from === connection else { return }
+        switch event {
+        case .welcome(let offer, let displays):
+            welcome = offer
+            self.displays = displays
+        case .screen(let display, let width, let height):
+            guard screenWanted != nil else { return }
+            screen = .streaming(display: display, width: width, height: height)
+        case .screenStopped(let reason):
+            screenWanted = nil
+            screen = .stopped(reason)
+        case .refused(let line):
+            model?.show(line, ok: false)
+        case .pong:
+            if let sent = pingSentAt { latency = max(1, Int(Date().timeIntervalSince(sent) * 1000)) }
+            pingSentAt = nil
+        }
+    }
+
+    private func received(_ packet: PocketVideoPacket, on from: PocketLocalConnection) {
+        guard from === connection, screenWanted != nil else { return }
+        decoders.removeAll { $0.value == nil }
+        decoders.last?.value?.show(packet)
+    }
+
+    // MARK: Sending
+
+    var isReady: Bool { link == .ready && connection != nil }
+
+    private func send(_ request: PocketLocalRequest) {
+        guard let connection else { return }
+        queue.async { connection.send(control: request) }
+    }
+
+    /// A Buttons press: over the local link when it's up, else the relay
+    /// (which says so if the Mac can't be reached).
+    func press(_ action: PocketRemoteAction) {
+        if isReady {
+            flush()
+            send(.action(action))
+        } else {
+            model?.send(.remote(action))
+        }
+    }
+
+    /// Anything that isn't summed: a click, a button, a key, text.
+    func input(_ input: PocketRemoteInput) {
+        guard isReady else { return }
+        flush()
+        send(.input(input))
+    }
+
+    /// Pointer travel in Mac points, speed already applied.
+    func move(dx: Double, dy: Double) {
+        guard isReady, dx != 0 || dy != 0 else { return }
+        pendingMove.dx += dx
+        pendingMove.dy += dy
+        wake()
+    }
+
+    /// The pointer at a point of the shared display, 0…1; only the newest
+    /// point of a frame is sent.
+    func point(x: Double, y: Double) {
+        guard isReady else { return }
+        if pendingMove != (0, 0) || pendingScroll != nil { flush() }
+        pendingPoint = (min(1, max(0, x)), min(1, max(0, y)))
+        wake()
+    }
+
+    /// `.changed` and `.momentum` are summed; the other phases go at once.
+    func scroll(dx: Double, dy: Double, phase: PocketScrollPhase) {
+        guard isReady else { return }
+        switch phase {
+        case .changed, .momentum:
+            if let pending = pendingScroll, pending.phase == phase {
+                pendingScroll = (pending.dx + dx, pending.dy + dy, phase)
+            } else {
+                flush()
+                pendingScroll = (dx, dy, phase)
+            }
+            wake()
+        case .began, .ended, .momentumEnded:
+            flush()
+            send(.input(.scroll(dx: dx, dy: dy, phase: phase)))
+        }
+    }
+
+    /// A pinch step, as the ratio since the last one.
+    func magnify(_ ratio: Double) {
+        guard isReady, ratio.isFinite, ratio > 0 else { return }
+        pendingMagnify *= ratio
+        wake()
+    }
+
+    /// Fingers left the glass mid-scroll at this speed (points a second,
+    /// already signed for the Mac): the content glides on and slows.
+    func startGlide(vx: Double, vy: Double) {
+        guard isReady, hypot(vx, vy) > Self.glideStop * 4 else { return }
+        glide = (vx, vy)
+        wake()
+    }
+
+    /// A finger landed: the glide stops where it is.
+    func stopGlide() {
+        guard glide != nil else { return }
+        glide = nil
+        scroll(dx: 0, dy: 0, phase: .momentumEnded)
+    }
+
+    // MARK: Keyboard
+
+    /// A key from the keyboard row, with whatever modifiers are armed.
+    func key(_ key: PocketRemoteKey) {
+        input(.key(PocketRemoteKeyPress(key, armed)))
+        armed = []
+    }
+
+    /// Text from the iOS keyboard. Armed modifiers turn the first character
+    /// into a shortcut (⌘ then c is ⌘C); return and tab go as keys.
+    func type(_ text: String) {
+        guard isReady, !text.isEmpty else { return }
+        var rest = Substring(text)
+        if !armed.isEmpty, let first = rest.first {
+            rest = rest.dropFirst()
+            let key: PocketRemoteKey = first == "\n" ? .return : first == "\t" ? .tab : first == " " ? .space
+                : .character(String(first).lowercased())
+            self.key(key)
+        }
+        var chunk = ""
+        func sendChunk() {
+            guard !chunk.isEmpty else { return }
+            input(.text(chunk))
+            chunk = ""
+        }
+        for character in rest {
+            switch character {
+            case "\n", "\r\n": sendChunk(); input(.key(PocketRemoteKeyPress(.return)))
+            case "\t": sendChunk(); input(.key(PocketRemoteKeyPress(.tab)))
+            default: chunk.append(character)
+            }
+        }
+        sendChunk()
+        echo(String(rest))
+    }
+
+    func deleteBackward() {
+        key(.delete)
+        if !typed.isEmpty { typed.removeLast() }
+    }
+
+    func clearEcho() { typed = "" }
+
+    private func echo(_ text: String) {
+        typed = String((typed + text.replacingOccurrences(of: "\n", with: "↩")).suffix(80))
+    }
+
+    // MARK: Screen
+
+    func startScreen(_ request: PocketScreenRequest) {
+        guard request != screenWanted || !isStreaming else { return }
+        screenWanted = request
+        screen = .starting
+        if isReady { send(.startScreen(request)) }
+    }
+
+    func stopScreen() {
+        guard screenWanted != nil else { return }
+        screenWanted = nil
+        screen = .idle
+        send(.stopScreen)
+    }
+
+    private var isStreaming: Bool {
+        if case .streaming = screen { return true }
+        return false
+    }
+
+    /// The newest decoder shows the stream (a full-screen view over the
+    /// tab's); it starts from a key frame.
+    func attach(_ decoder: ScreenDecoder) {
+        decoders.removeAll { $0.value == nil || $0.value === decoder }
+        decoders.append(WeakDecoder(value: decoder))
+        decoder.reset()
+        askKeyFrame(force: true)
+    }
+
+    func detach(_ decoder: ScreenDecoder) {
+        let wasShowing = decoders.last?.value === decoder
+        decoders.removeAll { $0.value == nil || $0.value === decoder }
+        if wasShowing, let next = decoders.last?.value {
+            next.reset()
+            askKeyFrame(force: true)
+        }
+    }
+
+    /// The decoder lost its place; asked at most twice a second.
+    func askKeyFrame(force: Bool = false) {
+        guard isReady, screenWanted != nil else { return }
+        if !force, let asked = keyFrameAskedAt, Date().timeIntervalSince(asked) < 0.5 { return }
+        keyFrameAskedAt = Date()
+        send(.keyFrame)
+    }
+
+    // MARK: Frames
+
+    private func wake() {
+        idleFrames = 0
+        ticker.start()
+    }
+
+    private func tick(_ dt: CFTimeInterval) {
+        if let glide {
+            let step = min(max(dt, 1.0 / 240), 1.0 / 20)
+            let decay = pow(Self.glideDecay, step * 1000)
+            let next = (vx: glide.vx * decay, vy: glide.vy * decay)
+            if hypot(next.vx, next.vy) < Self.glideStop || !isReady {
+                self.glide = nil
+                scroll(dx: 0, dy: 0, phase: .momentumEnded)
+            } else {
+                self.glide = next
+                scroll(dx: next.vx * step, dy: next.vy * step, phase: .momentum)
+            }
+        }
+        if flush() || glide != nil {
+            idleFrames = 0
+        } else {
+            idleFrames += 1
+            if idleFrames > 20 { ticker.pause() }
+        }
+    }
+
+    /// Sends what was summed; true when there was anything.
+    @discardableResult
+    private func flush() -> Bool {
+        guard let connection, link == .ready else { clearPending(); return false }
+        var out: [PocketLocalRequest] = []
+        if let point = pendingPoint { out.append(.input(.point(x: point.x, y: point.y))) }
+        if pendingMove != (0, 0) { out.append(.input(.move(dx: pendingMove.dx, dy: pendingMove.dy))) }
+        if let scroll = pendingScroll { out.append(.input(.scroll(dx: scroll.dx, dy: scroll.dy, phase: scroll.phase))) }
+        if abs(pendingMagnify - 1) > 0.0001 { out.append(.input(.magnify(pendingMagnify))) }
+        pendingPoint = nil; pendingMove = (0, 0); pendingScroll = nil; pendingMagnify = 1
+        guard !out.isEmpty else { return false }
+        let requests = out
+        queue.async { for request in requests { connection.send(control: request) } }
+        return true
+    }
+
+    private func clearPending() {
+        pendingPoint = nil; pendingMove = (0, 0); pendingScroll = nil; pendingMagnify = 1
+        glide = nil
+    }
+}
+
+private struct WeakDecoder {
+    weak var value: ScreenDecoder?
+}
+
+/// A display link that hands each frame's length to its owner; paused while
+/// there is nothing to send.
+@MainActor
+private final class DisplayTicker: NSObject {
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+    private let onTick: @MainActor (CFTimeInterval) -> Void
+
+    init(onTick: @escaping @MainActor (CFTimeInterval) -> Void) {
+        self.onTick = onTick
+    }
+
+    func start() {
+        if link == nil {
+            let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+        if link?.isPaused == true { last = 0 }
+        link?.isPaused = false
+    }
+
+    func pause() {
+        link?.isPaused = true
+        last = 0
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let dt = last == 0 ? link.duration : link.timestamp - last
+        last = link.timestamp
+        onTick(dt)
+    }
+}

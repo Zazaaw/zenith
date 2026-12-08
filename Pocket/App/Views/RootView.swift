@@ -4,8 +4,9 @@
 import PocketKit
 import SwiftUI
 
-/// The introduction and pairing until there is a Mac; then the four tabs,
-/// each in its own scroll view, over the Liquid Glass island bar.
+/// The introduction and pairing until there is a Mac; then the five tabs,
+/// each in its own scroll view (Remote fills the screen instead, its
+/// trackpad wanting every finger), over the Liquid Glass island bar.
 struct RootView: View {
     @Environment(PocketModel.self) private var model
     @AppStorage("pocket.onboarded") private var onboarded = false
@@ -92,10 +93,17 @@ struct RootView: View {
     private var tabs: some View {
         TimelineView(.everyMinute) { context in
             ZStack {
-                // Offline, the banner takes the top; the compact header sits under it.
-                TabScroll(headerInset: network.online ? 0 : 40, refresh: { await model.refreshNow() }) {
-                    page(shownTab, now: context.date)
-                        .padding(.bottom, 24)
+                Group {
+                    if shownTab == .remote {
+                        page(shownTab, now: context.date)
+                            .padding(.top, network.online ? 0 : 40)
+                    } else {
+                        // Offline, the banner takes the top; the compact header sits under it.
+                        TabScroll(headerInset: network.online ? 0 : 40, refresh: { await model.refreshNow() }) {
+                            page(shownTab, now: context.date)
+                                .padding(.bottom, 24)
+                        }
+                    }
                 }
                 .environment(\.firstOpen, shownFirst)
                 .id(shownTab)
@@ -116,6 +124,9 @@ struct RootView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 6)
             }
+            // Remote's keyboard rides over the bar with its own key row,
+            // so the page and the bar stay put instead of rising with it.
+            .ignoresSafeArea(.keyboard, edges: shownTab == .remote ? .bottom : [])
         }
     }
 
@@ -125,6 +136,7 @@ struct RootView: View {
         case .home: HomeView(now: now)
         case .claude: ClaudeView(now: now)
         case .mac: MacView(now: now)
+        case .remote: RemoteView(now: now)
         case .devices: DevicesView(now: now)
         }
     }

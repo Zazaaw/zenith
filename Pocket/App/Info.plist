@@ -37,10 +37,16 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_zenith-pocket._tcp</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Pocket uses the camera to scan the pairing code Zenith shows on your Mac.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Pocket asks for Face ID before a reply reaches Claude Code on your Mac.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Pocket finds your Mac on this network to use it as a trackpad and to show its screen.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Pocket listens while you dictate a reply to Claude Code.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
