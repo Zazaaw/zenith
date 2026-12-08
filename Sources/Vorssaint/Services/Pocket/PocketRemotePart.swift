@@ -157,6 +157,9 @@ final class PocketRemoteHost: @unchecked Sendable {
     private var typingCheck: DispatchWorkItem?
     private var typingAsking = false
     private var typingAgain = false
+    /// A click asked: the phone hears a field even if it's the same one,
+    /// so clicking into it again raises the keyboard again.
+    private var typingClicked = false
     private var typingTimer: DispatchSourceTimer?
 
     /// Whether a stream is running, for the island. Called on the queue.
@@ -290,8 +293,12 @@ final class PocketRemoteHost: @unchecked Sendable {
         guard !locked else { return refuse(PocketRemoteText.locked) }
         guard mayPost else { return refuse(PocketRemoteText.needsAccessibility) }
         switch input {
-        case .click, .button(_, down: false), .key, .text:
-            // A click may have focused a field; typing moves the caret.
+        case .click, .button(_, down: false):
+            // A click may have focused a field.
+            typingClicked = true
+            scheduleTypingCheck(after: 0.15)
+        case .key, .text:
+            // Typing moves the caret.
             scheduleTypingCheck(after: 0.15)
         default:
             break
@@ -336,6 +343,7 @@ final class PocketRemoteHost: @unchecked Sendable {
         guard on != watchingTyping else { return }
         watchingTyping = on
         sentTyping = nil
+        typingClicked = false
         typingCheck?.cancel(); typingCheck = nil
         typingTimer?.cancel(); typingTimer = nil
         guard on else { return focus.release() }
@@ -387,7 +395,9 @@ final class PocketRemoteHost: @unchecked Sendable {
                                              width: bounds.width, height: bounds.height)
             })
         }
-        if case .some(let sent) = sentTyping, sent == next { return }
+        let clicked = typingClicked
+        typingClicked = false
+        if case .some(let sent) = sentTyping, sent == next, !(clicked && next != nil) { return }
         sentTyping = .some(next)
         send(.typing(next))
     }
