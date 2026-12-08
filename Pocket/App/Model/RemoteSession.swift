@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Satu Visual
 
 import Foundation
+import Network
 import Observation
 import PocketKit
 import QuartzCore
@@ -82,6 +83,9 @@ final class RemoteSession {
     /// The phone is moving the pointer through the air.
     private(set) var airMouse = false
     @ObservationIgnored private let sound = RemoteSound()
+    /// Keys the gamepad holds down on the Mac now.
+    @ObservationIgnored private var heldKeys: Set<PocketRemoteKey> = []
+    @ObservationIgnored private var heldModifiers: PocketModifiers = []
     @ObservationIgnored private let air = RemoteAirMouse()
     /// The keyboard rose because a field took the focus, so it goes when
     /// the focus leaves; one the person raised stays.
@@ -212,6 +216,8 @@ final class RemoteSession {
 
     private func dropConnection() {
         connection = nil
+        heldKeys.removeAll()
+        heldModifiers = []
         typingFocus = nil
         listingWindows = false
         sound.stop()
@@ -538,6 +544,58 @@ final class RemoteSession {
             guard !heard.isEmpty else { return }
             self.type(heard)
         }
+    }
+
+    // MARK: Gamepad
+
+    /// A key held down on the Mac or let go, as games read it.
+    func hold(_ key: PocketRemoteKey, down: Bool) {
+        guard isReady else { return }
+        if down { guard heldKeys.insert(key).inserted else { return } } else { guard heldKeys.remove(key) != nil else { return } }
+        input(.hold(key, down: down))
+    }
+
+    func holdModifier(_ modifier: PocketModifiers, down: Bool) {
+        guard isReady else { return }
+        if down { guard !heldModifiers.contains(modifier) else { return }; heldModifiers.insert(modifier) }
+        else { guard heldModifiers.contains(modifier) else { return }; heldModifiers.remove(modifier) }
+        input(.holdModifier(modifier, down: down))
+    }
+
+    /// Lets go of everything the gamepad holds (the Mac does too when the
+    /// link goes).
+    func releaseHeld() {
+        for key in heldKeys { input(.hold(key, down: false)) }
+        if !heldModifiers.isEmpty { input(.holdModifier(heldModifiers, down: false)) }
+        heldKeys.removeAll()
+        heldModifiers = []
+    }
+
+    // MARK: Waking the Mac
+
+    /// Sends Wake-on-LAN magic packets straight to the Mac's addresses on
+    /// this network, a few times. It wakes a Mac set to wake for network
+    /// access; the relay hears it back once it's up.
+    func wakeMac() {
+        guard let target = model?.state?.remote?.wake, let packet = target.magicPacket, !target.addresses.isEmpty else {
+            model?.show("Pocket doesn't know how to wake this Mac yet. Open Zenith once with Remote's buttons on.", ok: false)
+            return
+        }
+        Haptics.press()
+        for address in target.addresses {
+            for port: UInt16 in [9, 7] {
+                guard let endpointPort = NWEndpoint.Port(rawValue: port) else { continue }
+                let connection = NWConnection(host: NWEndpoint.Host(address), port: endpointPort, using: .udp)
+                connection.start(queue: queue)
+                for attempt in 0..<3 {
+                    queue.asyncAfter(deadline: .now() + .milliseconds(150 * attempt)) {
+                        connection.send(content: packet, completion: .contentProcessed { _ in })
+                    }
+                }
+                queue.asyncAfter(deadline: .now() + 2) { connection.cancel() }
+            }
+        }
+        model?.show("Sent a wake-up to your Mac.", ok: true)
     }
 
     // MARK: Air mouse

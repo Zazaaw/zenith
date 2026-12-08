@@ -6,10 +6,18 @@ import PocketKit
 
 /// The Remote tab's modes, in the picker's order.
 enum RemoteMode: String, CaseIterable, Identifiable {
-    case buttons, trackpad, keyboard, screen
+    case buttons, trackpad, keyboard, screen, gamepad
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+    /// The picker's label, short enough for five side by side.
+    var short: String {
+        switch self {
+        case .keyboard: return "Keys"
+        case .gamepad: return "Game"
+        default: return title
+        }
+    }
 
     var symbol: String {
         switch self {
@@ -17,6 +25,7 @@ enum RemoteMode: String, CaseIterable, Identifiable {
         case .trackpad: return "rectangle.and.hand.point.up.left.fill"
         case .keyboard: return "keyboard"
         case .screen: return "display"
+        case .gamepad: return "gamecontroller.fill"
         }
     }
 
@@ -28,7 +37,7 @@ enum RemoteMode: String, CaseIterable, Identifiable {
     func offered(by offer: PocketRemoteOffer) -> Bool {
         switch self {
         case .buttons: return offer.buttons
-        case .trackpad, .keyboard: return offer.trackpad
+        case .trackpad, .keyboard, .gamepad: return offer.trackpad
         case .screen: return offer.screen
         }
     }
@@ -73,6 +82,12 @@ enum RemotePrefs {
     static let railsRightPage = "pocket.remote.rails.rightPage"
     /// The side controls beside the full-screen trackpad held upright.
     static let railsPortrait = "pocket.remote.rails.portrait"
+    /// The side controls beside (or over) the full-screen screen.
+    static let railsScreen = "pocket.remote.rails.screen"
+    /// The full-screen screen fills the phone, its edges cut off, instead of fitting.
+    static let screenFill = "pocket.remote.screenFill"
+    /// The gamepad's keys (`RemoteGamepadLayout`).
+    static let gamepadLayout = "pocket.remote.gamepad.layout"
 
     static let lastUsed = "last"
     static let defaultSpeed = 1.5
@@ -100,6 +115,13 @@ enum RemoteButtons {
         .spaceLeft, .spaceRight, .appExpose,
         .fullScreen, .space, .closeWindow, .quitApp,
         .lockScreen, .sleepDisplay,
+    ] + RemoteButtons.placements.map { .placeWindow($0) }
+
+    /// Window placements offered, in the editor's order.
+    static let placements: [PocketWindowPlacement] = [
+        .leftHalf, .rightHalf, .maximize, .center, .restore,
+        .topHalf, .bottomHalf, .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds,
+        .topLeft, .topRight, .bottomLeft, .bottomRight, .previousDisplay, .nextDisplay,
     ]
 
     /// Apps offered for Open app. The Mac checks the bundle id and says
@@ -162,6 +184,30 @@ enum RemoteButtons {
         case .sleepDisplay: return "Display Off"
         case .openApp(let bundleID): return appName(bundleID)
         case .shortcut(let press): return press.label
+        case .placeWindow(let placement): return placementTitle(placement)
+        }
+    }
+
+    static func placementTitle(_ placement: PocketWindowPlacement) -> String {
+        switch placement {
+        case .leftHalf: return "Left Half"
+        case .rightHalf: return "Right Half"
+        case .topHalf: return "Top Half"
+        case .bottomHalf: return "Bottom Half"
+        case .leftThird: return "Left Third"
+        case .centerThird: return "Center Third"
+        case .rightThird: return "Right Third"
+        case .leftTwoThirds: return "Left Two Thirds"
+        case .rightTwoThirds: return "Right Two Thirds"
+        case .topLeft: return "Top Left"
+        case .topRight: return "Top Right"
+        case .bottomLeft: return "Bottom Left"
+        case .bottomRight: return "Bottom Right"
+        case .maximize: return "Maximize"
+        case .center: return "Center"
+        case .restore: return "Restore"
+        case .previousDisplay: return "Previous Display"
+        case .nextDisplay: return "Next Display"
         }
     }
 
@@ -172,6 +218,7 @@ enum RemoteButtons {
         case .shortcut: return "presses a shortcut"
         case .fullScreen: return "⌃⌘F on the front window"
         case .space: return "pauses most players in a browser"
+        case .placeWindow: return "the front window, by Zenith"
         default: return "a Mac key"
         }
     }
@@ -202,6 +249,30 @@ enum RemoteButtons {
         case .sleepDisplay: return "moon.fill"
         case .openApp: return "arrow.up.forward.app"
         case .shortcut: return "command"
+        case .placeWindow(let placement): return placementSymbol(placement)
+        }
+    }
+
+    static func placementSymbol(_ placement: PocketWindowPlacement) -> String {
+        switch placement {
+        case .leftHalf: return "rectangle.lefthalf.filled"
+        case .rightHalf: return "rectangle.righthalf.filled"
+        case .topHalf: return "rectangle.tophalf.filled"
+        case .bottomHalf: return "rectangle.bottomhalf.filled"
+        case .leftThird: return "rectangle.leadingthird.inset.filled"
+        case .centerThird: return "rectangle.center.inset.filled"
+        case .rightThird: return "rectangle.trailingthird.inset.filled"
+        case .leftTwoThirds: return "rectangle.leadinghalf.inset.filled"
+        case .rightTwoThirds: return "rectangle.trailinghalf.inset.filled"
+        case .topLeft: return "rectangle.inset.topleft.filled"
+        case .topRight: return "rectangle.inset.topright.filled"
+        case .bottomLeft: return "rectangle.inset.bottomleft.filled"
+        case .bottomRight: return "rectangle.inset.bottomright.filled"
+        case .maximize: return "rectangle.inset.filled"
+        case .center: return "rectangle.center.inset.filled"
+        case .restore: return "arrow.uturn.backward"
+        case .previousDisplay: return "rectangle.portrait.and.arrow.forward"
+        case .nextDisplay: return "rectangle.portrait.and.arrow.right"
         }
     }
 
@@ -387,6 +458,9 @@ enum RemoteRails {
                 RemoteRailPage(name: "Media", items: [.action(.previous), .action(.playPause), .action(.next)]),
                 RemoteRailPage(name: "Desktop", items: [.action(.spaceLeft), .action(.spaceRight), .action(.missionControl),
                                                         .action(.appExpose), .action(.showDesktop)]),
+                RemoteRailPage(name: "Windows", items: [.action(.placeWindow(.leftHalf)), .action(.placeWindow(.rightHalf)),
+                                                        .action(.placeWindow(.maximize)), .action(.placeWindow(.center)),
+                                                        .action(.placeWindow(.nextDisplay)), .action(.placeWindow(.restore))]),
                 RemoteRailPage(name: "Present", items: [.airMouse, .key(.left), .key(.right), .key(.escape),
                                                         .action(.shortcut(playSlides))]),
             ]

@@ -150,6 +150,9 @@ final class ScreenView: TouchSurfaceView {
     private var caret: CGPoint?
     /// How much of this view the iOS keyboard covers.
     private var keyboardCover: CGFloat = 0
+    /// The picture covers the whole stage (cropped, moved by two fingers)
+    /// instead of fitting inside it.
+    private var fills = false
     var onZoomed: ((Bool) -> Void)?
 
     static let maximumZoom: CGFloat = 5
@@ -193,7 +196,7 @@ final class ScreenView: TouchSurfaceView {
     /// Zoomed in, the picture moves to keep the Mac's pointer in view
     /// (not while a finger on the picture is the pointer itself).
     private func follow(_ point: CGPoint) {
-        guard zoom > 1.01, abs(rotation) < 0.01, pad.style == .trackpad || !pad.touching else { return }
+        guard zoom > 1.01 || fills, abs(rotation) < 0.01, pad.style == .trackpad || !pad.touching else { return }
         let fit = fit
         let width = fit.width * zoom, height = fit.height * zoom
         let center = CGPoint(x: fit.midX + offset.x, y: fit.midY + offset.y)
@@ -241,6 +244,15 @@ final class ScreenView: TouchSurfaceView {
         }
     }
 
+    func setFills(_ fills: Bool) {
+        guard fills != self.fills else { return }
+        self.fills = fills
+        offset = .zero
+        UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0) {
+            self.layoutVideo()
+        }
+    }
+
     func resetZoom() {
         zoom = 1
         offset = .zero
@@ -265,7 +277,15 @@ final class ScreenView: TouchSurfaceView {
         layoutVideo()
     }
 
-    private var fit: CGRect { AVMakeRect(aspectRatio: streamSize, insideRect: stage.bounds) }
+    /// Where the unzoomed picture sits: fitted, or covering the stage.
+    private var fit: CGRect {
+        let fitted = AVMakeRect(aspectRatio: streamSize, insideRect: stage.bounds)
+        guard fills, fitted.width > 0, fitted.height > 0 else { return fitted }
+        let scale = max(stage.bounds.width / fitted.width, stage.bounds.height / fitted.height)
+        let size = CGSize(width: fitted.width * scale, height: fitted.height * scale)
+        return CGRect(x: stage.bounds.midX - size.width / 2, y: stage.bounds.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
 
     private func layoutVideo() {
         let fit = fit
@@ -342,6 +362,7 @@ struct ScreenSurface: UIViewRepresentable {
     let handle: ScreenHandle
     /// The Mac's insertion point while the keyboard is up.
     var caret: PocketRect?
+    var fills = false
 
     func makeUIView(context: Context) -> ScreenView {
         let view = ScreenView(session: session)
@@ -359,6 +380,7 @@ struct ScreenSurface: UIViewRepresentable {
         view.pad.settings = settings
         view.setRotation(rotation, animated: true)
         if let streamSize { view.setStreamSize(streamSize) }
+        view.setFills(fills)
         view.setCaret(caret.map { CGPoint(x: $0.midX, y: $0.midY) })
         let handle = handle
         view.onZoomed = { zoomed in handle.zoomed = zoomed }
@@ -522,7 +544,8 @@ private struct ScreenStatus: View {
 /// The screen filling the phone, which turns to landscape for it: the
 /// picture fitted in the middle, the side columns in the room left beside
 /// it (or over it, at a tap, where there's too little), and the keyboard
-/// along the long side when it's up.
+/// along the long side when it's up. Fill covers the whole phone instead,
+/// with no columns, and the buttons step aside after a moment.
 struct ScreenFullView: View {
     let session: RemoteSession
     @Binding var style: RemoteScreenStyle
@@ -532,7 +555,12 @@ struct ScreenFullView: View {
     @State private var handle = ScreenHandle()
     /// The columns over the picture, where they don't fit beside it.
     @State private var railsOver = false
+    /// The columns beside the picture, where they fit; off for a quieter screen.
+    @AppStorage(RemotePrefs.railsScreen) private var rails = true
+    @AppStorage(RemotePrefs.screenFill) private var fill = false
     @AppStorage(RemotePrefs.screenSound) private var sound = false
+    /// The buttons on top; in Fill they hide after a moment, behind a small handle.
+    @State private var chrome = true
 
     var body: some View {
         GeometryReader { geometry in
@@ -540,14 +568,16 @@ struct ScreenFullView: View {
             let stream = session.screen.streamSize ?? CGSize(width: 16, height: 10)
             let fit = AVMakeRect(aspectRatio: stream, insideRect: CGRect(origin: .zero, size: size))
             let side = (size.width - fit.width) / 2
-            let beside = size.width > size.height && side >= RemoteRailMetrics.minimumWidth
+            let roomy = !fill && size.width > size.height && side >= RemoteRailMetrics.minimumWidth
+            let beside = roomy && rails
+            let frame = fill ? CGRect(origin: .zero, size: size) : fit
             ZStack {
                 Color.black
                 ScreenSurface(session: session, style: style, settings: TouchPad.Settings(speed: speed, natural: natural),
                               streamSize: session.screen.streamSize, handle: handle,
-                              caret: session.keyboardUp ? session.typingFocus?.caret : nil)
+                              caret: session.keyboardUp ? session.typingFocus?.caret : nil, fills: fill)
                     .accessibilityLabel("Your Mac's screen")
-                if beside || railsOver {
+                if beside || (!roomy && !fill && railsOver) {
                     HStack(spacing: 0) {
                         rail(.left, width: beside ? side : 84, over: !beside)
                         Spacer(minLength: 0)
@@ -555,11 +585,20 @@ struct ScreenFullView: View {
                     }
                     .transition(.opacity)
                 }
-                controls(beside: beside)
-                    .frame(width: fit.width, height: fit.height)
-                    .position(x: fit.midX, y: fit.midY)
+                controls(roomy: roomy)
+                    .padding(.horizontal, fill ? 36 : 0)
+                    .frame(width: frame.width, height: frame.height)
+                    .position(x: frame.midX, y: frame.midY)
             }
             .animation(Motion.spring, value: railsOver)
+            .animation(Motion.spring, value: rails)
+            .animation(Motion.spring, value: fill)
+        }
+        .task(id: chrome && fill) {
+            guard chrome, fill else { return }
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.spring) { chrome = false }
         }
         .ignoresSafeArea()
         .remoteDictation(session)
@@ -576,8 +615,33 @@ struct ScreenFullView: View {
             .background { if over { Rectangle().fill(.black.opacity(0.6)) } }
     }
 
-    private func controls(beside: Bool) -> some View {
+    private func controls(roomy: Bool) -> some View {
         VStack {
+            if chrome || !fill {
+                buttons(roomy: roomy)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                HStack {
+                    Spacer()
+                    GlassIcon(symbol: "ellipsis", label: "Show the buttons") {
+                        withAnimation(Motion.spring) { chrome = true }
+                    }
+                    .opacity(0.55)
+                }
+                .transition(.opacity)
+            }
+            Spacer()
+            if case .stopped(let reason) = session.screen {
+                Text(reason ?? "Your Mac stopped sharing its screen.").font(K.sans(13)).foregroundStyle(.white.opacity(0.8))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.black.opacity(0.5), in: Capsule())
+            }
+        }
+        .padding(12)
+        .animation(Motion.spring, value: handle.zoomed)
+    }
+
+    private func buttons(roomy: Bool) -> some View {
             HStack(spacing: 8) {
                 GlassIcon(symbol: "xmark", label: "Close") { close() }
                 Spacer()
@@ -585,9 +649,17 @@ struct ScreenFullView: View {
                     GlassIcon(symbol: "arrow.down.right.and.arrow.up.left", label: "Fit the screen") { handle.resetZoom() }
                         .transition(.scale.combined(with: .opacity))
                 }
-                if !beside {
-                    GlassIcon(symbol: "sidebar.squares.leading", label: railsOver ? "Hide side controls" : "Show side controls",
-                              on: railsOver) { railsOver.toggle() }
+                if !fill {
+                    let shown = roomy ? rails : railsOver
+                    GlassIcon(symbol: "sidebar.squares.leading", label: shown ? "Hide side controls" : "Show side controls",
+                              on: shown) {
+                        if roomy { rails.toggle() } else { railsOver.toggle() }
+                    }
+                }
+                GlassIcon(symbol: fill ? "aspectratio.fill" : "aspectratio",
+                          label: fill ? "Fill the phone, switch to Fit" : "Fit, switch to Fill", on: fill) {
+                    fill.toggle()
+                    chrome = true
                 }
                 GlassIcon(symbol: sound ? "speaker.wave.2.fill" : "speaker.slash", label: sound ? "Mac sound, on" : "Mac sound, off",
                           on: sound) { sound.toggle() }
@@ -600,15 +672,6 @@ struct ScreenFullView: View {
                     style = style == .touch ? .trackpad : .touch
                 }
             }
-            Spacer()
-            if case .stopped(let reason) = session.screen {
-                Text(reason ?? "Your Mac stopped sharing its screen.").font(K.sans(13)).foregroundStyle(.white.opacity(0.8))
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.black.opacity(0.5), in: Capsule())
-            }
-        }
-        .padding(12)
-        .animation(Motion.spring, value: handle.zoomed)
     }
 
     private func close() {

@@ -36,6 +36,11 @@ struct RemoteView: View {
                  onSettings: { model.showingSettings = true })
                 .animation(Motion.spring, value: session.link)
                 .blurFade()
+            if !reachable, model.state != nil, model.state?.remote?.wake != nil {
+                RemoteWakeCard { session.wakeMac() }
+                    .padding(.horizontal, 20).padding(.top, 16)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             if modes.isEmpty {
                 RemoteOff(known: model.state != nil, reachable: reachable)
                     .padding(.horizontal, 20).padding(.top, 22)
@@ -43,7 +48,7 @@ struct RemoteView: View {
                 Spacer(minLength: 0)
             } else {
                 if modes.count > 1 {
-                    RemoteSegments(options: modes.map { ($0, $0.title) },
+                    RemoteSegments(options: modes.map { ($0, modes.count > 4 ? $0.short : $0.title) },
                                    selection: Binding(get: { current }, set: { choose($0) }))
                         .padding(.horizontal, 20).padding(.top, 20)
                         .blurFade(index: 2)
@@ -83,6 +88,8 @@ struct RemoteView: View {
             KeyboardPanel(session: session).overlay { waiting(offer) }
         case .screen:
             ScreenPanel(session: session).overlay { waiting(offer) }
+        case .gamepad:
+            GamepadPanel(session: session).overlay { waiting(offer) }
         }
     }
 
@@ -193,6 +200,29 @@ private struct RemoteWaiting: View {
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(K.border, lineWidth: 1))
         .contentShape(Rectangle())
         .animation(Motion.quick, value: link)
+    }
+}
+
+/// The Mac is out of reach, maybe asleep: a Wake-on-LAN packet from here.
+private struct RemoteWakeCard: View {
+    let wake: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "moon.zzz.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(K.purple)
+                .frame(width: 36, height: 36)
+                .background(K.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your Mac may be asleep").font(K.sans(15, bold: true))
+                Text("Wake it from this Wi‑Fi. It needs Wake for network access in its Battery settings.")
+                    .font(K.sans(12)).foregroundStyle(K.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            PillButton(title: "Wake", compact: true, action: wake)
+                .frame(width: 84)
+        }
+        .padding(14)
+        .surface(radius: 20)
     }
 }
 
