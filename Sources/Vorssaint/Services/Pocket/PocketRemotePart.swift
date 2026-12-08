@@ -63,7 +63,8 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
 
     func fill(_ state: inout PocketMacState) {
         guard let context else { return }
-        state.remote = PocketRemoteRules.offer(settings, serviceName: context.pairing.localServiceName)
+        state.remote = PocketRemoteRules.offer(settings, serviceName: context.pairing.localServiceName,
+                                               wake: PocketRemoteWake.current())
     }
 
     func handle(_ command: PocketCommand, id: UUID) -> Bool {
@@ -98,7 +99,8 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
 
     private func updateHost(locked: Bool? = nil) {
         guard let context, let host else { return }
-        let offer = PocketRemoteRules.offer(settings, serviceName: context.pairing.localServiceName)
+        let offer = PocketRemoteRules.offer(settings, serviceName: context.pairing.localServiceName,
+                                            wake: PocketRemoteWake.current())
             ?? PocketRemoteOffer(buttons: false, trackpad: false, screen: false)
         host.update(settings: settings, offer: offer, displays: PocketRemoteDisplays.current(),
                     locked: locked ?? RemoteControlService.screenLocked(), phone: Self.phoneName())
@@ -230,6 +232,7 @@ final class PocketRemoteHost: @unchecked Sendable {
         if asking { DispatchQueue.main.async { PocketRemoteAsk.cancel() } }
         stopScreen(reason: nil, tell: false)
         pointer.releaseAll()
+        DispatchQueue.main.async { PocketRemoteKeyboard.releaseHeld() }
         connection = nil
         approved = false
         idleTimer?.cancel(); idleTimer = nil
@@ -391,6 +394,10 @@ final class PocketRemoteHost: @unchecked Sendable {
             // No public event pinches: an app that zooms still takes ⌘+ and
             // ⌘− from the keyboard row. Ignored, quietly.
             break
+        case .hold(let key, let down):
+            onMain { PocketRemoteKeyboard.hold(key, down: down) }
+        case .holdModifier(let modifiers, let down):
+            onMain { PocketRemoteKeyboard.holdModifier(modifiers, down: down); return nil }
         }
     }
 

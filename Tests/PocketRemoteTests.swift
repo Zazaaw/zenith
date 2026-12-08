@@ -286,6 +286,22 @@ enum PocketRemoteTests {
 
     private static func extras(_ suite: TestSuite) {
         typealias Rules = PocketRemoteRules
+        suite.expect(PocketRemoteActions.plan(.placeWindow(.leftHalf)) == .placeWindow(.leftHalf)
+                        && PocketRemotePlan.placeWindow(.maximize).needsAccessibility
+                        && !Rules.allowedWhileLocked(.placeWindow(.maximize)), "windows move only unlocked, with Accessibility")
+        suite.expect(Rules.isPrivate("192.168.1.4") && Rules.isPrivate("10.0.0.2") && Rules.isPrivate("172.20.1.1")
+                        && !Rules.isPrivate("8.8.8.8") && !Rules.isPrivate("172.40.0.1") && !Rules.isPrivate("fe80::1")
+                        && !Rules.isPrivate("100.64.0.1"), "only home and office addresses")
+        let wake = Rules.wakeTarget([(name: "en5", hardware: "aa:bb:cc:dd:ee:01", ipv4: ["192.168.1.9"]),
+                                     (name: "en0", hardware: "aa:bb:cc:dd:ee:00", ipv4: ["192.168.1.8", "8.8.8.8"]),
+                                     (name: "utun3", hardware: nil, ipv4: ["10.8.0.2"])])
+        suite.expect(wake == PocketWakeTarget(hardware: "aa:bb:cc:dd:ee:00", addresses: ["192.168.1.8"]),
+                     "Wi‑Fi first, private addresses only")
+        suite.expect(Rules.wakeTarget([(name: "lo0", hardware: nil, ipv4: ["127.0.0.1"])]) == nil, "no card, no waking")
+        let target = PocketWakeTarget(hardware: "aa:bb:cc:dd:ee:00", addresses: ["192.168.1.8"])
+        suite.expect(Rules.offer(PocketRemoteSettings(), serviceName: "zp", wake: target)?.wake == target, "the offer says how to wake")
+        var noButtons = PocketRemoteSettings(); noButtons.buttons = false
+        suite.expect(Rules.offer(noButtons, serviceName: "zp", wake: target)?.wake == nil, "not without buttons")
         suite.expect(Rules.isLight(.volumeUp) && Rules.isLight(.playPause) && Rules.isLight(.spaceLeft)
                         && Rules.isLight(.shortcut(PocketRemoteKeyPress(.right))), "volume, media, desktops and slides are light")
         suite.expect(!Rules.isLight(.lockScreen) && !Rules.isLight(.quitApp) && !Rules.isLight(.openApp(bundleID: "com.apple.Safari"))

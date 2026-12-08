@@ -75,10 +75,28 @@ enum PocketRemoteRules {
 
     /// What the phone may do; nil when every mode is off, which hides the
     /// Remote tab's modes. The service name only while the local link runs.
-    static func offer(_ settings: PocketRemoteSettings, serviceName: String) -> PocketRemoteOffer? {
+    static func offer(_ settings: PocketRemoteSettings, serviceName: String, wake: PocketWakeTarget? = nil) -> PocketRemoteOffer? {
         guard settings.buttons || settings.wantsLocal else { return nil }
         return PocketRemoteOffer(buttons: settings.buttons, trackpad: settings.trackpad, screen: settings.screen,
-                                 service: settings.wantsLocal ? serviceName : nil)
+                                 service: settings.wantsLocal ? serviceName : nil,
+                                 wake: settings.buttons ? wake : nil)
+    }
+
+    /// The card and addresses to wake this Mac by: the first interface (en0
+    /// first) with a private IPv4 address and a hardware address.
+    static func wakeTarget(_ interfaces: [(name: String, hardware: String?, ipv4: [String])]) -> PocketWakeTarget? {
+        let usable = interfaces.filter { $0.name.hasPrefix("en") && $0.hardware != nil && $0.ipv4.contains(where: isPrivate) }
+        guard let best = usable.first(where: { $0.name == "en0" }) ?? usable.sorted(by: { $0.name < $1.name }).first,
+              let hardware = best.hardware else { return nil }
+        let target = PocketWakeTarget(hardware: hardware, addresses: best.ipv4.filter(isPrivate))
+        return target.magicPacket == nil ? nil : target
+    }
+
+    /// 10/8, 172.16/12, 192.168/16: an address on a home or office network.
+    static func isPrivate(_ address: String) -> Bool {
+        let parts = address.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
+        return parts[0] == 10 || (parts[0] == 172 && (16...31).contains(parts[1])) || (parts[0] == 192 && parts[1] == 168)
     }
 
     /// 30 or 60, whatever was asked.
@@ -230,6 +248,8 @@ enum PocketRemoteText {
     static let cannotSleepDisplay = "Your Mac couldn't turn its display off."
     static let cannotOpen = "Your Mac couldn't open that."
     static let windowGone = "That window isn't open any more."
+    static let noWindowToPlace = "No window in front to move."
+    static let windowStays = "That window can't be moved."
     static let noClipboardText = "Your Mac's clipboard has no text."
     static let clipboardConcealed = "Your Mac's clipboard holds a password, so it stays there."
 
@@ -268,12 +288,15 @@ enum PocketRemotePlan: Equatable {
     case lockScreen
     case sleepDisplay
     case openApp(bundleID: String)
+    /// The front window, through Zenith's window layout.
+    case placeWindow(PocketWindowPlacement)
     case refuse(String)
 
-    /// Whether it posts events, which macOS allows only with Accessibility.
+    /// Whether it posts events or moves windows, which macOS allows only
+    /// with Accessibility.
     var needsAccessibility: Bool {
         switch self {
-        case .systemKey, .keys, .systemShortcut, .quitFrontApp: return true
+        case .systemKey, .keys, .systemShortcut, .quitFrontApp, .placeWindow: return true
         case .media, .systemApp, .lockScreen, .sleepDisplay, .openApp, .refuse: return false
         }
     }
@@ -320,6 +343,8 @@ enum PocketRemoteActions {
             return PocketRemoteApps.isWellFormed(bundleID) ? .openApp(bundleID: bundleID) : .refuse(PocketRemoteText.noApp)
         case .shortcut(let press):
             return PocketRemoteKeys.isPressable(press.key) ? .keys(press) : .refuse(PocketRemoteText.noKey)
+        case .placeWindow(let placement):
+            return .placeWindow(placement)
         }
     }
 }

@@ -191,6 +191,60 @@ enum PocketRemoteKeyboard {
         event.post(tap: .cghidEventTap)
     }
 
+    // MARK: Held keys (the gamepad)
+
+    /// Keys and modifiers the phone holds down now. Main thread only.
+    private static var heldKeys: [CGKeyCode] = []
+    private static var heldModifiers: [CGKeyCode] = []
+
+    private static var heldFlags: CGEventFlags {
+        heldModifiers.reduce(into: CGEventFlags()) { $0.insert(flag(for: $1)) }
+    }
+
+    /// A key held down or let go, as a game reads it; a refusal line when
+    /// there is no such key. Main thread.
+    static func hold(_ key: PocketRemoteKey, down: Bool) -> String? {
+        let code: CGKeyCode
+        if case .character(let value) = key {
+            guard let character = PocketRemoteKeys.character(value),
+                  let stroke = MouseNavigationKeys.keyStroke(for: character) else { return PocketRemoteText.noKey }
+            code = stroke.keyCode
+        } else {
+            guard let known = PocketRemoteKeys.keyCode(key) else { return PocketRemoteText.noKey }
+            code = known
+        }
+        if down {
+            guard !heldKeys.contains(code) else { return nil }
+            heldKeys.append(code)
+        } else {
+            guard let index = heldKeys.firstIndex(of: code) else { return nil }
+            heldKeys.remove(at: index)
+        }
+        post(code, down: down, flags: heldFlags)
+        return nil
+    }
+
+    /// ⌘ ⌥ ⌃ ⇧ held down or let go on their own. Main thread.
+    static func holdModifier(_ modifiers: PocketModifiers, down: Bool) {
+        for code in PocketRemoteKeys.modifierKeyCodes(modifiers) {
+            if down {
+                guard !heldModifiers.contains(code) else { continue }
+                heldModifiers.append(code)
+            } else {
+                guard let index = heldModifiers.firstIndex(of: code) else { continue }
+                heldModifiers.remove(at: index)
+            }
+            post(code, down: down, flags: heldFlags)
+        }
+    }
+
+    /// The phone went away: nothing stays held down. Main thread.
+    static func releaseHeld() {
+        for code in heldKeys.reversed() { post(code, down: false, flags: heldFlags) }
+        heldKeys.removeAll()
+        while let code = heldModifiers.popLast() { post(code, down: false, flags: heldFlags) }
+    }
+
     /// Types text as typed: runs of characters as unicode events, line
     /// breaks and tabs as their keys.
     @discardableResult
@@ -283,6 +337,15 @@ extension PocketRemoteActions {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             let name = FileManager.default.displayName(atPath: url.path)
             return (true, "Opening \(name.hasSuffix(".app") ? String(name.dropLast(4)) : name).")
+        case .placeWindow(let placement):
+            guard let action = WindowLayoutAction(rawValue: placement.rawValue) else { return (false, PocketRemoteText.windowStays) }
+            switch WindowLayoutService.shared.apply(action) {
+            case .success: return (true, nil)
+            case .failure(.missingAccessibility): return (false, PocketRemoteText.needsAccessibility)
+            case .failure(.noWindow): return (false, PocketRemoteText.noWindowToPlace)
+            case .failure(.noRestore): return (true, nil)
+            case .failure(.failed): return (false, PocketRemoteText.windowStays)
+            }
         case .refuse(let message):
             return (false, message)
         }

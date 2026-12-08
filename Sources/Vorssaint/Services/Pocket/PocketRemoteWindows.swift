@@ -82,3 +82,44 @@ enum PocketRemoteClipboard {
         board.setString(text, forType: .string)
     }
 }
+
+/// Zenith fork: this Mac's network cards and local addresses, for waking it
+/// from sleep with a magic packet from the phone.
+enum PocketRemoteWake {
+    static func current() -> PocketWakeTarget? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0, let first else { return nil }
+        defer { freeifaddrs(first) }
+        var hardware: [String: String] = [:]
+        var ipv4: [String: [String]] = [:]
+        var order: [String] = []
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = cursor {
+            defer { cursor = entry.pointee.ifa_next }
+            guard let address = entry.pointee.ifa_addr else { continue }
+            let name = String(cString: entry.pointee.ifa_name)
+            if !order.contains(name) { order.append(name) }
+            switch Int32(address.pointee.sa_family) {
+            case AF_LINK:
+                address.withMemoryRebound(to: sockaddr_dl.self, capacity: 1) { link in
+                    let length = Int(link.pointee.sdl_alen), offset = Int(link.pointee.sdl_nlen)
+                    // The name and the address share sdl_data's twelve bytes; a
+                    // long name (bridge100) leaves no room, and isn't a card anyway.
+                    guard length == 6, offset + length <= MemoryLayout.size(ofValue: link.pointee.sdl_data) else { return }
+                    let bytes = withUnsafeBytes(of: link.pointee.sdl_data) { raw in
+                        (0..<length).map { raw[offset + $0] }
+                    }
+                    hardware[name] = bytes.map { String(format: "%02x", $0) }.joined(separator: ":")
+                }
+            case AF_INET:
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    ipv4[name, default: []].append(String(cString: host))
+                }
+            default:
+                break
+            }
+        }
+        return PocketRemoteRules.wakeTarget(order.map { (name: $0, hardware: hardware[$0], ipv4: ipv4[$0] ?? []) })
+    }
+}
