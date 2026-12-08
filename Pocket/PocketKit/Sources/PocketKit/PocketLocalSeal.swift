@@ -25,6 +25,8 @@ public enum PocketLocalChannel: UInt8, Sendable {
     case control = 1
     /// A `PocketVideoPacket`.
     case video = 2
+    /// A `PocketAudioPacket`: the Mac's sound while the screen is shared.
+    case audio = 3
 }
 
 public enum PocketLocalError: Error, Equatable, Sendable {
@@ -211,6 +213,42 @@ public enum PocketVideoPacket: Equatable, Sendable {
         default:
             throw PocketLocalError.cannotOpen
         }
+    }
+}
+
+/// The Mac's sound, a few hundredths of a second at a time: 16-bit PCM,
+/// interleaved, little-endian (as both ends keep it in memory), with its
+/// rate, channels and when it was heard (microseconds since the stream began).
+public struct PocketAudioPacket: Equatable, Sendable {
+    public var sampleRate: Int
+    public var channels: Int
+    public var time: UInt64
+    public var samples: Data
+
+    public init(sampleRate: Int, channels: Int, time: UInt64, samples: Data) {
+        self.sampleRate = sampleRate; self.channels = channels; self.time = time; self.samples = samples
+    }
+
+    /// Frames in `samples`.
+    public var frames: Int { channels > 0 ? samples.count / (2 * channels) : 0 }
+
+    public func encoded() -> Data {
+        var out = Data([1, UInt8(clamping: channels)])
+        withUnsafeBytes(of: UInt32(clamping: sampleRate).bigEndian) { out.append(contentsOf: $0) }
+        withUnsafeBytes(of: time.bigEndian) { out.append(contentsOf: $0) }
+        out.append(samples)
+        return out
+    }
+
+    public init(decoding data: Data) throws {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 14, bytes[0] == 1, (1...8).contains(bytes[1]) else { throw PocketLocalError.cannotOpen }
+        let rate = bytes[2..<6].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let time = bytes[6..<14].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+        let channels = Int(bytes[1])
+        let samples = Data(bytes[14...])
+        guard (8_000...192_000).contains(rate), samples.count % (2 * channels) == 0 else { throw PocketLocalError.cannotOpen }
+        self.init(sampleRate: Int(rate), channels: channels, time: time, samples: samples)
     }
 }
 

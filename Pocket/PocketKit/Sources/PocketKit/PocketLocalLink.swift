@@ -36,6 +36,7 @@ public final class PocketLocalConnection: @unchecked Sendable {
     public var onState: (@Sendable (State) -> Void)?
     public var onControl: (@Sendable (Data) -> Void)?
     public var onVideo: (@Sendable (Data) -> Void)?
+    public var onAudio: (@Sendable (Data) -> Void)?
 
     init(connection: NWConnection, pairing: PocketPairing, me: PocketSender, queue: DispatchQueue) {
         self.connection = connection
@@ -110,6 +111,7 @@ public final class PocketLocalConnection: @unchecked Sendable {
         switch channel {
         case .control: onControl?(plain)
         case .video: onVideo?(plain)
+        case .audio: onAudio?(plain)
         case .hello: throw PocketLocalError.unexpectedChannel
         }
     }
@@ -148,7 +150,7 @@ public final class PocketLocalConnection: @unchecked Sendable {
         session = nil
         connection.cancel()
         onState?(.closed(reason))
-        onState = nil; onControl = nil; onVideo = nil
+        onState = nil; onControl = nil; onVideo = nil; onAudio = nil
     }
 
     static func parameters() -> NWParameters {

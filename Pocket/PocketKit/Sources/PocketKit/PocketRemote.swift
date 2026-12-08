@@ -53,6 +53,32 @@ public enum PocketRemoteAction: Codable, Hashable, Sendable {
     case shortcut(PocketRemoteKeyPress)
 }
 
+extension PocketRemoteAction {
+    /// Presses a remote makes many of in a row (a crown turned for the
+    /// volume, slides clicked through) and that change nothing lasting: the
+    /// Mac gives them their own, roomier limit over the relay
+    /// (`pocketLightPressesPerMinute`) instead of the ten a minute every
+    /// other command shares.
+    public var isLight: Bool {
+        switch self {
+        case .playPause, .next, .previous, .volumeUp, .volumeDown, .mute, .brightnessUp, .brightnessDown,
+             .spaceLeft, .spaceRight, .missionControl, .appExpose:
+            return true
+        case .shortcut(let press):
+            guard press.modifiers.isEmpty else { return false }
+            switch press.key {
+            case .left, .right, .up, .down, .space, .pageUp, .pageDown: return true
+            default: return false
+            }
+        default:
+            return false
+        }
+    }
+}
+
+/// Light presses the Mac takes over the relay in a minute, every device together.
+public let pocketLightPressesPerMinute = 180
+
 // MARK: Input (local link only)
 
 public enum PocketMouseButton: String, Codable, Hashable, Sendable {
@@ -161,15 +187,40 @@ public struct PocketDisplay: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// A window the phone may stream alone, from `.listWindows`.
+public struct PocketWindow: Codable, Hashable, Sendable, Identifiable {
+    /// The window server's number for it.
+    public var id: UInt32
+    public var app: String
+    public var title: String
+    /// Points.
+    public var width: Double
+    public var height: Double
+
+    public init(id: UInt32, app: String, title: String, width: Double, height: Double) {
+        self.id = id; self.app = app; self.title = title; self.width = width; self.height = height
+    }
+
+    /// "Safari — Apple", or the app alone for an untitled window.
+    public var name: String { title.isEmpty ? app : app + " — " + title }
+}
+
 /// The phone's ask for a stream.
 public struct PocketScreenRequest: Codable, Hashable, Sendable {
     public var quality: PocketScreenQuality
     public var fps: Int
     /// nil: the Mac's choice (Settings, else the main display).
     public var display: UInt32?
-    public init(quality: PocketScreenQuality, fps: Int, display: UInt32? = nil) {
-        self.quality = quality; self.fps = fps; self.display = display
+    /// One window instead of a display (`PocketWindow.id`).
+    public var window: UInt32?
+    /// The Mac's sound too, on the audio channel. nil reads as false.
+    public var audio: Bool?
+
+    public init(quality: PocketScreenQuality, fps: Int, display: UInt32? = nil, window: UInt32? = nil, audio: Bool? = nil) {
+        self.quality = quality; self.fps = fps; self.display = display; self.window = window; self.audio = audio
     }
+
+    public var wantsAudio: Bool { audio ?? false }
 }
 
 // MARK: Control messages (local link)
@@ -187,6 +238,12 @@ public enum PocketLocalRequest: Codable, Hashable, Sendable {
     /// Whether the phone wants `.typing` events: it raises its keyboard
     /// when a text field on the Mac takes the focus. Off by default.
     case watchTyping(Bool)
+    /// The windows that could be streamed alone (answered with `.windows`).
+    case listWindows
+    /// Text the phone copied, onto the Mac's clipboard.
+    case setClipboard(String)
+    /// The Mac's clipboard text, please (answered with `.clipboard`).
+    case getClipboard
 }
 
 /// Mac → phone over the local link.
@@ -202,7 +259,18 @@ public enum PocketLocalEvent: Codable, Hashable, Sendable {
     /// A text field on the Mac took the focus (or, nil, lost it), sent
     /// only while the phone watches and only when it changes.
     case typing(PocketTypingFocus?)
+    /// One window is streamed (or changed size) instead of a display.
+    case windowScreen(window: PocketWindow, width: Int, height: Int)
+    case windows([PocketWindow])
+    /// The Mac's clipboard text; nil when it holds no text.
+    case clipboard(String?)
+    /// Where the pointer is while the screen is shared: 0…1 of what's
+    /// shared, from its top left; sent when it moves, a few times a second.
+    case pointer(x: Double, y: Double)
 }
+
+/// The most clipboard text that travels at once, in UTF-8 bytes.
+public let pocketClipboardLimit = 512 * 1024
 
 // MARK: Typing
 

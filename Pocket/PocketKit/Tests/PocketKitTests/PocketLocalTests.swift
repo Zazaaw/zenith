@@ -141,7 +141,8 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
             .input(.move(dx: 1.5, dy: -2)), .input(.scroll(dx: 0, dy: 12, phase: .momentum)),
             .input(.key(PocketRemoteKeyPress(.escape))), .input(.text("halo")), .action(.openApp(bundleID: "com.apple.Safari")),
             .startScreen(PocketScreenRequest(quality: .sharp, fps: 60)), .stopScreen, .keyFrame, .ping,
-            .watchTyping(true),
+            .watchTyping(true), .listWindows, .setClipboard("halo"), .getClipboard,
+            .startScreen(PocketScreenRequest(quality: .saver, fps: 30, window: 42, audio: true)),
         ]
         for request in requests {
             #expect(try PocketLocalCoding.decode(PocketLocalRequest.self, PocketLocalCoding.encode(request)) == request)
@@ -156,6 +157,36 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
         for event in events {
             #expect(try PocketLocalCoding.decode(PocketLocalEvent.self, PocketLocalCoding.encode(event)) == event)
         }
+    }
+
+    @Test func newerEventsRoundTrip() throws {
+        let window = PocketWindow(id: 7, app: "Safari", title: "Apple", width: 1200, height: 800)
+        let events: [PocketLocalEvent] = [
+            .windowScreen(window: window, width: 1920, height: 1280), .windows([window]),
+            .clipboard("x"), .clipboard(nil), .pointer(x: 0.5, y: 0.25),
+        ]
+        for event in events {
+            #expect(try PocketLocalCoding.decode(PocketLocalEvent.self, PocketLocalCoding.encode(event)) == event)
+        }
+        #expect(window.name == "Safari — Apple")
+        #expect(PocketWindow(id: 1, app: "Finder", title: "", width: 1, height: 1).name == "Finder")
+    }
+
+    @Test func anOlderScreenRequestStillReads() throws {
+        let old = Data(#"{"quality":"balanced","fps":30}"#.utf8)
+        let request = try JSONDecoder().decode(PocketScreenRequest.self, from: old)
+        #expect(request.window == nil && !request.wantsAudio)
+    }
+
+    @Test func audioRoundTripsAndRefusesNonsense() throws {
+        let packet = PocketAudioPacket(sampleRate: 48_000, channels: 2, time: 123_456, samples: Data(repeating: 7, count: 400))
+        #expect(try PocketAudioPacket(decoding: packet.encoded()) == packet)
+        #expect(packet.frames == 100)
+        #expect(throws: PocketLocalError.cannotOpen) { try PocketAudioPacket(decoding: Data([1, 2, 0])) }
+        var odd = packet; odd.samples = Data(repeating: 0, count: 3)
+        #expect(throws: PocketLocalError.cannotOpen) { try PocketAudioPacket(decoding: odd.encoded()) }
+        var slow = packet; slow.sampleRate = 10
+        #expect(throws: PocketLocalError.cannotOpen) { try PocketAudioPacket(decoding: slow.encoded()) }
     }
 
     @Test func aCaretIsPlacedOnTheSharedDisplay() throws {
