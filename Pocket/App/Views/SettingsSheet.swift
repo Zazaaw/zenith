@@ -57,6 +57,7 @@ struct SettingsSheet: View {
                             .font(K.sans(13)).foregroundStyle(K.faint).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 4)
                         RemoteSettingsSection()
+                        StandBySettingsSection()
                         SectionLabel(text: "Appearance").padding(.top, 22)
                         themePicker
                         SectionLabel(text: "About").padding(.top, 22)

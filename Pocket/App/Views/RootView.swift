@@ -81,6 +81,11 @@ struct RootView: View {
         .sheet(isPresented: $model.showingSettings) {
             SettingsSheet().environment(model)
         }
+        // StandBy: charging on its side, or opened from Settings.
+        .fullScreenCover(isPresented: Binding(get: { StandByWatch.shared.showing && model.pairing != nil },
+                                              set: { if !$0 { StandByWatch.shared.close() } })) {
+            StandByView().environment(model)
+        }
         .alert("Pair with \(model.replacement?.macName ?? "this Mac")?", isPresented: Binding(
             get: { model.replacement != nil }, set: { if !$0 { model.replacement = nil } })) {
             Button("Pair") { if let next = model.replacement { model.pair(with: next) } }

@@ -45,8 +45,12 @@ struct PocketApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: model.becameActive()
-            case .background: model.movedToBackground()
+            case .active:
+                model.becameActive()
+                StandByWatch.shared.activate()
+            case .background:
+                model.movedToBackground()
+                StandByWatch.shared.deactivate()
             default: break
             }
         }
