@@ -272,3 +272,19 @@ extension PocketPairing {
     /// The now-playing artwork (JPEG), when the person shares now playing.
     public var artworkBoxID: String { derive("box/artwork") }
 }
+
+/// Someone typed the wrong password on the Mac's lock screen: when, how many
+/// times, and the hash of the photo in `intruderBoxID` when one was taken.
+public struct PocketIntruder: Codable, Hashable, Sendable {
+    public var at: Date
+    public var attempts: Int
+    public var photoHash: String?
+    public init(at: Date, attempts: Int, photoHash: String? = nil) {
+        self.at = at; self.attempts = attempts; self.photoHash = photoHash
+    }
+}
+
+extension PocketPairing {
+    /// The latest intruder photo (JPEG, as a `PocketWallpaper`), kept apart like the wallpaper.
+    public var intruderBoxID: String { derive("box/intruder") }
+}

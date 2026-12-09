@@ -358,6 +358,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/ZenithPocketExpiryStrings.swift
         Sources/Vorssaint/Services/Pocket/PocketAwaySupport.swift # Zenith fork: the away lock
         Sources/Vorssaint/Core/ZenithPocketAwayStrings.swift
+        Sources/Vorssaint/Services/Pocket/PocketIntruderSupport.swift # Zenith fork: the wrong-password photo
         Sources/Vorssaint/Services/Prompter/PrompterSupport.swift
         Sources/Vorssaint/Services/Workspaces/WorkspaceSupport.swift
         Sources/Vorssaint/Services/Notifications/ZenithReplySupport.swift

@@ -323,6 +323,7 @@ struct MetricsTests {
             ("pocket-remote", { PocketRemoteTests.run(suite) }), // Zenith fork: Pocket Remote's decisions
             ("pocket-expiry", { PocketExpiryTests.run(suite) }), // Zenith fork: the reminder before Pocket expires
             ("pocket-away", { PocketAwayTests.run(suite) }), // Zenith fork: the away lock
+            ("pocket-intruder", { PocketIntruderTests.run(suite) }), // Zenith fork: the wrong-password photo
             ("translate", { TranslateTests.run(suite) }), // Zenith fork: Translate's language choice, text and clipboard
             ("meetings", { MeetingsTests.run(suite) }), // Zenith fork: call links, the next meeting, notice timing
             ("caps-lock-island", { CapsLockIslandTests.run(suite) }), // Zenith fork: Caps Lock in the island

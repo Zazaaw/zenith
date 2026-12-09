@@ -27,6 +27,8 @@ struct ZenithNotice: Equatable {
         case meeting
         /// Pocket on the paired iPhone expires within a day, or has (PocketExpiryReminder).
         case pocketExpiry
+        /// Someone typed the wrong password while the Mac was locked (PocketIntruderWatcher).
+        case intruder
         /// An app using a lot of CPU for a while, offering Quit and Ignore (CpuHogService).
         case cpuHog
         /// A device offering files over LocalSend, with Accept and Decline (LocalSendService).
@@ -39,7 +41,7 @@ struct ZenithNotice: Equatable {
             switch self {
             case .batteryCritical: return 5
             case .batteryLow: return 4
-            case .audio, .card, .workspace, .meeting, .localSendRequest: return 3
+            case .audio, .card, .workspace, .meeting, .localSendRequest, .intruder: return 3
             case .charging, .unplugged, .pocketExpiry: return 2
             case .chargeLimit, .download, .export, .devServer, .recap, .cpuHog, .localSend: return 1
             }
@@ -171,6 +173,8 @@ struct ZenithNoticeQueue {
         case .meeting: return 3 * 60
         // A day's notice, in no hurry: it waits out a full screen app or an open island.
         case .pocketExpiry: return 15 * 60
+        // Waits out a full screen app or an open island: the owner should see it.
+        case .intruder: return 15 * 60
         // Waits out a full screen app or an open island; withdrawn sooner
         // once the app calms down or quits (CpuHogService).
         case .cpuHog: return 10 * 60
@@ -268,6 +272,7 @@ enum ZenithNoticeKey {
     static func meeting(_ id: String) -> String { "meeting." + id }
     /// Pocket's expiry: one notice, so "has expired" replaces "expires tomorrow".
     static let pocketExpiry = "pocket-expiry"
+    static let intruder = "intruder"
     /// One launch of an app using a lot of CPU.
     static func cpuHog(_ pid: Int32) -> String { "cpuhog.\(pid)" }
     /// One LocalSend request, by its session.
@@ -540,6 +545,8 @@ enum ZenithNoticeTiming {
         case .meeting: return 12
         // Two lines to read, about something to do later.
         case .pocketExpiry: return 8
+        // Long enough to read it and reach for the photo.
+        case .intruder: return 12
         // Long enough to read it and choose Quit or Ignore.
         case .cpuHog: return 8
         // Long enough to see who it is and what, and to choose; leaving it

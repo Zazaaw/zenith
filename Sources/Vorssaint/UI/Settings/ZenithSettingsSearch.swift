@@ -80,6 +80,7 @@ enum ZenithSettingsSearch {
         let watchtower = ZenithStrings.pocketWatchtower(language)
         let pocketExpiry = ZenithStrings.pocketExpiry(language) // its reinstall reminder
         let pocketAway = ZenithStrings.pocketAway(language) // Zenith fork: the away lock
+        let pocketIntruder = ZenithStrings.pocketIntruder(language) // Zenith fork: the wrong-password photo
         let pocketRemote = ZenithStrings.pocketRemote(language) // Zenith fork: Pocket Remote
         let face = ZenithStrings.faceUnlock(language) // Face Unlock
         let batteries = ZenithStrings.batteries(language) // Batteries
@@ -218,6 +219,10 @@ enum ZenithSettingsSearch {
                  keywords: [pocketAway.section, pocketAway.phone, pocketAway.distance, pocketAway.delay],
                  aliases: ["auto lock", "kunci otomatis", "proximity", "near lock", "hp jauh", "kunci saat pergi",
                            "bluetooth lock", "walk away"]), // Zenith fork: the away lock
+            page(.zenithPocketIntruder, title: pocketIntruder.enable, icon: "lock.trianglebadge.exclamationmark",
+                 keywords: [pocketIntruder.section, pocketIntruder.tries, pocketIntruder.toPhone],
+                 aliases: ["intruder", "penyusup", "password salah", "foto penyusup", "salah password", "wrong password",
+                           "snoop", "maling"]), // Zenith fork: the wrong-password photo
             // Face Unlock: unlock by looking at the Mac.
             page(.zenithFaceUnlock, title: face.enable, icon: "faceid",
                  keywords: [face.title, face.setUp, face.session, face.sessionOpen, face.sessionLocked, face.lockNow,

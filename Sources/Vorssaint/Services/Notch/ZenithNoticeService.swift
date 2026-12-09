@@ -258,6 +258,16 @@ final class ZenithNoticeCenter: ObservableObject {
                              glyph: .symbol(PocketExpiryText.symbol, expired ? .red : .amber)))
     }
 
+    /// Zenith fork: someone typed the wrong password while the Mac was locked
+    /// (PocketIntruderWatcher), told once the owner is back: a red lock, when
+    /// below, and the photo as the click.
+    func intruder(title: String, subtitle: String, photo: URL?) {
+        guard PocketIntruderSettings.current().enabled, !ZenithQuiet.isOn else { return }
+        enqueue(ZenithNotice(kind: .intruder, key: ZenithNoticeKey.intruder, title: title, subtitle: subtitle,
+                             glyph: .symbol("lock.trianglebadge.exclamationmark.fill", .red),
+                             action: photo.map { .openURL($0) } ?? .none))
+    }
+
     /// Zenith fork: an app using a lot of CPU for a while (CpuHogService,
     /// worded by CpuHogFormat.notice): its icon, "WhatsApp is using 32% CPU",
     /// how long below, and Quit and Ignore as two buttons. A click elsewhere
@@ -805,6 +815,7 @@ final class ZenithNoticeCenter: ObservableObject {
             case .workspace: return false
             case .meeting: return !MeetingsSettings.current(in: defaults).enabled
             case .pocketExpiry: return !PocketExpiryRules.remindersOn(in: defaults)
+            case .intruder: return !PocketIntruderSettings.current(defaults).enabled
             case .cpuHog: return !CpuHogSupport.isEnabled(in: defaults)
             case .localSendRequest, .localSend: return !LocalSendDefaults.isEnabled(in: defaults)
             }

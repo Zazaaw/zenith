@@ -51,6 +51,7 @@ struct PocketSettingsPage: View {
                     .opacity(enabled ? 1 : 0.5)
                 PocketRemoteSection().disabled(!enabled).opacity(enabled ? 1 : 0.5) // Zenith fork: Pocket Remote
                 PocketAwaySection() // Zenith fork: the away lock, which needs no pairing
+                PocketIntruderSection() // Zenith fork: the wrong-password photo
                 PocketWatchtowerSection().disabled(!enabled).opacity(enabled ? 1 : 0.5)
             }
         }

@@ -94,7 +94,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case zenithDropZones, zenithWatermark, zenithDesignOverlay, zenithBeautify, zenithQR, zenithMenuBarHider
     case zenithLockScreenTerminal, zenithLockScreenLyrics, zenithLockScreenMusic
     case zenithRemote
-    case zenithPocket, zenithPocketRelay, zenithPocketPairing, zenithPocketSharing, zenithPocketWatchtower, zenithPocketExpiry, zenithPocketAway
+    case zenithPocket, zenithPocketRelay, zenithPocketPairing, zenithPocketSharing, zenithPocketWatchtower, zenithPocketExpiry, zenithPocketAway, zenithPocketIntruder
     case zenithPocketRemote // Zenith fork: Pocket Remote
     case zenithFaceUnlock
     case zenithBatteries, zenithBatteriesAlerts, zenithBatteriesIPhone
@@ -155,7 +155,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .zenithLockScreen, .zenithLockScreenTerminal, .zenithLockScreenLyrics, .zenithLockScreenMusic: return .lockScreen
         case .zenithRemote: return .remote
         case .zenithPocket, .zenithPocketRelay, .zenithPocketPairing, .zenithPocketSharing, .zenithPocketWatchtower,
-             .zenithPocketExpiry, .zenithPocketRemote, .zenithPocketAway: return .pocket
+             .zenithPocketExpiry, .zenithPocketRemote, .zenithPocketAway, .zenithPocketIntruder: return .pocket
         case .zenithFaceUnlock: return .faceUnlock
         case .zenithBatteries, .zenithBatteriesAlerts, .zenithBatteriesIPhone: return .batteries
         case .zenithTranslate, .zenithTranslateLanguages, .zenithTranslateDownloads: return .translate
