@@ -125,32 +125,48 @@ final class StandByWatch {
 
 // MARK: - The screen
 
-/// The clock large on the left; the Mac, what it plays, today and Claude on
-/// the right. At night (22:00 to 06:00) everything turns a dim red, as
-/// StandBy does, and the whole moves a few points each minute so the OLED
-/// never holds one picture. A tap shows the close button for a moment.
+/// StandBy's pages, one above the other: swipe up or down between them
+/// (PocketStandBy says which have something to show). It opens on the page
+/// last swiped to; when Claude asks something or music starts it moves to
+/// Focus or Now Playing, and goes back once that has passed. At night
+/// (22:00 to 06:00) every page turns a dim red, as StandBy does, and each
+/// moves a few points a minute so the OLED never holds one picture. A tap
+/// shows the close button for a moment.
 struct StandByView: View {
+    static let pageKey = "pocket.standby.page"
+
     @Environment(PocketModel.self) private var model
+    @AppStorage(StandByView.pageKey) private var chosen = PocketStandByPage.clock.rawValue
+    @State private var position: PocketStandByPage?
+    /// Where news moved it, until it goes back or is swiped away.
+    @State private var jumpedTo: PocketStandByPage?
+    @State private var steeredAt: Date?
+    @State private var goingBack: Task<Void, Never>?
     @State private var chrome = false
     @State private var hideChrome: Task<Void, Never>?
 
     var body: some View {
+        let pages = PocketStandBy.pages(model.state, batteries: model.batteryItems.count)
         TimelineView(.everyMinute) { context in
             let now = context.date
             let night = Self.isNight(now)
-            let tint = night ? K.red : Color.white
-            GeometryReader { geometry in
-                HStack(alignment: .center, spacing: 28) {
-                    clock(now, tint: tint, height: geometry.size.height)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    details(now, tint: tint, night: night)
-                        .frame(width: min(320, geometry.size.width * 0.42))
+            ScrollView(.vertical) {
+                LazyVStack(spacing: 0) {
+                    ForEach(pages) { page in
+                        StandByPageView(page: page, now: now)
+                            .offset(Self.drift(now))
+                            .animation(.easeInOut(duration: 2), value: Self.drift(now))
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .id(page)
+                    }
                 }
-                .padding(.horizontal, 36).padding(.vertical, 24)
-                .offset(Self.drift(now))
-                .opacity(night ? 0.62 : 1)
-                .animation(.easeInOut(duration: 2), value: Self.drift(now))
+                .scrollTargetLayout()
             }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $position)
+            .scrollIndicators(.hidden)
+            .overlay(alignment: .trailing) { dots(pages) }
+            .modifier(NightTint(on: night))
         }
         .background(Color.black.ignoresSafeArea())
         .overlay(alignment: .topTrailing) {
@@ -164,95 +180,83 @@ struct StandByView: View {
                 .transition(.opacity)
             }
         }
-        .contentShape(Rectangle())
         .onTapGesture { showChrome() }
+        .onAppear {
+            steeredAt = Date()
+            position = PocketStandBy.start(chosen: chosen, pages: pages)
+            model.mac.showArtwork(model.state?.nowPlaying?.artworkHash, model: model)
+        }
+        .onDisappear { goingBack?.cancel() }
+        .onChange(of: model.state) { old, new in stateChanged(from: old, to: new) }
+        .onChange(of: model.state?.nowPlaying?.artworkHash) { _, hash in model.mac.showArtwork(hash, model: model) }
+        .onChange(of: pages) { _, pages in
+            guard let position, !pages.contains(position) else { return }
+            steer(to: jumpedTo.flatMap { pages.contains($0) ? $0 : nil } ?? PocketStandBy.start(chosen: chosen, pages: pages))
+        }
+        .onChange(of: position) { _, page in swiped(to: page) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
         .remoteFullScreen(.landscape)
     }
 
-    // MARK: Parts
-
-    private func clock(_ now: Date, tint: Color, height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(now.formatted(date: .omitted, time: .shortened))
-                .font(.custom("PlusJakartaSans-ExtraBold", size: min(150, height * 0.5)))
-                .tracking(-4)
-                .minimumScaleFactor(0.5)
-                .lineLimit(1)
-                .foregroundStyle(tint)
-                .contentTransition(.numericText())
-            Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                .font(K.sans(20, bold: true))
-                .foregroundStyle(tint.opacity(0.55))
+    private func dots(_ pages: [PocketStandByPage]) -> some View {
+        VStack(spacing: 5) {
+            ForEach(pages) { page in
+                Capsule().fill(.white.opacity(page == position ? 0.85 : 0.25))
+                    .frame(width: 5, height: page == position ? 14 : 5)
+            }
         }
-        .accessibilityElement(children: .combine)
+        .animation(Motion.spring, value: position)
+        .padding(.trailing, 14)
+        .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private func details(_ now: Date, tint: Color, night: Bool) -> some View {
-        let state = model.state
-        VStack(alignment: .leading, spacing: 10) {
-            if let question = state?.questions.first {
-                line(symbol: "asterisk", title: "Claude needs you", meta: question.project,
-                     tint: night ? tint : K.amber)
+    // MARK: Moving between pages
+
+    /// News may move it; once what moved it has passed, it goes back after a while.
+    private func stateChanged(from old: PocketMacState?, to new: PocketMacState?) {
+        if let page = PocketStandBy.jump(from: old, to: new) {
+            goingBack?.cancel()
+            goingBack = nil
+            if page != position {
+                jumpedTo = page
+                steer(to: page)
             }
-            if let battery = state?.battery {
-                let left = battery.minutesRemaining.map { " · " + PocketPresentation.duration(minutes: $0) + (battery.charging ? " to full" : " left") } ?? ""
-                line(symbol: battery.charging ? "battery.100percent.bolt" : "laptopcomputer",
-                     title: "\(state?.macName ?? "Mac") \(battery.percent)%", meta: (battery.charging ? "charging" : "on battery") + left,
-                     tint: tint)
-            } else {
-                line(symbol: "laptopcomputer", title: state?.macName ?? model.pairing?.macName ?? "Mac",
-                     meta: model.freshness(now: now).isReachable ? "connected" : "not heard from lately", tint: tint)
-            }
-            if let playing = state?.nowPlaying, playing.playing {
-                HStack(spacing: 12) {
-                    Group {
-                        if let artwork = model.mac.artwork {
-                            Image(uiImage: artwork).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "music.note").font(.system(size: 16, weight: .semibold))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity).background(tint.opacity(0.12))
-                        }
-                    }
-                    .frame(width: 42, height: 42)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .saturation(night ? 0 : 1)
-                    .colorMultiply(night ? K.red : .white)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(playing.title).font(K.sans(16, bold: true)).lineLimit(1)
-                        Text(playing.artist).font(K.sans(13)).foregroundStyle(tint.opacity(0.55)).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(tint)
-            }
-            if let coding = state?.coding, coding.seconds > 0 {
-                line(symbol: "chevron.left.forwardslash.chevron.right", title: PocketPresentation.duration(seconds: TimeInterval(coding.seconds)),
-                     meta: "coding today" + (coding.topLanguage.map { " · \($0)" } ?? ""), tint: tint)
-            }
-            if let prayer = state?.nextPrayer, prayer.at > now {
-                line(symbol: "moon.stars", title: "\(prayer.name) \(prayer.at.formatted(date: .omitted, time: .shortened))",
-                     meta: "in " + PocketPresentation.duration(seconds: prayer.at.timeIntervalSince(now)), tint: tint)
-            }
+            return
+        }
+        guard let jumped = jumpedTo else { return }
+        guard PocketStandBy.settled(jumped, state: new) else {
+            goingBack?.cancel()
+            goingBack = nil
+            return
+        }
+        guard goingBack == nil else { return }
+        goingBack = Task {
+            try? await Task.sleep(for: .seconds(PocketStandBy.settleDelay))
+            guard !Task.isCancelled else { return }
+            goingBack = nil
+            guard jumpedTo == jumped, PocketStandBy.settled(jumped, state: model.state) else { return }
+            jumpedTo = nil
+            steer(to: PocketStandBy.start(chosen: chosen,
+                                          pages: PocketStandBy.pages(model.state, batteries: model.batteryItems.count)))
         }
     }
 
-    private func line(symbol: String, title: String, meta: String, tint: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
-                .frame(width: 42, height: 42)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(K.sans(16, bold: true)).lineLimit(1)
-                Text(meta).font(K.mono(11)).foregroundStyle(tint.opacity(0.55)).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(tint)
-        .accessibilityElement(children: .combine)
+    private func steer(to page: PocketStandByPage) {
+        steeredAt = Date()
+        withAnimation(Motion.reveal) { position = page }
+    }
+
+    /// A swipe by hand chooses the page, and ends any move news made.
+    private func swiped(to page: PocketStandByPage?) {
+        guard let page else { return }
+        if let steeredAt, Date().timeIntervalSince(steeredAt) < 1.2 { return }
+        Haptics.select()
+        chosen = page.rawValue
+        jumpedTo = nil
+        goingBack?.cancel()
+        goingBack = nil
     }
 
     private func showChrome() {
@@ -281,6 +285,19 @@ struct StandByView: View {
     }
 }
 
+/// Night: every colour turned to a dim red, as StandBy does.
+private struct NightTint: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .grayscale(on ? 1 : 0)
+            .colorMultiply(on ? Color(red: 0.95, green: 0.16, blue: 0.12) : .white)
+            .opacity(on ? 0.6 : 1)
+            .animation(.easeInOut(duration: 1.5), value: on)
+    }
+}
+
 // MARK: - Settings
 
 /// Settings → StandBy: whether it opens by itself, and a way in by hand.
@@ -295,7 +312,7 @@ struct StandBySettingsSection: View {
                 Row(symbol: "powerplug", title: "Open when charging on its side", meta: "while Pocket is open") {
                     Toggle("Open when charging on its side", isOn: $auto).labelsHidden().tint(K.fg)
                 }
-                Row(symbol: "clock", title: "Open StandBy now", meta: "the clock and your Mac, full screen", divider: false) {
+                Row(symbol: "clock", title: "Open StandBy now", meta: "seven pages, full screen", divider: false) {
                     Button("Open") {
                         dismiss()
                         Task {
@@ -306,7 +323,7 @@ struct StandBySettingsSection: View {
                     .font(K.sans(14, bold: true))
                 }
             }
-            Text("At night the screen turns a dim red. Tap it to show the close button.")
+            Text("Swipe up or down for the clock, music, your Mac, focus, prayer and batteries. At night it turns a dim red. Tap it to show the close button.")
                 .font(K.sans(13)).foregroundStyle(K.faint).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)
         }
