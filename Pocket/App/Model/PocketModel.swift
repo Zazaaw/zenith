@@ -67,6 +67,15 @@ final class PocketModel {
     private(set) var loading = false
     private(set) var relayProblem: String?
     private(set) var wallpaper: UIImage?
+    /// The wrong-password photo the Mac sent, and its hash.
+    private(set) var intruderPhoto: UIImage?
+    private(set) var intruderHash: String?
+    @ObservationIgnored private var fetchingIntruder: String?
+    /// The wrong-password spell the person put away here, by its time.
+    private(set) var dismissedIntruder: Date? = {
+        let stamp = UserDefaults.standard.double(forKey: "pocketDismissedIntruder")
+        return stamp > 0 ? Date(timeIntervalSince1970: stamp) : nil
+    }()
     private(set) var phone: PocketDeviceReport.Device?
     /// The paired Apple Watch's battery, as the Watch app last sent it.
     private(set) var watch: PocketDeviceReport.Device? = WatchBridge.storedWatch()
@@ -354,6 +363,35 @@ final class PocketModel {
             WallpaperCache.clear()
         }
         updateIsland(next.questions)
+        if let hash = next.intruder?.photoHash, hash != intruderHash { fetchIntruder(hash) }
+        if next.intruder == nil, intruderPhoto != nil { intruderPhoto = nil; intruderHash = nil }
+    }
+
+    /// The wrong-password spell to show on Home, unless put away.
+    var intruder: PocketIntruder? {
+        guard let note = state?.intruder else { return nil }
+        if let dismissedIntruder, abs(dismissedIntruder.timeIntervalSince(note.at)) < 1 { return nil }
+        return note
+    }
+
+    func dismissIntruder() {
+        guard let note = state?.intruder else { return }
+        dismissedIntruder = note.at
+        UserDefaults.standard.set(note.at.timeIntervalSince1970, forKey: "pocketDismissedIntruder")
+    }
+
+    private func fetchIntruder(_ hash: String) {
+        guard hash != fetchingIntruder, let pocketLink, let pairing else { return }
+        fetchingIntruder = hash
+        let generation = self.generation
+        Task {
+            let envelope = try? await pocketLink.getBox(pairing.intruderBoxID, as: PocketWallpaper.self)
+            guard generation == self.generation else { return }
+            fetchingIntruder = nil
+            guard let jpeg = envelope?.body.jpeg, !jpeg.isEmpty, let image = UIImage(data: jpeg) else { return }
+            intruderPhoto = image
+            intruderHash = hash
+        }
     }
 
     private func fetchWallpaper(_ hash: String) {

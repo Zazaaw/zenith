@@ -31,6 +31,12 @@ struct HomeView: View {
                 .padding(.top, 14)
                 .opacity(freshness.isReachable ? 1 : 0.6)
                 .animation(Motion.reveal, value: freshness.isReachable)
+            if let intruder = model.intruder {
+                IntruderCard(intruder: intruder, photo: model.intruderPhoto, macName: state?.macName ?? "your Mac",
+                             onDismiss: { withAnimation(Motion.reveal) { model.dismissIntruder() } })
+                    .padding(.horizontal, 20).padding(.top, 14)
+                    .blurFade(index: 5)
+            }
             if let days = model.expiryDaysLeft(now: now) {
                 ExpiryCard(days: days)
                     .padding(.horizontal, 20).padding(.top, 14)
@@ -350,6 +356,59 @@ private struct SummaryCard: View {
 
 /// A free Personal Team signs Pocket for a week; this says when the week is
 /// nearly up, and how to sign it again from the Mac.
+/// Someone typed the wrong password on the Mac's lock screen: how many
+/// times and when, with the photo the Mac took, in red until put away.
+private struct IntruderCard: View {
+    let intruder: PocketIntruder
+    let photo: UIImage?
+    let macName: String
+    let onDismiss: () -> Void
+    @State private var enlarged = false
+
+    var body: some View {
+        let tries = intruder.attempts == 1 ? "1 wrong password" : "\(intruder.attempts) wrong passwords"
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.trianglebadge.exclamationmark.fill")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(K.red)
+                Text("\(Text(tries).foregroundStyle(K.red)) on \(macName).").font(K.sans(16, bold: true))
+                Spacer(minLength: 0)
+                Status(badge: PocketBadge("Locked", .alert))
+            }
+            if let photo {
+                Button { enlarged = true } label: {
+                    Image(uiImage: photo).resizable().scaledToFill()
+                        .frame(maxWidth: .infinity).frame(height: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(K.red.opacity(0.25), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("The photo the Mac took")
+            }
+            HStack {
+                Text(intruder.at.formatted(date: .abbreviated, time: .shortened)).font(K.mono(11)).foregroundStyle(K.muted)
+                Spacer(minLength: 0)
+                Button("Dismiss", action: onDismiss).font(K.sans(13, bold: true)).foregroundStyle(K.muted)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surface(tint: K.red)
+        .fullScreenCover(isPresented: $enlarged) {
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                if let photo { Image(uiImage: photo).resizable().scaledToFit().ignoresSafeArea() }
+                Button { enlarged = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40).background(.white.opacity(0.15), in: Circle())
+                }
+                .padding(20)
+                .accessibilityLabel("Close")
+            }
+        }
+    }
+}
+
 private struct ExpiryCard: View {
     let days: Int
 
