@@ -116,6 +116,9 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     public var remote: PocketRemoteOffer? = nil
     /// The last wrong-password photo on the lock screen; nil when there is none to show.
     public var intruder: PocketIntruder? = nil
+    /// Today's five prayers in order, for StandBy's day line; nil from an
+    /// older Zenith or without a place.
+    public var prayers: [Prayer]? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],

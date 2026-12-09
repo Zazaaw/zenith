@@ -38,6 +38,8 @@ enum PocketTests {
         inputs.locked = true
         inputs.coding = PocketMacState.Coding(seconds: 5_400, goalSeconds: 14_400)
         inputs.nextPrayer = PocketMacState.Prayer(name: "Ashar", at: now.addingTimeInterval(3_600))
+        inputs.prayers = [PocketMacState.Prayer(name: "Zuhur", at: now.addingTimeInterval(-7_200)),
+                          PocketMacState.Prayer(name: "Ashar", at: now.addingTimeInterval(3_600))]
         inputs.sessions = [
             session("a", .waiting(.permission), steps: [
                 ClaudeHooksSupport.Step(id: "1", tool: "Read", target: "Notes.md", phase: .done),
@@ -61,6 +63,9 @@ enum PocketTests {
         suite.expect(shared.macName == "Faiz’s MacBook Pro" && shared.locked && shared.battery?.percent == 62,
                      "the Mac's name, lock and battery travel")
         suite.expect(shared.coding?.seconds == 5_400 && shared.nextPrayer?.name == "Ashar", "coding and prayer travel")
+        suite.expect(shared.prayers?.map(\.name) == ["Zuhur", "Ashar"], "today's prayers travel in order")
+        suite.expect(PocketStateBuilder.state(PocketMacInputs(macName: "Mac"), sharing: PocketSharing(), now: now).prayers == nil,
+                     "no prayers without a place")
         suite.expect(shared.sessions.map(\.status) == [.waiting, .running, .done], "sessions keep their order and status")
         suite.expect(shared.sessions.first?.since == now.addingTimeInterval(-20)
                         && shared.sessions[1].since == now.addingTimeInterval(-300)

@@ -749,9 +749,16 @@ final class PocketService {
                                              languages: [])
         }
         let sky = SkyService.shared
-        if let day = sky.currentDay(now: now), let next = PrayerTimesSupport.next(after: now, in: day.moments) {
-            inputs.nextPrayer = PocketMacState.Prayer(name: sky.name(next.prayer, language: L10n.shared.language),
-                                                      at: next.time)
+        if let day = sky.currentDay(now: now) {
+            let language = L10n.shared.language
+            if let next = PrayerTimesSupport.next(after: now, in: day.moments) {
+                inputs.nextPrayer = PocketMacState.Prayer(name: sky.name(next.prayer, language: language), at: next.time)
+            }
+            if let today = day.today {
+                inputs.prayers = Prayer.obligatory.compactMap { prayer in
+                    today.time(prayer).map { PocketMacState.Prayer(name: sky.name(prayer, language: language), at: $0) }
+                }
+            }
         }
         if sharing.agents { inputs.sessions = ClaudeHooksService.shared.sessions }
         if sharing.nowPlaying { inputs.playback = NotchMusicService.shared.playback.flatMap(PocketStateBuilder.playback) }

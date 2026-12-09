@@ -68,6 +68,8 @@ struct PocketMacInputs: Equatable {
     var awakeEnd: Date?
     var coding: PocketMacState.Coding?
     var nextPrayer: PocketMacState.Prayer?
+    /// Today's five, in order.
+    var prayers: [PocketMacState.Prayer] = []
     var sessions: [ClaudeHooksSupport.Session] = []
     var playback: Playback?
     var accessories: [PocketMacState.Accessory] = []
@@ -86,6 +88,7 @@ enum PocketStateBuilder {
         state.awakeUntil = awakeUntil(active: inputs.awakeActive, end: inputs.awakeEnd)
         state.coding = inputs.coding
         state.nextPrayer = inputs.nextPrayer
+        state.prayers = inputs.prayers.isEmpty ? nil : inputs.prayers
         state.accessories = inputs.accessories
         if sharing.agents {
             let sessions = Array(inputs.sessions.prefix(maximumSessions))
