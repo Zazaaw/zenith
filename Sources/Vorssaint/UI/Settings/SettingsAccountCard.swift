@@ -57,10 +57,11 @@ final class SettingsAccountStore: ObservableObject {
     }
 
     /// The offscreen renders show a fixed placeholder, never the real account.
-    func catalogPose(_ summary: SettingsAccountSummary) {
+    /// Zenith fork: or the catalog's persona (CatalogPersona), with its photo.
+    func catalogPose(_ summary: SettingsAccountSummary, photo: NSImage? = nil) {
         posed = true
         self.summary = summary
-        photo = nil
+        self.photo = photo
     }
 
     private static func read() -> (summary: SettingsAccountSummary, photo: NSImage?) {

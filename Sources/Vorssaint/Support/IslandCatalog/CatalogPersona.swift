@@ -24,6 +24,11 @@ enum CatalogPersona {
     static var isSet: Bool { fullName != nil || photo != nil || wallpaper != nil }
 
     static var firstName: String { fullName?.split(separator: " ").first.map(String.init) ?? "Alex" }
+    /// The persona's phone, for Pocket and Remote.
+    static var iPhone: String { "\(firstName)’s iPhone" }
+    static var settingsAccount: SettingsAccountSummary {
+        fullName.map { SettingsAccountSummary(name: $0, kind: .admin, computer: "MacBook Pro") } ?? .placeholder
+    }
     static var initials: String { fullName.map(ZenithLockScreenInitials.of) ?? "A" }
     /// The menu bar's clock: now, as the lock screen's own clock shows it, for a persona.
     static var menuBarClock: String {

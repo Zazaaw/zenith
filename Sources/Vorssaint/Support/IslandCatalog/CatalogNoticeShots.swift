@@ -124,11 +124,11 @@ extension CatalogShots {
                                           notifications: nil),
                     photo: CatalogPersona.photo, initials: CatalogPersona.initials))
             },
-            burst("burst-remote-status") { .remote(ZenithRemoteBurst(device: "Alex’s iPhone")) },
+            burst("burst-remote-status") { .remote(ZenithRemoteBurst(device: CatalogPersona.iPhone)) },
             burst("burst-welcome-remote") {
-                .welcome(ZenithWelcomeBurst(title: ZenithStrings.lockIsland(.enUS).welcomeBack("Alex"),
-                                            subtitle: RemoteText.welcomeDetail(device: "Alex’s iPhone", seconds: 80 * 60),
-                                            photo: nil, initials: "A"))
+                .welcome(ZenithWelcomeBurst(title: ZenithStrings.lockIsland(.enUS).welcomeBack(CatalogPersona.firstName),
+                                            subtitle: RemoteText.welcomeDetail(device: CatalogPersona.iPhone, seconds: 80 * 60),
+                                            photo: CatalogPersona.photo, initials: CatalogPersona.initials))
             },
             burst("burst-claude") {
                 .agent(ZenithAgentBurst(provider: .claude, title: ZenithStrings.claudeChime(.enUS).needsYou, subtitle: "zenith"))

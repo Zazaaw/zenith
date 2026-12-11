@@ -131,6 +131,14 @@ final class ZenithPreviewWallpaper: ObservableObject {
             }
         }
     }
+
+    #if VORSSAINT_DEVELOPMENT
+    /// Zenith fork: the catalog's wallpaper (CatalogPersona) in place of this
+    /// Mac's, which a render never reads; nil keeps the gradient.
+    func catalogPose(_ image: NSImage?) {
+        self.image = image
+    }
+    #endif
 }
 
 /// A piece of this Mac's desktop: the wallpaper, a menu bar and whatever the

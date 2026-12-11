@@ -243,13 +243,13 @@ extension CatalogSamples {
                                                        tailscale: RemoteTailscale.Status(running: true, host: "studio-mac"),
                                                        host: "studio-mac")
         let log = [
-            RemoteControlService.LogEntry(date: now.addingTimeInterval(-4 * 60), device: "Alex’s iPhone", verb: .status,
+            RemoteControlService.LogEntry(date: now.addingTimeInterval(-4 * 60), device: CatalogPersona.iPhone, verb: .status,
                                           outcome: .done),
-            RemoteControlService.LogEntry(date: now.addingTimeInterval(-38 * 60), device: "Alex’s iPhone", verb: .lock,
+            RemoteControlService.LogEntry(date: now.addingTimeInterval(-38 * 60), device: CatalogPersona.iPhone, verb: .lock,
                                           outcome: .done),
         ]
         RemoteControlService.shared.catalogPose(running: true, readiness: readiness,
-                                                devices: [RemoteDevice(name: "Alex’s iPhone", key: key)], log: log)
+                                                devices: [RemoteDevice(name: CatalogPersona.iPhone, key: key)], log: log)
     }
 }
 

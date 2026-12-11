@@ -20,7 +20,7 @@ extension CatalogShots {
             lockIsland("lock-island-charging") { $0.charging = true; $0.percent = 82 },
             lockIsland("lock-island-focus") { $0.charging = true; $0.percent = 82; $0.focus = "Work" },
             lockIsland("lock-island-farewell", open: true) { $0.moment = .farewell },
-            lockIsland("lock-island-remote") { $0.moment = .remoteLock(device: "Alex’s iPhone") }, // Zenith fork: remote lock
+            lockIsland("lock-island-remote") { $0.moment = .remoteLock(device: CatalogPersona.iPhone) }, // Zenith fork: remote lock
             lockIsland("lock-island-remote-long") { $0.moment = .remoteLock(device: CatalogShots.longDevice) },
             // Zenith fork: unlocked, the welcome grown in the padlock island before the
             // desktop island takes it over, and the bare notch it leaves into.
@@ -135,7 +135,7 @@ enum CatalogMotion {
 
     static let entrances: [Entrance] = [
         Entrance(id: "motion-lock-entrance-farewell", from: "compact-music", open: true) { $0.moment = .farewell },
-        Entrance(id: "motion-lock-entrance-remote", from: "compact-music") { $0.moment = .remoteLock(device: "Alex’s iPhone") },
+        Entrance(id: "motion-lock-entrance-remote", from: "compact-music") { $0.moment = .remoteLock(device: CatalogPersona.iPhone) },
         Entrance(id: "motion-lock-entrance-rest", from: "compact-music") { _ in },
         // Zenith fork: as the Mac locks now, from the bare notch, whatever face unlock shows.
         Entrance(id: "motion-lock-entrance-notch-farewell", from: "lock-island-bare", open: true) { $0.moment = .farewell },
