@@ -28,7 +28,7 @@ enum CatalogShots {
         return values
     }()
 
-    static var all: [CatalogShot] { closed + compact + notices + pages + home + interactions + lockScreens + lockIslands }
+    static var all: [CatalogShot] { closed + compact + notices + pages + home + interactions + lockScreens + lockIslands + persona }
 
     // MARK: Geometry
 

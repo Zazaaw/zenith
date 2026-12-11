@@ -354,8 +354,11 @@ enum CatalogSamples {
         }
     }
 
+    /// The wallpaper: a persona's own (CatalogPersona), else the made-up one.
+    static var wallpaper: NSImage { CatalogPersona.wallpaper ?? madeUpWallpaper }
+
     /// A calm made-up wallpaper: a dusk sky over two soft hills.
-    static let wallpaper: NSImage = NSImage(size: NSSize(width: 1600, height: 1000), flipped: false) { rect in
+    static let madeUpWallpaper: NSImage = NSImage(size: NSSize(width: 1600, height: 1000), flipped: false) { rect in
         NSGradient(colors: [NSColor(srgbRed: 0.98, green: 0.72, blue: 0.55, alpha: 1),
                             NSColor(srgbRed: 0.62, green: 0.48, blue: 0.72, alpha: 1),
                             NSColor(srgbRed: 0.16, green: 0.2, blue: 0.42, alpha: 1)])?.draw(in: rect, angle: 90)

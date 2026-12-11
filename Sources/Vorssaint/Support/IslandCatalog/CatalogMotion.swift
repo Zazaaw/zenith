@@ -41,7 +41,8 @@ extension CatalogShots {
 
     /// Zenith fork: the welcome as the padlock island grows it on unlocking.
     static var lockWelcome: ZenithWelcomeBurst {
-        ZenithWelcomeBurst(title: "Welcome back, Alex", subtitle: "Locked for 2h 14m", photo: nil, initials: "A")
+        ZenithWelcomeBurst(title: "Welcome back, \(CatalogPersona.firstName)", subtitle: "Locked for 2h 14m",
+                           photo: CatalogPersona.photo, initials: CatalogPersona.initials)
     }
 
     /// `frozen` draws the island that far into its entrance from `entrance`, still.
@@ -60,7 +61,7 @@ extension CatalogShots {
             model.gates.music = true
             model.padlockOpen = open
             let island = ZenithLockIslandModel()
-            island.firstName = "Alex"
+            island.firstName = CatalogPersona.firstName
             pose(island)
             island.entrance = entrance
             let view = ZenithLockScreenIsland(model: model, island: island, size: surface.size, cameraWidth: camera.width,
@@ -145,6 +146,9 @@ enum CatalogMotion {
     /// band of the sample wallpaper (under the sample menu bar off the lock
     /// screen), as wide as the README's island pictures, for its GIFs.
     static let overWallpaper = ProcessInfo.processInfo.environment["ZENITH_MOTION_BACKDROP"] == "wallpaper"
+    /// `ZENITH_MOTION_BACKDROP=clear` leaves the frames transparent around the
+    /// island, to lay over a whole screen (CatalogPersona's).
+    static let overNothing = ProcessInfo.processInfo.environment["ZENITH_MOTION_BACKDROP"] == "clear"
     /// The band's height in points, at least; `ZENITH_MOTION_HEIGHT`, so
     /// sequences cut into one GIF share it.
     static let bandHeight = ProcessInfo.processInfo.environment["ZENITH_MOTION_HEIGHT"].flatMap(Double.init) ?? 0
@@ -329,7 +333,7 @@ enum CatalogMotion {
                 context.scaleBy(x: 1, y: -1)
                 context.draw(wallpaper, in: CGRect(origin: .zero, size: canvas))
                 context.restoreGState()
-            } else {
+            } else if !overNothing {
                 context.setFillColor(CGColor(red: 0.42, green: 0.45, blue: 0.5, alpha: 1))
                 context.fill(CGRect(origin: .zero, size: canvas))
             }

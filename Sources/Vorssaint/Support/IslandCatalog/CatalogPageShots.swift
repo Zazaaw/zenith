@@ -196,7 +196,7 @@ extension CatalogShots {
             CatalogSamples.music()
             ZenithLockScreenPreviewAssets.shared.catalogPose(
                 wallpaper: CatalogSamples.wallpaper,
-                account: ZenithLockScreenAccount(name: "Satu Visual", device: "MacBook Pro", photo: nil))
+                account: CatalogPersona.account)
         }, settle: 1.5) {
             let canvas = ZenithLockScreenPreviewAssets.screenSize
             let width: CGFloat = 1440

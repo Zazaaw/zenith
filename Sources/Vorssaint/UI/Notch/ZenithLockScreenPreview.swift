@@ -37,6 +37,9 @@ struct ZenithLockScreenPreview: View {
     let mode: ZenithLockScreenPreviewMode
     var highlight: ZenithLockScreenPreviewPart? = nil
     var onSelect: (ZenithLockScreenPreviewPart) -> Void = { _ in }
+    /// The bare screen, square and without the island, for the catalog to
+    /// lay the island's own motion over.
+    var bare = false
     @StateObject private var settings = ZenithLockScreenPreviewSettings()
     @ObservedObject private var assets = ZenithLockScreenPreviewAssets.shared
     @ObservedObject private var l10n = L10n.shared
@@ -55,8 +58,8 @@ struct ZenithLockScreenPreview: View {
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
         .aspectRatio(canvas.width / canvas.height, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: bare ? 0 : 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(bare ? 0 : 0.08), lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ZenithStrings.lockScreenV2(l10n.language).preview)
         .onAppear { assets.load() }
@@ -81,10 +84,10 @@ struct ZenithLockScreenPreview: View {
             if mode == .full, gates.full {
                 full(gates: gates, playback: playback, canvas: canvas)
             } else {
-                ZenithLockScreenPreviewChrome(canvas: canvas, account: assets.account)
+                ZenithLockScreenPreviewChrome(canvas: canvas, account: assets.account, system: bare)
                 minimal(gates: gates, playback: playback, canvas: canvas)
             }
-            ZenithLockScreenPreviewIsland(canvas: canvas, notch: assets.notch)
+            if !bare { ZenithLockScreenPreviewIsland(canvas: canvas, notch: assets.notch) }
         }
         .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)
         .overlayPreferenceValue(ZenithLockScreenPartBounds.self) { bounds in
@@ -341,19 +344,39 @@ final class ZenithLockScreenPreviewAssets: ObservableObject {
 struct ZenithLockScreenPreviewChrome: View {
     let canvas: CGSize
     let account: ZenithLockScreenAccount
+    /// Closer to the system's own, for the catalog's bare screen: the short
+    /// date, a glassy clock, and the Touch ID hint for the password field.
+    var system = false
+    @Environment(\.locale) private var locale
+
+    /// The system's lock screen date, as "Fri 11 Dec".
+    private static func systemDate(_ date: Date, locale: Locale) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.setLocalizedDateFormatFromTemplate("EEE d MMM")
+        return formatter.string(from: date).replacingOccurrences(of: ",", with: "")
+    }
 
     var body: some View {
         let clockBottom = NotchLockScreenLayout.clockBottom(screenHeight: canvas.height)
         ZStack(alignment: .top) {
             TimelineView(.everyMinute) { context in
                 VStack(spacing: 0) {
-                    Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                    Group {
+                        if system {
+                            Text(verbatim: Self.systemDate(context.date, locale: locale))
+                        } else {
+                            Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                        }
+                    }
                         .font(.system(size: (clockBottom * 0.105).rounded(), weight: .semibold))
                         .foregroundStyle(.white.opacity(0.9))
                     Text(context.date, format: Date.FormatStyle(date: .omitted, time: .shortened))
                         .font(.system(size: (clockBottom * 0.48).rounded(), weight: .bold))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.88))
+                        .foregroundStyle(system ? AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.96), .white.opacity(0.72)],
+                                                                               startPoint: .top, endPoint: .bottom))
+                                                : AnyShapeStyle(.white.opacity(0.88)))
                 }
                 .lineLimit(1)
                 .fixedSize()
@@ -386,12 +409,19 @@ struct ZenithLockScreenPreviewChrome: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            Capsule()
-                .fill(.white.opacity(0.22))
-                .frame(width: 168, height: 28)
-                .overlay(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.55)).frame(width: 1.5, height: 15).padding(.leading, 12)
-                }
+            if system {
+                Text(verbatim: "Touch ID or Enter Password")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(.top, 6)
+            } else {
+                Capsule()
+                    .fill(.white.opacity(0.22))
+                    .frame(width: 168, height: 28)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.55)).frame(width: 1.5, height: 15).padding(.leading, 12)
+                    }
+            }
         }
     }
 }

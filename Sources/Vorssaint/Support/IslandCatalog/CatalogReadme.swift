@@ -300,7 +300,7 @@ struct CatalogMenuBar: View {
                 Image(systemName: "wifi")
                 Image(systemName: "magnifyingglass")
                 Image(systemName: "switch.2")
-                Text(verbatim: "Mon Nov 23  9:41 AM")
+                Text(verbatim: CatalogPersona.menuBarClock)
             }
             .padding(.trailing, 16)
         }

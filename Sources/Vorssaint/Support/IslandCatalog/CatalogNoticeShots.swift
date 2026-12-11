@@ -119,10 +119,10 @@ extension CatalogShots {
             burst("burst-welcome") {
                 let text = ZenithStrings.lockIsland(.enUS)
                 return .welcome(ZenithWelcomeBurst(
-                    title: text.welcomeBack("Alex"),
+                    title: text.welcomeBack(CatalogPersona.firstName),
                     subtitle: text.detail(duration: ZenithLockIsland.duration(2 * 3_600 + 14 * 60, locale: Locale(identifier: "en_US")),
                                           notifications: nil),
-                    photo: nil, initials: "A"))
+                    photo: CatalogPersona.photo, initials: CatalogPersona.initials))
             },
             burst("burst-remote-status") { .remote(ZenithRemoteBurst(device: "Alex’s iPhone")) },
             burst("burst-welcome-remote") {
