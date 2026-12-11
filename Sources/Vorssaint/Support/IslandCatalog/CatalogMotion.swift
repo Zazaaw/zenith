@@ -113,6 +113,13 @@ enum CatalogMotion {
         Sequence(id: "motion-burst-close", from: "burst-prayer", to: "closed-idle"),
         Sequence(id: "motion-charging", from: "closed-idle", to: "burst-charging"),
         Sequence(id: "motion-charging-close", from: "burst-charging", to: "closed-idle"),
+        // Zenith fork: the way back from System, and the agent burst opened into
+        // its page, so the site's clips run as one loop.
+        Sequence(id: "motion-system-home", from: "page-system", to: "page-home"),
+        Sequence(id: "motion-claude-agents", from: "burst-claude", to: "page-agents"),
+        Sequence(id: "motion-agents-close", from: "page-agents", to: "closed-idle"),
+        Sequence(id: "motion-cpu-hog", from: "closed-idle", to: "capsule-cpu-hog"),
+        Sequence(id: "motion-cpu-hog-close", from: "capsule-cpu-hog", to: "closed-idle"),
     ]
 
     /// Zenith fork: the padlock island's own entrance as the Mac locks, drawn
