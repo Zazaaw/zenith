@@ -2638,10 +2638,15 @@ def main():
           + "var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?\n"
           + "var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]\n"
           + "var aliasWork: DispatchWorkItem?\nvar lastAliasRequest: TimeInterval = 0\n"
-          + "var session: Session?\nvar importPanel: Panel?\nvar loads: [NotchMusicIdentity] = []\n"
+          + "var session: Session?\nvar importPanel: Panel?\n"
+          # Zenith fork: the island and Desktop Widgets each want lyrics on their own.
+          + "var islandWants = false\nvar desktopWants = false\n"
+          + "var active: Bool { NotchLyricsSupport.isEnabled() || (desktopWants && NotchLyricsSupport.desktopEnabled()) }\nvar loads: [NotchMusicIdentity] = []\n"
           + "func load(_ track: NotchMusicIdentity) { loads.append(track); state = .loading; session = Session() }\n"
           + declaration(lyrics, "    func update(playback:")
           + declaration(lyrics, "    func playbackChanged(")
+          + declaration(lyrics, "    func setDesktopWants(")  # Zenith fork
+          + declaration(lyrics, "    private func refresh(")  # Zenith fork
           + declaration(lyrics, "    func hide()")
           + declaration(lyrics, "    func stop()")
           + declaration(lyrics, "    private func cancel()")
@@ -2657,8 +2662,13 @@ def main():
           + "var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]\n"
           + "var aliasWork: DispatchWorkItem?\nvar lastAliasRequest: TimeInterval = 0\n"
           + "var session: Session?\nvar importPanel: Panel?\n"
+          # Zenith fork: the island and Desktop Widgets each want lyrics on their own.
+          + "var islandWants = false\nvar desktopWants = false\n"
+          + "var active: Bool { NotchLyricsSupport.isEnabled() || (desktopWants && NotchLyricsSupport.desktopEnabled()) }\n"
           + declaration(lyrics, "    func update(playback:")
           + declaration(lyrics, "    func playbackChanged(")
+          + declaration(lyrics, "    func setDesktopWants(")  # Zenith fork
+          + declaration(lyrics, "    private func refresh(")  # Zenith fork
           + declaration(lyrics, "    func retry()")
           + declaration(lyrics, "    func hide()")
           + declaration(lyrics, "    func stop()")
@@ -2706,6 +2716,8 @@ def main():
           + "func disconnect() { endPlaybackGap(); generation = UUID(); commandWriter.stop(); process = nil; input = nil; playback = nil }\n"
           + declaration(music, "    func start()")
           + declaration(music, "    func stop()")
+          + "var desktopHold = false\n"  # Zenith fork: Desktop Widgets
+          + declaration(music, "    private func halt()").replace("private func", "func", 1)  # Zenith fork
           + declaration(music, "    private func connectionEnded()").replace("private func", "func", 1)
             .replace("ProcessInfo.processInfo.systemUptime", "uptime")
           + declaration(music, "    private func restoreSource()").replace("private func", "func", 1)

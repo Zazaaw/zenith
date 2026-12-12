@@ -205,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         PrivacyBlurService.launch() // Zenith fork: Privacy, nothing watched while it is off
         LidFoldService.launch() // Zenith fork: Lid Fold, the sensor only while it is on, capture only while folding
         LocalSendService.launch() // Zenith fork: nothing listens or announces while it is off
+        DesktopWidgetsService.launch() // Zenith fork: no window and no data source while it is off
         if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
             MaxCapacityProbe.shared.refreshIfStale()
         }

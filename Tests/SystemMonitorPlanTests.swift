@@ -12,6 +12,7 @@ enum SystemMonitorPlanTests {
         var notchDetailNeeds = SystemMonitorPanelNeeds.none
         var lockScreenNeeds = SystemMonitorPanelNeeds.none // Zenith fork
         var pocketNeeds = SystemMonitorPanelNeeds.none // Zenith fork: Zenith Pocket
+        var desktopNeeds = SystemMonitorPanelNeeds.none // Zenith fork: Desktop Widgets
         var fullMonitorVisible = false
         var notchVisible = false
         var notchAccessoryMonitoring = false

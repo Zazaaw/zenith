@@ -279,6 +279,8 @@ enum OrbitSeedIcons {
         OrbitIcon(name: "Shelf", group: "Everyday", compact: "tray.full.fill", tint: [Color(red: 0.35, green: 0.65, blue: 1), Color(red: 0.12, green: 0.35, blue: 0.9)], art: AnyView(OrbitShelfArt())),
         OrbitIcon(name: "Pocket", group: "Devices", compact: "iphone", tint: [Color(red: 0.2, green: 0.9, blue: 0.75), Color(red: 0.1, green: 0.4, blue: 0.75)], art: AnyView(OrbitPocketArt())),
         OrbitIcon(name: "Focus Timer", group: "Island", compact: "timer", tint: [Color(red: 0.6, green: 0.45, blue: 1), Color(red: 0.95, green: 0.35, blue: 0.75)], art: AnyView(OrbitHourglassArt())),
+        OrbitIcon(name: "Desktop Widgets", group: "Everyday", compact: "widget.small", tint: [Color(red: 1, green: 0.7, blue: 0.45), Color(red: 0.85, green: 0.3, blue: 0.6)],
+                  art: AnyView(OrbitGlossy(symbol: "widget.small", colors: [Color(red: 1, green: 0.7, blue: 0.45), Color(red: 0.85, green: 0.3, blue: 0.6)], size: 48))),
         OrbitIcon(name: "Lid Fold", group: "System", compact: "laptopcomputer", tint: [Color(red: 0.5, green: 0.45, blue: 1), Color(red: 1, green: 0.45, blue: 0.55)], art: AnyView(OrbitLaptopArt())),
         OrbitIcon(name: "Fan Control", group: "System", compact: "fan.fill", tint: [Color(red: 0.5, green: 0.95, blue: 1), Color(red: 0.1, green: 0.55, blue: 0.95)], art: AnyView(OrbitFanArt())),
         OrbitIcon(name: "Clipboard", group: "Everyday", compact: "list.clipboard.fill", tint: [Color(red: 1, green: 0.85, blue: 0.5), Color(red: 0.95, green: 0.55, blue: 0.2)],

@@ -94,7 +94,8 @@ enum OrbitCatalog {
                                         .appLock, // Zenith fork: App Lock
                                         .privacyBlur, // Zenith fork: Privacy
                                         .lidFold, // Zenith fork: Lid Fold
-                                        .localSend] // Zenith fork: LocalSend
+                                        .localSend, // Zenith fork: LocalSend
+                                        .desktopWidgets] // Zenith fork: Desktop Widgets
 
     /// Every item: the hub's features in their catalog order, then the pages.
     static let items: [OrbitItem] = AppFeature.allCases.map(item(for:)) + pages.compactMap(item(for:))
@@ -178,6 +179,10 @@ enum OrbitCatalog {
         case .localSend:
             return OrbitItem(id: .page(page), iconName: "LocalSend", category: .files,
                              switchKey: LocalSendDefaults.enabled)
+        // Zenith fork: Desktop Widgets, beside the wallpaper they sit on.
+        case .desktopWidgets:
+            return OrbitItem(id: .page(page), iconName: "Desktop Widgets", category: .productivity,
+                             switchKey: DesktopWidgetsDefaults.enabled)
         default:
             return nil
         }

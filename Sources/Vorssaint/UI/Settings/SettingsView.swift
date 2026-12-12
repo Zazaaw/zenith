@@ -141,7 +141,8 @@ struct SettingsView: View {
                                             .appLock, // Zenith fork: App Lock
                                             .privacyBlur, // Zenith fork: Privacy
                                             .lidFold, // Zenith fork: Lid Fold
-                                            .localSend] // Zenith fork: LocalSend
+                                            .localSend, // Zenith fork: LocalSend
+                                            .desktopWidgets] // Zenith fork: Desktop Widgets
         if ownHeader.contains(router.page) { return nil }
         if router.page == .translate { return nil } // Zenith fork: Translate opens with its own header
         // Zenith fork: the Everyday pages open with their own hero.
@@ -224,6 +225,7 @@ struct SettingsView: View {
         case .privacyBlur: PrivacyBlurSettingsPage() // Zenith fork: Privacy
         case .lidFold: LidFoldSettingsPage() // Zenith fork
         case .localSend: LocalSendSettingsPage() // Zenith fork
+        case .desktopWidgets: DesktopWidgetsSettingsPage() // Zenith fork
         case .volumeMixer: VolumeMixerSettingsPage() // Zenith fork: the sound tools, a page each
         case .soundOutput: SoundOutputSettingsPage()
         case .musicBlocker: MusicBlockerSettingsPage()

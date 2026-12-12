@@ -57,6 +57,7 @@ enum SettingsSidebarGroup: Int, CaseIterable, Identifiable {
         case .notch, .lockScreen: return .island // Zenith fork: the island's modules are tiles on its page
         case .clipboard, .finderTools, .shelf, .media, .urlCleaner, .textSnippets: return .everyday
         case .quickLauncher, .quickToggles, .quitApps, .cleaningMode, .wallpaper, .scratchpad: return .everyday
+        case .desktopWidgets: return .everyday // Zenith fork: beside the wallpaper
         case .screenshot, .screenRecording, .textCapture, .colorPicker, .cameraPreview: return .capture
         case .volumeMixer, .soundOutput, .musicBlocker, .micMute: return .sound
         case .switcher, .dock, .spaces, .windowLayout, .autoQuit, .quitProtection, .workspaces, .radialMenu: return .windows

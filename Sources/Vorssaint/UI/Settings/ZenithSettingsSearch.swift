@@ -40,6 +40,7 @@ enum ZenithSettingsSearch {
         .page(.privacyBlur): PrivacyBlurSearch.aliases, // Zenith fork: Privacy
         .page(.lidFold): LidFoldSearch.aliases, // Zenith fork: Lid Fold
         .page(.localSend): LocalSendSearch.aliases, // Zenith fork: LocalSend
+        .page(.desktopWidgets): DesktopWidgetsSearch.aliases, // Zenith fork: Desktop Widgets
         .page(.finderTools): ["finder", "cut paste", "cut and paste", "potong tempel", "pindah file", "rename",
                               "ganti nama", "F2", "dmg", "disk image", "install app", "pasang aplikasi"],
         // The sound and capture tools' own pages.
@@ -94,6 +95,7 @@ enum ZenithSettingsSearch {
         let privacyBlur = ZenithStrings.privacyBlur(language) // Privacy
         let lidFold = ZenithStrings.lidFold(language) // Lid Fold
         let localSend = ZenithStrings.localSend(language) // LocalSend
+        let desktop = ZenithStrings.desktopWidgets(language) // Desktop Widgets
         let appearance = ZenithStrings.appearancePage(language) // Appearance
         let theme = FeatureStrings.appearance(language) // its Theme keeps General's localized words
         let general = FeatureStrings.generalSettings(language)
@@ -335,6 +337,15 @@ enum ZenithSettingsSearch {
             page(.zenithLidFoldMore, title: lidFold.refocus, icon: "scope",
                  keywords: [lidFold.shade, lidFold.refocusInfo],
                  aliases: ["edge shadow", "sharpen", "focus", "bayangan tepi", "pertajam", "fokus lagi"]),
+            // Desktop Widgets: the switch, the widgets, the layout and behavior.
+            page(.zenithDesktopWidgets, title: desktop.enable, icon: "widget.small",
+                 keywords: [desktop.title, desktop.subtitle], aliases: DesktopWidgetsSearch.aliases),
+            page(.zenithDesktopWidgetsList, title: desktop.widgets, icon: "square.grid.2x2",
+                 keywords: DesktopWidgetKind.allCases.map(desktop.name), aliases: ["pilih widget"]),
+            page(.zenithDesktopWidgetsLayout, title: desktop.arrange, icon: "hand.draw",
+                 keywords: [desktop.layout, desktop.size, desktop.reset], aliases: ["atur widget", "geser widget"]),
+            page(.zenithDesktopWidgetsBehavior, title: desktop.hideIdle, icon: "music.note",
+                 keywords: [desktop.behavior, desktop.lyricsOnline], aliases: ["sembunyikan widget"]),
             // LocalSend: the switch, this Mac, receiving and sending.
             page(.zenithLocalSend, title: localSend.enable, icon: "paperplane",
                  keywords: [localSend.title, localSend.subtitle], aliases: LocalSendSearch.aliases),

@@ -16,6 +16,13 @@ final class NotchLyricsService: ObservableObject {
     private var session: URLSession?
     private var generation = UUID()
     private var visible = false
+    /// Zenith fork: two viewers, each with its own say. The island (or the
+    /// lock screen) asks through `update`/`hide`, Desktop Widgets through
+    /// `setDesktopWants`; lyrics load while either wants them, so the island
+    /// closing its music page doesn't blank the desktop's lyric.
+    private var islandWants = false
+    private(set) var desktopWants = false
+    private var active: Bool { NotchLyricsSupport.isEnabled() || (desktopWants && NotchLyricsSupport.desktopEnabled()) }
     private var online = false
     private var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?
     private var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]
@@ -27,9 +34,20 @@ final class NotchLyricsService: ObservableObject {
     private init() {}
 
     func update(playback: NotchPlayback?, visible: Bool) {
-        guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        islandWants = visible // Zenith fork
+        refresh(playback)
+    }
+
+    /// Zenith fork: Desktop Widgets show the lyric while they're on.
+    func setDesktopWants(_ on: Bool, playback: NotchPlayback?) {
+        desktopWants = on
+        refresh(playback)
+    }
+
+    private func refresh(_ playback: NotchPlayback?) { // Zenith fork: update's body, for both viewers
+        guard active else { stop(); return }
         let next = playback.map(NotchMusicIdentity.init)
-        let wanted = visible && next != nil
+        let wanted = (islandWants || desktopWants) && next != nil
         let online = NotchLyricsSupport.onlineEnabled()
         let changedTrack = next != nil && next != track
         guard changedTrack || wanted != self.visible || online != self.online else { return }
@@ -46,16 +64,15 @@ final class NotchLyricsService: ObservableObject {
     /// Called for actual adapter metadata, including an explicit empty snapshot.
     /// A hidden view supplies no such evidence and must not discard an import.
     func playbackChanged(_ playback: NotchPlayback?) {
-        guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        guard active else { stop(); return } // Zenith fork: either viewer
         let next = playback.map(NotchMusicIdentity.init)
         guard next != track else { return }
-        let wasVisible = visible
         cancel()
         memory.select(next)
         settledAttempt = nil
         visible = false
         state = .idle
-        if let playback { update(playback: playback, visible: wasVisible) }
+        if let playback { refresh(playback) } // Zenith fork: the viewers' wishes carry over
     }
 
     func retry() {
@@ -73,9 +90,11 @@ final class NotchLyricsService: ObservableObject {
     func resetOffset() { memory.resetOffset() }
 
     func hide() {
+        islandWants = false // Zenith fork
+        guard !desktopWants else { return } // Zenith fork: the desktop still shows it
         cancel()
         visible = false
-        if !NotchLyricsSupport.isEnabled() {
+        if !active { // Zenith fork
             memory.clear()
             settledAttempt = nil
             artistCache.removeAll()
@@ -84,6 +103,9 @@ final class NotchLyricsService: ObservableObject {
     }
 
     func stop() {
+        islandWants = false // Zenith fork
+        // Zenith fork: the island turning its lyrics off leaves the desktop's.
+        if desktopWants && NotchLyricsSupport.desktopEnabled() { return }
         cancel()
         visible = false
         online = false

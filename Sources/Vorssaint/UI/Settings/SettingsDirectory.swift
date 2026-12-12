@@ -606,6 +606,9 @@ enum SettingsDirectory {
                 SettingsDirectoryItem(page: .wallpaper, title: FeatureStrings.wallpaper(language).pageTitle,
                                       icon: "photo",
                                       featureKeywords: [(.wallpaper, [FeatureStrings.wallpaper(language).applyAllDisplays])]),
+                // Zenith fork: Desktop Widgets, a page of its own beside Wallpaper (no hub feature).
+                SettingsDirectoryItem(page: .desktopWidgets, title: ZenithStrings.desktopWidgets(language).title,
+                                      icon: "widget.small", keywords: DesktopWidgetsSearch.keywords(language)),
                 SettingsDirectoryItem(page: .scratchpad, title: FeatureStrings.scratchpad(language).pageTitle,
                                       icon: "note.text",
                                       featureKeywords: [(.scratchpad, [FeatureStrings.scratchpad(language).retentionTitle,

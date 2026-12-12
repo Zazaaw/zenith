@@ -98,11 +98,22 @@ final class NotchMusicService: ObservableObject {
         return [script.path, library.path]
     }
 
+    /// Zenith fork: Desktop Widgets show what's playing on the desktop, so
+    /// while they hold the adapter, the island's and lock screen's `stop()`
+    /// leave it running. Releasing hands the decision back to the island.
+    private(set) var desktopHold = false
+
+    func setDesktopHold(_ on: Bool) {
+        guard on != desktopHold else { return }
+        desktopHold = on
+        if on { start() } else { halt(); NotchService.shared.resyncVisibleConsumers() }
+    }
+
     func start() {
         let includeOtherPlayers = UserDefaults.standard.bool(forKey: DefaultsKey.notchIncludeOtherPlayers)
         if wantsPlayback {
             guard self.includeOtherPlayers != includeOtherPlayers else { return }
-            stop()
+            halt() // Zenith fork: a restart, which a desktop hold must not block
         }
         self.includeOtherPlayers = includeOtherPlayers
         wantsPlayback = true
@@ -374,6 +385,11 @@ final class NotchMusicService: ObservableObject {
     }
 
     func stop() {
+        guard !desktopHold else { return } // Zenith fork: Desktop Widgets still show it
+        halt()
+    }
+
+    private func halt() { // Zenith fork: stop(), minus the desktop hold
         wantsPlayback = false
         awaitingPlayback = false
         restartWork?.cancel()

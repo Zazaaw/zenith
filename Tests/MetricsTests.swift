@@ -336,6 +336,7 @@ struct MetricsTests {
             ("calculator", { CalculatorTests.run(suite) }), // Zenith fork: the parser, evaluator, format and history
             ("app-lock", { AppLockTests.run(suite) }), // Zenith fork: when an app is covered, how an unlock ends
             ("privacy-blur", { PrivacyBlurTests.run(suite) }), // Zenith fork: regions, reveal, placement, auto-on
+            ("desktop-widgets", { DesktopWidgetsTests.run(suite) }), // Zenith fork: preferences, placement, words, registries
             ("lid-fold", { LidFoldTests.run(suite) }), // Zenith fork: the sensor reports, the motion, safety and capture timing
         ]
         var selected = Set<String>()

@@ -265,6 +265,7 @@ struct ZenithOrbitStrings {
         case .privacyBlur: return "Privacy Blur" // Zenith fork: Privacy
         case .lidFold: return "Lid Fold" // Zenith fork: the desktop folds with the lid
         case .localSend: return "LocalSend" // Zenith fork
+        case .desktopWidgets: return "Desktop Widgets" // Zenith fork
         default: return ""
         }
     }
@@ -287,6 +288,7 @@ struct ZenithOrbitStrings {
         case .privacyBlur: return "Frost your chats from people looking at the screen" // Zenith fork: Privacy
         case .lidFold: return "Your desktop folds away softly as the lid closes" // Zenith fork
         case .localSend: return "Swap files with Android phones and PCs on your Wi‑Fi" // Zenith fork
+        case .desktopWidgets: return "Lyrics, a big clock and more, live on your desktop" // Zenith fork
         default: return ""
         }
     }

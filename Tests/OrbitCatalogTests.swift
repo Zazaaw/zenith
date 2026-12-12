@@ -32,7 +32,8 @@ enum OrbitCatalogTests {
                                     .removeBackground, .emojiPicker, .calculator, // Orbit wave 2
                                     .appLock, // App Lock
                                     .privacyBlur, // Privacy
-                                    .lidFold, .localSend] && pages.count == 16, // Lid Fold, LocalSend
+                                    .lidFold, .localSend, // Lid Fold, LocalSend
+                                    .desktopWidgets] && pages.count == 17, // Desktop Widgets
                      "every Zenith page appears exactly once: \(pages)")
         suite.expect(items.count == AppFeature.allCases.count + pages.count,
                      "Orbit lists the hub's features and Zenith's pages, nothing else")

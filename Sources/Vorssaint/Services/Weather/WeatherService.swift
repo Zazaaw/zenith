@@ -44,7 +44,8 @@ final class WeatherService: NSObject, ObservableObject {
     /// The lock screen shows the weather, or the home page's widget does.
     private var lockShowing = false
     private var homeShowing = false
-    private var showing: Bool { lockShowing || homeShowing }
+    private var desktopShowing = false // Zenith fork: Desktop Widgets
+    private var showing: Bool { lockShowing || homeShowing || desktopShowing }
 
     private override init() {
         super.init()
@@ -120,6 +121,18 @@ final class WeatherService: NSObject, ObservableObject {
 
     func homeHidden() {
         homeShowing = false
+        pauseIfHidden()
+    }
+
+    /// Zenith fork: the desktop's weather widget, for as long as it is on.
+    /// Never asks for access, like the home page.
+    func desktopShown() {
+        desktopShowing = true
+        resume()
+    }
+
+    func desktopHidden() {
+        desktopShowing = false
         pauseIfHidden()
     }
 

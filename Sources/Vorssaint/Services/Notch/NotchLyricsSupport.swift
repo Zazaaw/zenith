@@ -122,8 +122,15 @@ enum NotchLyricsSupport {
             && NotchSupport.modules(in: defaults).contains(.music)
     }
 
+    /// Zenith fork: the desktop's Lyrics widget is on (Desktop Widgets). It
+    /// shares the island's lyrics, offset and consent to look them up online.
+    static func desktopEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        DesktopWidgetsSettings.shows(.lyrics, in: defaults)
+    }
+
     static func onlineEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchLyricsOnline)
+        (isEnabled(in: defaults) || desktopEnabled(in: defaults)) // Zenith fork: either viewer
+            && defaults.bool(forKey: DefaultsKey.notchLyricsOnline)
     }
 
     static func lookupURL(for track: NotchMusicIdentity) -> URL? {

@@ -783,6 +783,9 @@ if (( TEST )); then
         # Zenith fork: Lid Fold's sensor reports, motion, safety and capture timing, and its words.
         Sources/Vorssaint/Services/LidFold/LidFoldSupport.swift
         Sources/Vorssaint/Core/ZenithLidFoldStrings.swift
+        # Zenith fork: Desktop Widgets' preferences, placement and words.
+        Sources/Vorssaint/Services/DesktopWidgets/DesktopWidgetsSupport.swift
+        Sources/Vorssaint/Core/ZenithDesktopWidgetsStrings.swift
         # Zenith fork: LocalSend's protocol, transfers on the loopback, identity and words.
         Sources/Vorssaint/Services/LocalSend/LocalSendSupport.swift
         Sources/Vorssaint/Services/LocalSend/LocalSendHTTPSupport.swift

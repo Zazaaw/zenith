@@ -34,6 +34,7 @@ enum SettingsPage: Hashable, CaseIterable {
     case appLock // Zenith fork: App Lock, in the Privacy group
     case lidFold // Zenith fork: the desktop folds away as the lid closes, in the System group
     case localSend // Zenith fork: files with phones and PCs nearby, in the Devices group
+    case desktopWidgets // Zenith fork: live widgets on the desktop, in the Everyday group
 }
 
 /// Stable, non-localized identities for destinations inside shared Settings
@@ -112,6 +113,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
          zenithPrivacyBlurKeys, zenithPrivacyBlurSharing
     case zenithLidFold, zenithLidFoldLid, zenithLidFoldLook, zenithLidFoldMore // Zenith fork: Lid Fold
     case zenithLocalSend, zenithLocalSendThisMac, zenithLocalSendReceiving, zenithLocalSendSending // Zenith fork
+    case zenithDesktopWidgets, zenithDesktopWidgetsList, zenithDesktopWidgetsLayout, zenithDesktopWidgetsBehavior // Zenith fork
 
     var page: SettingsPage {
         switch self {
@@ -170,6 +172,8 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .zenithLidFold, .zenithLidFoldLid, .zenithLidFoldLook, .zenithLidFoldMore: return .lidFold // Zenith fork
         case .zenithLocalSend, .zenithLocalSendThisMac, .zenithLocalSendReceiving,
              .zenithLocalSendSending: return .localSend // Zenith fork
+        case .zenithDesktopWidgets, .zenithDesktopWidgetsList, .zenithDesktopWidgetsLayout,
+             .zenithDesktopWidgetsBehavior: return .desktopWidgets // Zenith fork
         case .zenithAppearanceTheme, .zenithAppearanceMotion, .zenithAppearanceGlass, .zenithAppearanceBattery: return .appearance
         case .zenithDropZones, .zenithWatermark: return .shelf
         case .zenithDesignOverlay, .zenithBeautify: return .screenshot
@@ -690,7 +694,8 @@ enum FeatureVisibilitySupport {
              .appLock, // Zenith fork: App Lock
              .privacyBlur, // Zenith fork: Privacy
              .lidFold, // Zenith fork: Lid Fold
-             .localSend: // Zenith fork: LocalSend
+             .localSend, // Zenith fork: LocalSend
+             .desktopWidgets: // Zenith fork: Desktop Widgets
             return []
         }
     }

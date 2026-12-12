@@ -15,6 +15,8 @@ enum NotchLyricsContract {
         static var online = false
         static func isEnabled() -> Bool { enabled }
         static func onlineEnabled() -> Bool { enabled && online }
+        static var desktop = false // Zenith fork: Desktop Widgets shows the lyric
+        static func desktopEnabled() -> Bool { desktop }
         static let maximumBytes = ProductionLyricsParser.maximumBytes
         static let maximumSearchBytes = ProductionLyricsParser.maximumSearchBytes
         typealias Candidate = ProductionLyricsParser.Candidate

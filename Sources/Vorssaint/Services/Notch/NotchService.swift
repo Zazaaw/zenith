@@ -5297,6 +5297,10 @@ final class NotchService: ObservableObject {
         if let reaction { reactMascot(reaction) }
     }
 
+    /// Zenith fork: Desktop Widgets let go of the music adapter; the island
+    /// takes it back if it still wants it.
+    func resyncVisibleConsumers() { syncVisibleConsumers() }
+
     private func syncVisibleConsumers() {
         syncMenuSpaceMonitoring()
         guard running, !suspended else { releaseMonitor(); return }

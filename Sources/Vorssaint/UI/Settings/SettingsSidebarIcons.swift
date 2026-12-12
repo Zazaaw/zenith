@@ -56,6 +56,7 @@ enum SettingsSidebarIcons {
         case .fanControl: return "Fan Control"
         case .menuBar: return "Menu Bar Hider"
         case .lidFold: return "Lid Fold" // Zenith fork
+        case .desktopWidgets: return "Desktop Widgets" // Zenith fork
         case .monitor: return "System Monitor"
         case .cleaner: return "Cleaner"
         case .uninstaller: return "Uninstaller"

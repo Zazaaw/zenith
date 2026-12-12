@@ -20,6 +20,8 @@ extension CatalogShots {
             ("url-cleaner", .urlCleaner, [DefaultsKey.urlCleanerEnabled: true], 1500),
             ("text-snippets", .textSnippets, [DefaultsKey.textSnippetsEnabled: true,
                                               DefaultsKey.snippetLibraryEnabled: true], 1300),
+            ("desktop-widgets", .desktopWidgets, [DesktopWidgetsDefaults.enabled: true, // Zenith fork
+                                                  DesktopWidgetsDefaults.widgets: "lyrics,clock,weather,batteries"], 1700),
             ("batteries", .batteries, [BatteriesDefaults.enabled: true], 1600),
             ("pocket", .pocket, [PocketDefaults.enabled: true], 1800),
             ("remote", .remote, [DefaultsKey.zenithRemoteEnabled: true], 1800),
