@@ -164,7 +164,7 @@ public struct PocketDeviceReport: Codable, Hashable, Sendable {
 }
 
 /// What the phone or Watch may ask the Mac to do. Nothing else exists: no
-/// unlock, no shell, no file access.
+/// shell; files only through Pocket Files, when the Mac allows it.
 public enum PocketCommand: Codable, Hashable, Sendable {
     case lock
     /// nil minutes = off; 0 = until turned off.
@@ -206,6 +206,9 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// Unlock the lock screen with Face Unlock's password, after Face ID on
     /// the phone. The Mac takes it only fresh and once (`pocketUnlockWindow`).
     case unlockMac
+    /// Pocket Files: browse, search and carry files (PocketFiles.swift).
+    /// The Mac answers with `PocketLive.files`, not a result.
+    case files(PocketFilesRequest)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }
@@ -230,6 +233,8 @@ public enum PocketLive: Codable, Hashable, Sendable {
     case command(PocketCommand)
     case result(PocketCommandResult)
     case wallpaperChanged(hash: String)
+    /// The Mac's answer to a `PocketCommand.files`.
+    case files(PocketFilesReply)
 }
 
 public enum PocketPurpose {

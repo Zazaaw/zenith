@@ -35,6 +35,8 @@ struct ZenithNotice: Equatable {
         case localSendRequest
         /// A LocalSend transfer that ended: files in, sent, declined or failed.
         case localSend
+        /// Zenith fork: a file went to the paired iPhone or came from it (PocketFilesPart).
+        case pocketFile
 
         /// Higher shows first and may cut a lower one short.
         var priority: Int {
@@ -43,7 +45,7 @@ struct ZenithNotice: Equatable {
             case .batteryLow: return 4
             case .audio, .card, .workspace, .meeting, .localSendRequest, .intruder: return 3
             case .charging, .unplugged, .pocketExpiry: return 2
-            case .chargeLimit, .download, .export, .devServer, .recap, .cpuHog, .localSend: return 1
+            case .chargeLimit, .download, .export, .devServer, .recap, .cpuHog, .localSend, .pocketFile: return 1
             }
         }
     }
@@ -181,7 +183,7 @@ struct ZenithNoticeQueue {
         // As long as the sender waits for an answer (LocalSendReceiver.askTimeout);
         // withdrawn sooner when it gives up.
         case .localSendRequest: return 120
-        case .localSend: return 30
+        case .localSend, .pocketFile: return 30
         }
     }
 
@@ -272,6 +274,8 @@ enum ZenithNoticeKey {
     static func meeting(_ id: String) -> String { "meeting." + id }
     /// Pocket's expiry: one notice, so "has expired" replaces "expires tomorrow".
     static let pocketExpiry = "pocket-expiry"
+    /// Zenith fork: one Pocket Files transfer.
+    static func pocketFile(_ id: String) -> String { "pocket-file." + id }
     static let intruder = "intruder"
     /// One launch of an app using a lot of CPU.
     static func cpuHog(_ pid: Int32) -> String { "cpuhog.\(pid)" }
@@ -552,7 +556,7 @@ enum ZenithNoticeTiming {
         // Long enough to see who it is and what, and to choose; leaving it
         // unanswered declines (LocalSendService).
         case .localSendRequest: return 30
-        case .localSend: return 5
+        case .localSend, .pocketFile: return 5
         default: return 4
         }
     }

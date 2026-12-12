@@ -320,6 +320,14 @@ final class ZenithNoticeCenter: ObservableObject {
                              glyph: .symbol(symbol, tone), accessory: .none, action: action))
     }
 
+    /// Zenith fork: a Pocket Files transfer ended: "report.pdf from iPhone"
+    /// and where it was saved, a click showing it in Finder; or what was sent.
+    func pocketFile(key: String, title: String, subtitle: String, symbol: String, reveal: URL?) {
+        guard !ZenithQuiet.isOn else { return }
+        enqueue(ZenithNotice(kind: .pocketFile, key: ZenithNoticeKey.pocketFile(key), title: title, subtitle: subtitle,
+                             glyph: .symbol(symbol, .accent), accessory: .none, action: reveal.map { .reveal($0) } ?? .none))
+    }
+
     /// LocalSend's blue, the Orbit icon's own.
     static let localSendTint: UInt32 = 0x60A5FA
 
@@ -818,6 +826,7 @@ final class ZenithNoticeCenter: ObservableObject {
             case .intruder: return !PocketIntruderSettings.current(defaults).enabled
             case .cpuHog: return !CpuHogSupport.isEnabled(in: defaults)
             case .localSendRequest, .localSend: return !LocalSendDefaults.isEnabled(in: defaults)
+            case .pocketFile: return !PocketFilesSettings.isEnabled(in: defaults) // Zenith fork
             }
         }
     }

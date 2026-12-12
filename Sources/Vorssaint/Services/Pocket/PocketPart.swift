@@ -40,4 +40,6 @@ struct PocketPartContext {
     let changed: () -> Void
     /// Answers a command: ok, and an English line the phone shows.
     let reply: (UUID, Bool, String?) -> Void
+    /// Sends any other live message (Pocket Files answers with its own).
+    let send: (PocketLive) -> Void
 }

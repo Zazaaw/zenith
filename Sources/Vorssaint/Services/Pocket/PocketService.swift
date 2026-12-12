@@ -340,7 +340,7 @@ final class PocketService {
         switch envelope.body {
         case .report(let report): apply(report)
         case .command(let command): run(command, id: envelope.id, from: envelope.from, sentAt: envelope.sentAt)
-        case .macState, .result, .wallpaperChanged: break
+        case .macState, .result, .wallpaperChanged, .files: break
         }
     }
 
@@ -381,7 +381,8 @@ final class PocketService {
         let context = PocketPartContext(
             pairing: pairing, link: link,
             changed: { PocketService.onMain { PocketService.shared.partChanged() } },
-            reply: { id, ok, message in PocketService.onMain { PocketService.shared.reply(id, ok: ok, message) } })
+            reply: { id, ok, message in PocketService.onMain { PocketService.shared.reply(id, ok: ok, message) } },
+            send: { live in Task { try? await link.send(live) } })
         parts.forEach { $0.start(context) }
     }
 
@@ -440,7 +441,9 @@ final class PocketService {
             return
         }
         let light: Bool
-        if case .remote(let action) = command { light = PocketRemoteRules.isLight(action) } else { light = false }
+        if case .remote(let action) = command { light = PocketRemoteRules.isLight(action) }
+        else if case .files = command { light = true } // Zenith fork: browsing asks often (folders, previews)
+        else { light = false }
         guard light ? lightLimiter.allow(at: Date()) : limiter.allow(at: Date()) else {
             reply(id, ok: false, RemoteText.tooMany)
             return
