@@ -5,9 +5,10 @@
 # `xcodegen generate` turns this into Pocket.xcodeproj, which is not
 # committed. Install with ./install.sh.
 #
-# Four targets, so four App IDs on a free Personal Team (it allows ten new
-# ones a week): the iPhone app, its widget extension, the Watch app embedded
-# in it, and the Watch app's widget extension (its complications), all under
+# Five targets, so five App IDs on a free Personal Team (it allows ten new
+# ones a week): the iPhone app, its widget extension, its share extension
+# (Send to Mac), the Watch app embedded in it, and the Watch app's widget
+# extension (its complications), all under
 # id.satuvisual.zenith.pocket. The iPhone app and its widgets share an App
 # Group (the latest state) and a Keychain group (the pairing), as the Watch
 # app and its complications do.
@@ -48,6 +49,7 @@ targets:
       - package: PocketKit
       - target: PocketWatch
       - target: PocketWidgets
+      - target: PocketShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.satuvisual.zenith.pocket
@@ -129,6 +131,51 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: Widgets/PocketWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.id.satuvisual.zenith.pocket]
+        keychain-access-groups: [$(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared]
+
+  # "Send to Mac" in the share sheet: photos, videos and files to the Mac's
+  # Pocket inbox. It shares the pairing store and the theme with the app.
+  PocketShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: App/Model/PairingStore.swift
+      - path: App/Views/Theme.swift
+      - path: App/Resources/Fonts
+    dependencies:
+      - package: PocketKit
+      - sdk: SwiftUI.framework
+      # Linked so the build's App Intents metadata step has something to read
+      # (it warns otherwise).
+      - sdk: AppIntents.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.satuvisual.zenith.pocket.share
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Send to Mac
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts:
+          - PlusJakartaSans-Medium.ttf
+          - PlusJakartaSans-ExtraBold.ttf
+        PocketKeychainGroup: $(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsFileWithMaxCount: 20
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsMovieWithMaxCount: 20
+    entitlements:
+      path: Share/PocketShare.entitlements
       properties:
         com.apple.security.application-groups: [group.id.satuvisual.zenith.pocket]
         keychain-access-groups: [$(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared]
