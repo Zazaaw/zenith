@@ -106,6 +106,10 @@ final class PocketModel {
     private var observers: [NSObjectProtocol] = []
 
     init() {
+        if PocketDemo.isOn {
+            enterDemo()
+            return
+        }
         pairing = PairingStore.load()
         PairingStore.share()
         // Unpaired while the widgets still hold a Mac (a reinstall keeps the group).
@@ -157,6 +161,7 @@ final class PocketModel {
     func becameActive() {
         guard !active else { return }
         active = true
+        guard !PocketDemo.isOn else { return }
         observeBattery()
         phone = PhoneBattery.read()
         WidgetFeed.shared.phoneChanged(phone)
@@ -167,6 +172,7 @@ final class PocketModel {
     func movedToBackground() {
         guard active else { return }
         active = false
+        guard !PocketDemo.isOn else { return }
         unobserveBattery()
         WidgetFeed.shared.flush()
         // The link closes after telling the Mac the phone stopped watching.
@@ -353,8 +359,10 @@ final class PocketModel {
         heardAt = max(heard, heardAt ?? heard)
         stateIsLive = live
         loading = false
-        WatchBridge.shared.stateChanged(next, sentAt: sentAt, heardAt: heardAt ?? heard)
-        WidgetFeed.shared.stateChanged(next, sentAt: sentAt, heardAt: heardAt ?? heard)
+        if !PocketDemo.isOn {
+            WatchBridge.shared.stateChanged(next, sentAt: sentAt, heardAt: heardAt ?? heard)
+            WidgetFeed.shared.stateChanged(next, sentAt: sentAt, heardAt: heardAt ?? heard)
+        }
         mac.record(next.health, at: heard)
         if next.awakeUntil == nil { awakeChoice = nil }
         if let hash = next.wallpaperHash {
@@ -455,6 +463,10 @@ final class PocketModel {
     /// `.refresh` …); false, with a toast saying why, when the Mac can't hear it.
     @discardableResult
     func send(_ command: PocketCommand) -> Bool {
+        if PocketDemo.isOn {
+            demoSend(command)
+            return true
+        }
         guard canControl(), let pocketLink else {
             show(controlProblem() ?? PocketPresentation.unreachable, ok: false)
             return false
@@ -489,6 +501,49 @@ final class PocketModel {
             answers[questionID] = line
         default:
             show(line, ok: result.ok)
+        }
+    }
+
+    // MARK: Demo
+
+    /// `PocketDemo`: the made-up Mac, live, its health drifting a little.
+    private func enterDemo() {
+        let now = Date()
+        pairing = PocketDemo.pairing
+        (phone, watch) = PocketDemo.devices(now: now)
+        wallpaper = PocketDemo.wallpaper()
+        if let tab = PocketDemo.tab { self.tab = tab }
+        for (at, health) in PocketDemo.history(now: now) { mac.record(health, at: at) }
+        link = .live
+        apply(PocketDemo.state(now: now), sentAt: now, heard: now, live: true)
+        poll = Task { [weak self] in
+            var step = 0.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                guard let self, var next = self.state else { return }
+                step += 1
+                let now = Date()
+                next.health = PocketDemo.health(now, wobble: sin(step / 3) * 0.8)
+                if var song = next.nowPlaying, song.playing, let elapsed = song.elapsed {
+                    song.elapsed = min(elapsed + 4, song.duration ?? elapsed + 4)
+                    next.nowPlaying = song
+                }
+                self.apply(next, sentAt: now, heard: now, live: true)
+            }
+        }
+    }
+
+    /// A command the made-up Mac does at once, answering as Zenith would.
+    private func demoSend(_ command: PocketCommand) {
+        let id = UUID()
+        pending[id] = command
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            if var next = state {
+                PocketDemo.apply(command, to: &next)
+                apply(next, sentAt: Date(), heard: Date(), live: true)
+            }
+            finish(PocketCommandResult(commandID: id, ok: true))
         }
     }
 

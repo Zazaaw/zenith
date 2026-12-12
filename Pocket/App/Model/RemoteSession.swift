@@ -139,6 +139,12 @@ final class RemoteSession {
     }
 
     private func startLink() {
+        if PocketDemo.isOn {
+            link = .ready
+            latency = 4
+            macLocked = PocketDemo.locked
+            return
+        }
         guard client == nil, let pairing else { return }
         let client = PocketLocalClient(pairing: pairing, queue: queue)
         let id = ObjectIdentifier(client)
@@ -323,7 +329,7 @@ final class RemoteSession {
 
     // MARK: Sending
 
-    var isReady: Bool { link == .ready && connection != nil }
+    var isReady: Bool { link == .ready && (connection != nil || PocketDemo.isOn) }
 
     private func send(_ request: PocketLocalRequest) {
         guard let connection else { return }
@@ -622,6 +628,17 @@ final class RemoteSession {
         if let model { self.model = model }
         guard isReady ? macLocked : model?.state?.locked == true, !unlocking else { return }
         unlocking = true
+        if PocketDemo.isOn {
+            // The made-up Mac opens without a face to check.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(900))
+                Haptics.press()
+                self?.macLocked = false
+                self?.unlocking = false
+                _ = self?.model?.send(.unlockMac)
+            }
+            return
+        }
         Task { @MainActor [weak self] in
             let outcome = await OwnerCheck.confirm(reason: "Unlock your Mac.")
             guard let self else { return }

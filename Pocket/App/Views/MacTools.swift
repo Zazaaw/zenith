@@ -168,7 +168,7 @@ struct MacNextUp: View {
                 Circle().fill(K.blue).frame(width: 7, height: 7)
                 Text(event.title).font(K.sans(14, bold: true)).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(event.start.formatted(date: .omitted, time: .shortened) + " · " + PocketMacPresentation.eventLine(event, now: now))
+                Text(PocketDemo.shown(event.start).formatted(date: .omitted, time: .shortened) + " · " + PocketMacPresentation.eventLine(event, now: now))
                     .font(K.mono(11)).foregroundStyle(K.faint).lineLimit(1)
             }
             .macCard()

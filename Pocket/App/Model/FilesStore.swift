@@ -77,6 +77,7 @@ final class FilesStore {
     /// Sends a Files request and waits for its first answer; nil on timeout
     /// or when Pocket isn't connected.
     func ask(_ request: PocketFilesRequest, model: PocketModel) async -> PocketFilesReply.Body? {
+        if PocketDemo.isOn { return await PocketDemo.answer(request) }
         guard let link = model.pocketLink, model.link == .live else {
             problem = "Pocket isn't connected to your Mac right now."
             return nil
@@ -190,6 +191,7 @@ final class FilesStore {
         let local = Transfer(id: UUID(), direction: .fromMac, name: entry.folder ? entry.name + ".zip" : entry.name,
                              size: entry.size ?? 0, source: entry.path)
         transfers.insert(local, at: 0)
+        if PocketDemo.isOn { return demoDownload(entry, id: local.id) }
         beginBackground()
         let carrier = PocketFileCarrier(pairing: pairing)
         tasks[local.id] = Task {
@@ -265,6 +267,7 @@ final class FilesStore {
             return
         }
         transfers.insert(local, at: 0)
+        if PocketDemo.isOn { return demoUpload(file, id: transfer.id, temporary: temporary) }
         beginBackground()
         let carrier = PocketFileCarrier(pairing: pairing)
         let id = transfer.id
@@ -319,6 +322,50 @@ final class FilesStore {
         guard transfers.first(where: { $0.id == id })?.isActive == true else { return }
         update(id) { $0.phase = .failed(line) }
         Haptics.warning()
+    }
+
+    // MARK: Demo
+
+    /// `PocketDemo`: a transfer that moves at a believable pace, then lands.
+    private func demoDownload(_ entry: PocketFileEntry, id: UUID) {
+        tasks[id] = Task {
+            let size = entry.size ?? 1
+            await demoMove(id, size: size)
+            guard !Task.isCancelled else { return }
+            let partial = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString)
+            try? PocketDemo.contents(of: entry).write(to: partial)
+            let target = Self.place(partial, named: entry.name)
+            update(id) { $0.moved = size; $0.phase = .done(target) }
+            Haptics.success()
+            tasks[id] = nil
+        }
+    }
+
+    private func demoUpload(_ file: URL, id: UUID, temporary: Bool) {
+        tasks[id] = Task {
+            defer { if temporary { try? FileManager.default.removeItem(at: file) } }
+            let size = transfers.first { $0.id == id }?.size ?? 1
+            await demoMove(id, size: size)
+            guard !Task.isCancelled else { return }
+            update(id) { $0.phase = .saving }
+            try? await Task.sleep(for: .milliseconds(500))
+            update(id) { $0.phase = .done(nil) }
+            Haptics.success()
+            tasks[id] = nil
+        }
+    }
+
+    /// About two seconds whatever the size, in steps like real pieces.
+    private func demoMove(_ id: UUID, size: Int64) async {
+        try? await Task.sleep(for: .milliseconds(350))
+        update(id) { $0.phase = .moving }
+        let steps = 24
+        for step in 1...steps {
+            try? await Task.sleep(for: .milliseconds(90))
+            if Task.isCancelled { return }
+            let eased = 1 - pow(1 - Double(step) / Double(steps), 1.6)
+            update(id) { $0.moved = Int64(Double(size) * eased) }
+        }
     }
 
     /// A transfer under way keeps going a little after the app leaves.

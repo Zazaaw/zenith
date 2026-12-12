@@ -14,7 +14,8 @@ struct PocketApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ThemeChoice.key) private var theme = ThemeChoice.system
     /// The splash plays once per launch, not on every return to the app.
-    @State private var splashDone = false
+    /// The demo starts in the app itself, as the site's scenes do.
+    @State private var splashDone = PocketDemo.isOn
 
     var body: some Scene {
         WindowGroup {

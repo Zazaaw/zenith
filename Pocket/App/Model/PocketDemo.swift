@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import PocketKit
+import UIKit
+
+/// A made-up Mac for the site's pictures and clips. A debug build launched
+/// with `-PocketDemo` (the iOS Simulator, say) fills every tab from here and
+/// never touches the relay or the keychain; commands answer as if the Mac
+/// had done them. Release builds can't turn it on.
+///
+/// Other arguments: `-PocketDemoAsk` (Claude Code waits on a question),
+/// `-PocketDemoStandBy` (StandBy at once), `-PocketDemoLocked` (the Mac is
+/// locked), `-PocketDemoTab <home|mac|remote|claude|devices>`, and
+/// `-PocketDemoWallpaper <path>` (the Mac's wallpaper, a file on the host).
+@MainActor
+enum PocketDemo {
+    #if DEBUG
+    nonisolated static let isOn = arguments.contains("-PocketDemo")
+    #else
+    nonisolated static let isOn = false
+    #endif
+
+    private nonisolated static var arguments: [String] { ProcessInfo.processInfo.arguments }
+
+    static var asks: Bool { isOn && arguments.contains("-PocketDemoAsk") }
+    static var standBy: Bool { isOn && arguments.contains("-PocketDemoStandBy") }
+    static var locked: Bool { isOn && arguments.contains("-PocketDemoLocked") }
+
+    /// The demo's clock: 9:41 at launch, as the Simulator's status bar is
+    /// told to show, running on from there. Only what's drawn as a time of
+    /// day moves; spans ("in 2h 11m") are the same either way.
+    private nonisolated static let offset: TimeInterval = {
+        // Whole minutes only, so a once-a-minute clock's start of the minute
+        // still reads 9:41.
+        let launch = Date()
+        let calendar = Calendar.current
+        guard isOn, let minute = calendar.dateInterval(of: .minute, for: launch)?.start,
+              let morning = calendar.date(bySettingHour: 9, minute: 41, second: 0, of: launch) else { return 0 }
+        return morning.timeIntervalSince(minute)
+    }()
+
+    /// A real instant as the demo's clock shows it.
+    nonisolated static func shown(_ date: Date) -> Date { date.addingTimeInterval(offset) }
+
+    private static func value(after flag: String) -> String? {
+        guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+
+    static var tab: PocketModel.Tab? {
+        switch value(after: "-PocketDemoTab") {
+        case "home": return .home
+        case "mac": return .mac
+        case "remote": return .remote
+        case "claude": return .claude
+        case "devices": return .devices
+        default: return nil
+        }
+    }
+
+    static let macName = "Faiz's MacBook Pro"
+    static let phoneName = "Faiz's iPhone"
+    static let watchName = "Faiz's Apple Watch"
+    static let home = "/Users/faiz"
+
+    static let pairing = PocketPairing(
+        relay: PocketRelayConfig(url: URL(string: "https://demo.invalid")!, anonKey: "demo.demo.demo"),
+        pairID: Data(repeating: 7, count: 16), key: Data(repeating: 9, count: 32), macName: macName)
+
+    // MARK: The Mac
+
+    static func state(now: Date = Date()) -> PocketMacState {
+        var state = PocketMacState(
+            macName: macName,
+            battery: .init(percent: 82, charging: false, minutesRemaining: 412, pluggedIn: false),
+            locked: locked,
+            coding: .init(seconds: 4 * 3600 + 12 * 60, goalSeconds: 6 * 3600, topLanguage: "Swift", topLanguagePercent: 64),
+            nextPrayer: .init(name: "Asr", at: now.addingTimeInterval(80 * 60)),
+            questions: asks ? [question(now)] : [],
+            sessions: [
+                .init(id: "s1", project: "zenith-site", status: .running, since: now.addingTimeInterval(-6 * 60)),
+                .init(id: "s2", project: "zenith", status: asks ? .waiting : .done, since: now.addingTimeInterval(-25 * 60)),
+            ],
+            nowPlaying: .init(title: "Lose You Now", artist: "Nadia Rae", playing: true, elapsed: 74, duration: 213),
+            accessories: [
+                .init(id: "airpods", name: "Faiz's AirPods Pro", kind: "airpods", percent: 72, charging: false, seenAt: now),
+                .init(id: "mouse", name: "Magic Mouse", kind: "mouse", percent: 45, charging: false, seenAt: now),
+            ])
+        state.nowPlaying?.app = "Spotify"
+        state.claude = claude(now)
+        state.health = health(now)
+        state.sound = PocketSound(volume: 45, muted: false, micMuted: false, outputs: [
+            .init(id: "speakers", name: "MacBook Pro Speakers", kind: "builtin", current: true),
+            .init(id: "airpods", name: "Faiz's AirPods Pro", kind: "airpods", current: false),
+        ])
+        state.tools = PocketTools(
+            workspaces: [
+                .init(id: "code", name: "Coding", symbol: "chevron.left.forwardslash.chevron.right"),
+                .init(id: "design", name: "Design", symbol: "paintbrush.pointed"),
+                .init(id: "focus", name: "Deep Focus", symbol: "moon"),
+            ],
+            timer: .init(label: "Focus", endsAt: now.addingTimeInterval(18 * 60 + 24)),
+            devServers: [
+                .init(port: 3217, process: "node", project: "zenith-site"),
+                .init(port: 5173, process: "node", project: "p441z-portfoliov2"),
+            ],
+            nextEvent: .init(title: "Design review", start: now.addingTimeInterval(50 * 60), end: now.addingTimeInterval(80 * 60)),
+            downloads: [.init(name: "Blender-5.3.1-arm64.dmg", progress: 0.64)],
+            clips: ["npx next dev -p 3217", "zenith.p441z.my.id", "#0A84FF"])
+        state.sites = PocketSites(sites: [
+            .init(url: "https://zenith.p441z.my.id", name: "zenith.p441z.my.id", status: .up, httpStatus: 200, latencyMs: 84,
+                  checkedAt: now.addingTimeInterval(-40), host: "vercel", deployState: "ready", deployedAt: now.addingTimeInterval(-3 * 3600)),
+            .init(url: "https://p441z.my.id", name: "p441z.my.id", status: .up, httpStatus: 200, latencyMs: 112,
+                  checkedAt: now.addingTimeInterval(-40), host: "vercel", deployState: "ready", deployedAt: now.addingTimeInterval(-26 * 3600)),
+        ])
+        state.safety = PocketSafety(
+            repos: [
+                .init(name: "zenith", path: home + "/Developer/personal/Swift", branch: "feat/pocket-files", unpushed: 4, uncommitted: 0, hasRemote: true),
+                .init(name: "zenith-site", path: home + "/Developer/personal/zenith-site", branch: "main", unpushed: 0, uncommitted: 2, hasRemote: true),
+            ],
+            scannedAt: now.addingTimeInterval(-5 * 60), timeMachineConfigured: true, lastBackup: now.addingTimeInterval(-3 * 3600),
+            diskFreePercent: 31, reposAtRisk: 1)
+        state.remote = PocketRemoteOffer(buttons: true, trackpad: true, screen: true, unlock: true)
+        // Jakarta's times on the demo's clock, kept as real instants.
+        let day = Calendar.current.startOfDay(for: shown(now)).addingTimeInterval(-offset)
+        let times: [(String, Int)] = [("Fajr", 252), ("Dhuhr", 704), ("Asr", 907), ("Maghrib", 1079), ("Isha", 1152)]
+        state.prayers = times.map { name, minutes in
+            PocketMacState.Prayer(name: name, at: day.addingTimeInterval(TimeInterval(minutes * 60)))
+        }
+        if let asr = state.prayers?.first(where: { $0.at > now }) { state.nextPrayer = asr }
+        return state
+    }
+
+    private static func question(_ now: Date) -> PocketMacState.AgentQuestion {
+        .init(id: "q1", project: "zenith", tool: "Bash", detail: "./build.sh --install", askedAt: now.addingTimeInterval(-20))
+    }
+
+    private static func claude(_ now: Date) -> PocketClaude {
+        PocketClaude(sessions: [
+            .init(id: "c1", project: "zenith-site", state: .working, turnStartedAt: now.addingTimeInterval(-4 * 60 - 12),
+                  lastMessage: "Moving the Pocket scenes into the page.",
+                  steps: [
+                    .init(id: "1", tool: "Read", target: "src/components/sections.tsx", phase: .done, startedAt: now.addingTimeInterval(-230)),
+                    .init(id: "2", tool: "Edit", target: "src/components/sections.tsx", phase: .done, added: 42, removed: 8, startedAt: now.addingTimeInterval(-180)),
+                    .init(id: "3", tool: "Edit", target: "src/content/captures.ts", phase: .done, added: 12, removed: 5, startedAt: now.addingTimeInterval(-110)),
+                    .init(id: "4", tool: "Bash", target: "npx next build", phase: .running, startedAt: now.addingTimeInterval(-25)),
+                  ],
+                  filesChanged: 2, added: 54, removed: 13),
+            // Its turn ended long enough ago that the island leaves it be,
+            // unless the scene wants Claude asking.
+            .init(id: "c2", project: "zenith", state: asks ? .asking : .waiting, waitingSince: now.addingTimeInterval(asks ? -3 * 60 : -14 * 60),
+                  lastMessage: "Pocket Files is in: the build is clean and all 135 tests pass.",
+                  steps: [.init(id: "1", tool: "Bash", target: "swift test", phase: .done, startedAt: now.addingTimeInterval(-5 * 60))],
+                  filesChanged: 7, added: 896, removed: 4, acceptsReply: asks),
+            .init(id: "c3", project: "p441z-portfoliov2", state: .done, lastMessage: "Changelog updated for 13 December.",
+                  filesChanged: 1, added: 9, removed: 0),
+        ], usage: .init(windowPercent: 38, windowResetsAt: now.addingTimeInterval(2 * 3600 + 10 * 60), weekPercent: 22,
+                        costToday: 4.8, costWeek: 21.3, tokensToday: 1_240_000))
+    }
+
+    static func health(_ now: Date, wobble: Double = 0) -> PocketHealth {
+        PocketHealth(cpuPercent: 23 + Int((wobble * 9).rounded()), temperature: 41.5 + wobble * 2, memoryPercent: 58,
+                     diskFree: 312_000_000_000, diskTotal: 994_000_000_000,
+                     networkDown: 2_400_000, networkUp: 310_000,
+                     top: [.init(pid: 811, name: "Xcode", cpu: 18.2), .init(pid: 902, name: "Google Chrome", cpu: 9.1),
+                           .init(pid: 640, name: "Figma", cpu: 6.4), .init(pid: 412, name: "Zenith", cpu: 1.2)])
+    }
+
+    /// Ten minutes of readings, so the sparklines have a past.
+    static func history(now: Date) -> [(Date, PocketHealth)] {
+        (0..<60).map { step in
+            let at = now.addingTimeInterval(TimeInterval(step - 60) * 10)
+            return (at, health(at, wobble: sin(Double(step) / 4.0) * 0.8 + cos(Double(step) / 9.0) * 0.4))
+        }
+    }
+
+    static func devices(now: Date = Date()) -> (PocketDeviceReport.Device, PocketDeviceReport.Device) {
+        (.init(kind: .iphone, name: phoneName, percent: 76, charging: false, readAt: now),
+         .init(kind: .watch, name: watchName, percent: 64, charging: false, readAt: now))
+    }
+
+    /// What a command does to the made-up Mac.
+    static func apply(_ command: PocketCommand, to state: inout PocketMacState, now: Date = Date()) {
+        switch command {
+        case .lock:
+            state.locked = true
+        case .keepAwake(let minutes):
+            state.awakeUntil = minutes.map { now.addingTimeInterval(TimeInterval($0 * 60)) }
+        case .media(let action):
+            if action == .playPause { state.nowPlaying?.playing.toggle() }
+        case .unlockMac:
+            state.locked = false
+        case .answer(let id, _):
+            state.questions.removeAll { $0.id == id }
+            if let index = state.claude?.sessions.firstIndex(where: { $0.state == .asking }) {
+                state.claude?.sessions[index].state = .working
+            }
+        default:
+            break
+        }
+    }
+
+    /// The Mac's wallpaper: a file on the host when given, else a soft gradient.
+    static func wallpaper() -> UIImage {
+        if let path = value(after: "-PocketDemoWallpaper"), let image = UIImage(contentsOfFile: path) { return image }
+        return picture(size: CGSize(width: 1512, height: 982), colors: [
+            UIColor(red: 0.16, green: 0.10, blue: 0.36, alpha: 1), UIColor(red: 0.42, green: 0.25, blue: 0.70, alpha: 1),
+            UIColor(red: 0.93, green: 0.55, blue: 0.62, alpha: 1),
+        ])
+    }
+
+    // MARK: Files
+
+    private static func folder(_ path: String, modified: TimeInterval = 0) -> PocketFileEntry {
+        PocketFileEntry(path: path, name: (path as NSString).lastPathComponent, folder: true,
+                        modified: Date().addingTimeInterval(-modified))
+    }
+
+    private static func file(_ path: String, _ size: Int64, ago: TimeInterval, type: String, previewable: Bool = false) -> PocketFileEntry {
+        PocketFileEntry(path: path, name: (path as NSString).lastPathComponent, folder: false, size: size,
+                        modified: Date().addingTimeInterval(-ago), type: type, previewable: previewable)
+    }
+
+    private static let hour: TimeInterval = 3600
+    private static let day: TimeInterval = 86400
+
+    static let listings: [String: [PocketFileEntry]] = [
+        home: [
+            folder(home + "/Desktop", modified: 600), folder(home + "/Developer", modified: 1200),
+            folder(home + "/Documents", modified: 2 * hour), folder(home + "/Downloads", modified: 300),
+            folder(home + "/Movies", modified: 9 * day), folder(home + "/Music", modified: 20 * day),
+            folder(home + "/Pictures", modified: 2 * day),
+        ],
+        home + "/Desktop": [
+            folder(home + "/Desktop/Moodboard", modified: 3 * hour),
+            file(home + "/Desktop/hero-macbook.png", 4_812_000, ago: 40 * 60, type: "public.png", previewable: true),
+            file(home + "/Desktop/pocket-files.png", 2_204_000, ago: 2 * hour, type: "public.png", previewable: true),
+            file(home + "/Desktop/island-notice.png", 1_630_000, ago: 5 * hour, type: "public.png", previewable: true),
+            file(home + "/Desktop/Zenith Pitch.key", 38_400_000, ago: day, type: "com.apple.iwork.keynote.key"),
+            file(home + "/Desktop/notes.md", 6_200, ago: 3 * day, type: "net.daringfireball.markdown"),
+        ],
+        home + "/Documents": [
+            folder(home + "/Documents/Satu Visual", modified: 4 * hour),
+            folder(home + "/Documents/Invoices", modified: 2 * day),
+            folder(home + "/Documents/Brand", modified: 6 * day),
+            file(home + "/Documents/Brief — Landing Page.pdf", 1_240_000, ago: 3 * hour, type: "com.adobe.pdf", previewable: true),
+            file(home + "/Documents/Proposal Satu Visual 2027.pdf", 3_480_000, ago: day, type: "com.adobe.pdf", previewable: true),
+            file(home + "/Documents/Budget 2027.numbers", 412_000, ago: 2 * day, type: "com.apple.iwork.numbers.numbers"),
+            file(home + "/Documents/Logo Zenith.svg", 18_400, ago: 5 * day, type: "public.svg-image", previewable: true),
+            file(home + "/Documents/Moodboard Pocket.jpg", 3_920_000, ago: 6 * day, type: "public.jpeg", previewable: true),
+        ],
+        home + "/Downloads": [
+            folder(home + "/Downloads/Pocket", modified: 120),
+            file(home + "/Downloads/Blender-5.3.1-arm64.dmg", 412_000_000, ago: 300, type: "com.apple.disk-image-udif"),
+            file(home + "/Downloads/SF-Pro.dmg", 172_000_000, ago: 4 * day, type: "com.apple.disk-image-udif"),
+            file(home + "/Downloads/reference-iphone.jpg", 2_640_000, ago: 6 * hour, type: "public.jpeg", previewable: true),
+            file(home + "/Downloads/fonts.zip", 8_300_000, ago: 2 * day, type: "public.zip-archive"),
+        ],
+        home + "/Developer": [
+            folder(home + "/Developer/personal", modified: 1200), folder(home + "/Developer/ptpn", modified: 3 * day),
+        ],
+    ]
+
+    static func filesHome() -> PocketFilesHome {
+        let recents = [
+            listings[home + "/Desktop"]?[1], listings[home + "/Documents"]?[3], listings[home + "/Desktop"]?[4],
+            listings[home + "/Downloads"]?[3], listings[home + "/Documents"]?[6],
+        ].compactMap { $0 }
+        return PocketFilesHome(favorites: favorites.sorted().map(entry), recents: recents,
+                               inbox: home + "/Downloads/Pocket", home: home)
+    }
+
+    /// A folder as its parent lists it, so its age agrees everywhere.
+    private static func entry(_ path: String) -> PocketFileEntry {
+        listings.values.lazy.flatMap { $0 }.first { $0.path == path } ?? folder(path)
+    }
+
+    static var favorites: Set<String> = [home + "/Desktop", home + "/Documents", home + "/Downloads", home + "/Developer"]
+
+    static func answer(_ request: PocketFilesRequest) async -> PocketFilesReply.Body {
+        try? await Task.sleep(for: .milliseconds(320))
+        switch request {
+        case .home:
+            return .home(filesHome())
+        case .list(let path, _):
+            let entries = listings[path] ?? []
+            return .listing(PocketFolderListing(path: path, name: path == home ? "faiz" : (path as NSString).lastPathComponent,
+                                               parent: (path as NSString).deletingLastPathComponent, entries: entries,
+                                               page: 0, total: entries.count, favorite: favorites.contains(path)))
+        case .search(let query):
+            let all = listings.values.flatMap { $0 }
+            return .results(query: query, all.filter { $0.name.localizedCaseInsensitiveContains(query) })
+        case .thumbnails(let paths):
+            return .thumbnails(paths.compactMap { path in
+                thumbnail(for: path).flatMap { $0.jpegData(compressionQuality: 0.8) }.map { PocketFileThumbnail(path: path, jpeg: $0) }
+            })
+        case .favorite(let path, let on):
+            if on { favorites.insert(path) } else { favorites.remove(path) }
+            return .favorited(path: path, on: on)
+        case .download, .deliver, .cancel:
+            return .failed("Not in the demo.")
+        }
+    }
+
+    // MARK: Pictures
+
+    private static let palettes: [[UIColor]] = [
+        [UIColor(red: 0.05, green: 0.05, blue: 0.08, alpha: 1), UIColor(red: 0.23, green: 0.51, blue: 0.97, alpha: 1)],
+        [UIColor(red: 0.96, green: 0.62, blue: 0.04, alpha: 1), UIColor(red: 0.94, green: 0.27, blue: 0.27, alpha: 1)],
+        [UIColor(red: 0.06, green: 0.73, blue: 0.51, alpha: 1), UIColor(red: 0.03, green: 0.20, blue: 0.25, alpha: 1)],
+        [UIColor(red: 0.66, green: 0.33, blue: 0.97, alpha: 1), UIColor(red: 0.98, green: 0.80, blue: 0.85, alpha: 1)],
+    ]
+
+    static func thumbnail(for path: String) -> UIImage? {
+        let name = (path as NSString).lastPathComponent
+        let colors = palettes[abs(name.hashValue) % palettes.count]
+        if name.hasSuffix(".pdf") { return page(title: (name as NSString).deletingPathExtension, size: CGSize(width: 240, height: 320)) }
+        return picture(size: CGSize(width: 320, height: 240), colors: colors)
+    }
+
+    /// The file a download brings, so Quick Look has something real to open.
+    static func contents(of entry: PocketFileEntry) -> Data {
+        let name = entry.name.lowercased()
+        if name.hasSuffix(".pdf") {
+            let size = CGSize(width: 595, height: 842)
+            return UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: size)).pdfData { context in
+                context.beginPage()
+                brief(title: (entry.name as NSString).deletingPathExtension, size: size)
+            }
+        }
+        if name.hasSuffix(".png") || name.hasSuffix(".jpg") || name.hasSuffix(".jpeg") {
+            let image = thumbnail(for: entry.path).map { _ in picture(size: CGSize(width: 1600, height: 1200), colors: palettes[abs(entry.name.hashValue) % palettes.count]) }
+            return image?.jpegData(compressionQuality: 0.9) ?? Data()
+        }
+        return Data("\(entry.name)\n\nFrom \(macName), through Zenith Pocket.\n".utf8)
+    }
+
+    static func picture(size: CGSize, colors: [UIColor]) -> UIImage {
+        UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors.map(\.cgColor) as CFArray, locations: nil)!
+            cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            UIColor.white.withAlphaComponent(0.18).setFill()
+            UIBezierPath(ovalIn: CGRect(x: size.width * 0.52, y: size.height * 0.18, width: size.width * 0.5, height: size.width * 0.5)).fill()
+            UIColor.white.withAlphaComponent(0.10).setFill()
+            UIBezierPath(roundedRect: CGRect(x: size.width * 0.08, y: size.height * 0.58, width: size.width * 0.46, height: size.height * 0.26),
+                         cornerRadius: size.height * 0.05).fill()
+        }
+    }
+
+    private static func page(title: String, size: CGSize) -> UIImage {
+        UIGraphicsImageRenderer(size: size).image { _ in brief(title: title, size: size) }
+    }
+
+    /// A brief worth opening: the page Quick Look shows in the Files scene.
+    private static func brief(title: String, size: CGSize) {
+        UIColor.white.setFill()
+        UIRectFill(CGRect(origin: .zero, size: size))
+        let scale = size.width / 595
+        let margin = 56 * scale
+        let width = size.width - 2 * margin
+        var y = margin
+        let ink = UIColor(white: 0.08, alpha: 1), grey = UIColor(white: 0.42, alpha: 1)
+        let accent = UIColor(red: 1, green: 0.62, blue: 0.04, alpha: 1)
+
+        func text(_ string: String, _ font: UIFont, _ color: UIColor, after gap: CGFloat, kern: CGFloat = 0) {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = font.pointSize * 0.28
+            let attributed = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color,
+                                                                             .paragraphStyle: paragraph, .kern: kern])
+            let height = ceil(attributed.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                                      options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height)
+            attributed.draw(with: CGRect(x: margin, y: y, width: width, height: height),
+                            options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            y += height + gap * scale
+        }
+        func font(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont { .systemFont(ofSize: size * scale, weight: weight) }
+
+        text("SATU VISUAL  ·  BRIEF  ·  13 DECEMBER 2026", font(8.5, .semibold), grey, after: 14, kern: 1.2 * scale)
+        text(title, font(30, .bold), ink, after: 6, kern: -0.6 * scale)
+        text("zenith.p441z.my.id", font(11, .medium), grey, after: 18)
+        accent.setFill()
+        UIRectFill(CGRect(x: margin, y: y, width: 64 * scale, height: 4 * scale))
+        y += 26 * scale
+        let sections: [(String, String)] = [
+            ("Goal", "One page that shows Zenith as it is: the island, the lock screen and Pocket, rendered from the app itself rather than drawn."),
+            ("Audience", "People who live in the menu bar, and developers who leave Claude Code running while they step away."),
+            ("Sections", "1.  Hero: the MacBook in 3D, its lid opening onto the desktop.\n2.  The island, and every notice it can show.\n3.  Pocket: Remote, Files and Away Lock, on a real iPhone.\n4.  Download, changelog and the source."),
+            ("Deliverables", "The site in Next.js, scenes rendered at 1080p with WebP posters, and an Open Graph card. Live before 20 December."),
+        ]
+        for (heading, body) in sections {
+            text(heading.uppercased(), font(9, .bold), accent, after: 6, kern: 1 * scale)
+            text(body, font(12, .regular), ink, after: 20)
+        }
+        y = size.height - margin
+        text("Faiz's MacBook Pro  ·  ~/Documents", font(8.5, .medium), grey, after: 0)
+    }
+}

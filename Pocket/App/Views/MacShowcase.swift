@@ -134,7 +134,7 @@ struct MacShowcase: View {
                     .symbolRenderingMode(.hierarchical)
                     .contentTransition(.symbolEffect(.replace))
             }
-            Text(now, format: .dateTime.weekday(.abbreviated).hour().minute()).font(.system(size: 7.5, weight: .medium))
+            Text(PocketDemo.shown(now), format: .dateTime.weekday(.abbreviated).hour().minute()).font(.system(size: 7.5, weight: .medium))
         }
         .foregroundStyle(.white).padding(.horizontal, 9).frame(height: 14)
         .background(Color.black.opacity(0.2))
@@ -244,10 +244,10 @@ struct MacShowcase: View {
                 .blur(radius: 9, opaque: true)
                 .overlay(Color.black.opacity(0.32))
             VStack(spacing: 1) {
-                Text(now, format: .dateTime.weekday(.wide).day().month(.wide))
+                Text(PocketDemo.shown(now), format: .dateTime.weekday(.wide).day().month(.wide))
                     .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
-                Text(now, format: .dateTime.hour().minute())
+                Text(PocketDemo.shown(now), format: .dateTime.hour().minute())
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.92))
                     .tracking(-0.5)

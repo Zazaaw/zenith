@@ -40,6 +40,10 @@ final class StandByWatch {
     /// The app came to the front.
     func activate() {
         active = true
+        if PocketDemo.standBy {
+            showing = true
+            return
+        }
         UIDevice.current.isBatteryMonitoringEnabled = true
         if observer == nil {
             observer = NotificationCenter.default.addObserver(forName: UIDevice.batteryStateDidChangeNotification,
@@ -149,7 +153,7 @@ struct StandByView: View {
         let pages = PocketStandBy.pages(model.state, batteries: model.batteryItems.count)
         TimelineView(.everyMinute) { context in
             let now = context.date
-            let night = Self.isNight(now)
+            let night = Self.isNight(PocketDemo.shown(now))
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(pages) { page in

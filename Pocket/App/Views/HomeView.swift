@@ -143,7 +143,7 @@ struct HomeView: View {
                                 Rectangle().fill(K.border).frame(width: 1, height: 96)
                             }
                             if let prayer = state.nextPrayer {
-                                cell(prayer.name, prayer.at.formatted(date: .omitted, time: .shortened),
+                                cell(prayer.name, PocketDemo.shown(prayer.at).formatted(date: .omitted, time: .shortened),
                                      PocketPresentation.countdown(to: prayer.at, now: now), bar: nil)
                             }
                         }

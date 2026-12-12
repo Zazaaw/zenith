@@ -50,7 +50,7 @@ struct DevicesView: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel(text: "All devices", trailing: model.heardAt.map {
-                        "synced " + $0.formatted(date: .omitted, time: .shortened)
+                        "synced " + PocketDemo.shown($0).formatted(date: .omitted, time: .shortened)
                     })
                     Rows {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in

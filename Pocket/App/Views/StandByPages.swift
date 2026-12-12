@@ -509,10 +509,11 @@ struct StandByBatteriesPage: View {
 // MARK: - Shared parts
 
 enum StandByFormat {
-    static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    static func time(_ date: Date) -> String { PocketDemo.shown(date).formatted(date: .omitted, time: .shortened) }
 
     static func date(_ date: Date, short: Bool = false) -> String {
-        short ? date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+        let date = PocketDemo.shown(date)
+        return short ? date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
             : date.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 
