@@ -44,7 +44,7 @@ struct ZenithPreviewsIslandStrings {
     let remoteStatus = "Status"
     let remoteLockedCaption = "Locked from your iPhone, the lock screen’s island says which one did it."
     let remoteStatusCaption = "When your iPhone checks on the Mac, the island shows it for a moment."
-    let remoteDevice = "Alex’s iPhone"
+    let sampleRemoteDevice = "Alex’s iPhone"
     let remote = "iPhone Remote"
 
     // Batteries.
@@ -83,4 +83,23 @@ struct ZenithPreviewsIslandStrings {
 extension ZenithStrings {
     /// English in every language (see the file's note).
     static func previewsIsland(_ language: AppLanguage) -> ZenithPreviewsIslandStrings { .shared }
+}
+
+extension ZenithPreviewsIslandStrings {
+    /// The phone in the iPhone Remote previews: the catalog persona's own
+    /// when one is set (`ZENITH_CATALOG_NAME`), the made-up one otherwise.
+    @MainActor var remoteDevice: String {
+        #if VORSSAINT_DEVELOPMENT
+        if IslandCatalog.isRendering, CatalogPersona.isSet { return CatalogPersona.iPhone }
+        #endif
+        return sampleRemoteDevice
+    }
+
+    /// The name the previews greet, likewise.
+    @MainActor var sampleFirstName: String {
+        #if VORSSAINT_DEVELOPMENT
+        if IslandCatalog.isRendering, CatalogPersona.isSet { return CatalogPersona.firstName }
+        #endif
+        return "Alex"
+    }
 }

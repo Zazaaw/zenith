@@ -218,7 +218,7 @@ struct ZenithPreviewLockIsland: View {
             .allowsHitTesting(false)
             .onAppear {
                 model.gates.music = true
-                island.firstName = "Alex"
+                island.firstName = ZenithPreviewsIslandStrings.shared.sampleFirstName
                 island.faceStyle = FaceUnlockIslandStyle.current()
                 island.face = face
                 island.moment = moment

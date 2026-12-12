@@ -349,6 +349,20 @@ struct ZenithLockScreenPreviewChrome: View {
     var system = false
     @Environment(\.locale) private var locale
 
+    #if VORSSAINT_DEVELOPMENT
+    /// The catalog's fixed time (`ZENITH_CATALOG_CLOCK`), so a landing
+    /// page's frames all show the same minute.
+    @MainActor static var pinnedClock: Date?
+    #endif
+
+    private static func shown(_ date: Date) -> Date {
+        #if VORSSAINT_DEVELOPMENT
+        return pinnedClock ?? date
+        #else
+        return date
+        #endif
+    }
+
     /// The system's lock screen date, as "Fri 11 Dec".
     private static func systemDate(_ date: Date, locale: Locale) -> String {
         let formatter = DateFormatter()
@@ -361,17 +375,18 @@ struct ZenithLockScreenPreviewChrome: View {
         let clockBottom = NotchLockScreenLayout.clockBottom(screenHeight: canvas.height)
         ZStack(alignment: .top) {
             TimelineView(.everyMinute) { context in
+                let date = Self.shown(context.date)
                 VStack(spacing: 0) {
                     Group {
                         if system {
-                            Text(verbatim: Self.systemDate(context.date, locale: locale))
+                            Text(verbatim: Self.systemDate(date, locale: locale))
                         } else {
-                            Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                            Text(date, format: .dateTime.weekday(.wide).day().month(.wide))
                         }
                     }
                         .font(.system(size: (clockBottom * 0.105).rounded(), weight: .semibold))
                         .foregroundStyle(.white.opacity(0.9))
-                    Text(context.date, format: Date.FormatStyle(date: .omitted, time: .shortened))
+                    Text(date, format: Date.FormatStyle(date: .omitted, time: .shortened))
                         .font(.system(size: (clockBottom * 0.48).rounded(), weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(system ? AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.96), .white.opacity(0.72)],

@@ -116,7 +116,7 @@ struct RemoteControlSettings: View {
     /// as; the catalog's Settings renders show made-up ones.
     private static var namePrompt: String {
 #if VORSSAINT_DEVELOPMENT
-        if IslandCatalog.isRendering { return "Alex’s iPhone" }
+        if IslandCatalog.isRendering { return CatalogPersona.isSet ? CatalogPersona.iPhone : "Alex’s iPhone" }
 #endif
         // The person's own first name, so the placeholder fits whoever runs Zenith.
         let first = NSFullUserName().split(separator: " ").first.map(String.init) ?? ""

@@ -22,6 +22,13 @@ enum CatalogPersona {
     static let preferences = environment["ZENITH_CATALOG_PREFERENCES"]
         .flatMap { NSDictionary(contentsOfFile: $0) as? [String: Any] } ?? [:]
     static var isSet: Bool { fullName != nil || photo != nil || wallpaper != nil }
+    /// `ZENITH_CATALOG_CLOCK` ("09:41"): today at that minute, for every clock
+    /// the persona's screens draw. Unset, they show the time of the render.
+    static let clock: Date? = environment["ZENITH_CATALOG_CLOCK"].flatMap { text in
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date())
+    }
 
     static var firstName: String { fullName?.split(separator: " ").first.map(String.init) ?? "Alex" }
     /// The persona's phone, for Pocket and Remote.
@@ -38,7 +45,7 @@ enum CatalogPersona {
         day.setLocalizedDateFormatFromTemplate("EEE d MMM")
         time.locale = locale
         time.timeStyle = .short
-        let now = Date()
+        let now = clock ?? Date()
         return day.string(from: now).replacingOccurrences(of: ",", with: "") + "  " + time.string(from: now)
     }
     /// The lock screen's account, under its avatar.
@@ -60,6 +67,7 @@ extension CatalogShots {
             },
             CatalogShot(id: "persona-lock", kind: .screen, preferences: CatalogPersona.preferences, setup: {
                 CatalogSamples.music()
+                ZenithLockScreenPreviewChrome.pinnedClock = CatalogPersona.clock
                 ZenithLockScreenPreviewAssets.shared.catalogPose(wallpaper: CatalogSamples.wallpaper,
                                                                  account: CatalogPersona.account)
             }, settle: 1.5) {
