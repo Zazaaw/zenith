@@ -207,6 +207,21 @@ extension CatalogShots {
                              subtitle: text.connected, glyph: .symbol("airpodspro", .white),
                              accessory: .ring(percent: 85, tone: ZenithNoticeFormat.batteryTone(85)))
             },
+            // Zenith fork: Pocket Files, a file sent to the phone and one saved from it, as PocketFilesPart says so.
+            capsuleNotice("capsule-pocket-file-sent") {
+                ZenithNotice(kind: .pocketFile, key: ZenithNoticeKey.pocketFile("catalog-sent"),
+                             title: PocketFilesText.sentTitle("Brief — Landing Page.pdf"),
+                             subtitle: ByteCountFormatter.string(fromByteCount: 1_240_000, countStyle: .file),
+                             glyph: .symbol("iphone.and.arrow.forward", .accent), accessory: .none, action: .none)
+            },
+            capsuleNotice("capsule-pocket-file-saved") {
+                let home = FileManager.default.homeDirectoryForCurrentUser.path
+                return ZenithNotice(kind: .pocketFile, key: ZenithNoticeKey.pocketFile("catalog-saved"),
+                                    title: PocketFilesText.savedTitle("Photo 13 Dec 2026.jpg"),
+                                    subtitle: PocketFilesText.savedSubtitle(home + "/Downloads/Pocket", home: home),
+                                    glyph: .symbol("iphone.and.arrow.right.inward", .accent), accessory: .none,
+                                    action: .reveal(URL(fileURLWithPath: home + "/Downloads/Pocket")))
+            },
             capsuleNotice("capsule-download") {
                 let url = URL(fileURLWithPath: "/Users/Shared/Downloads/Brand-Guidelines-2026.pdf")
                 return ZenithNotice(kind: .download, key: ZenithNoticeKey.download(url), title: "Brand-Guidelines-2026.pdf",

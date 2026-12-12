@@ -120,6 +120,12 @@ enum CatalogMotion {
         Sequence(id: "motion-agents-close", from: "page-agents", to: "closed-idle"),
         Sequence(id: "motion-cpu-hog", from: "closed-idle", to: "capsule-cpu-hog"),
         Sequence(id: "motion-cpu-hog-close", from: "capsule-cpu-hog", to: "closed-idle"),
+        // Zenith fork: the site's Pocket scenes: the farewell drawn back into the
+        // padlock pill with the song, the iPhone's status closing, and Pocket Files.
+        Sequence(id: "motion-farewell-music", from: "lock-island-farewell", to: "lock-island-music"),
+        Sequence(id: "motion-remote-status-close", from: "burst-remote-status", to: "closed-idle"),
+        Sequence(id: "motion-pocket-file-sent", from: "closed-idle", to: "capsule-pocket-file-sent"),
+        Sequence(id: "motion-pocket-file-sent-close", from: "capsule-pocket-file-sent", to: "closed-idle"),
     ]
 
     /// Zenith fork: the padlock island's own entrance as the Mac locks, drawn
