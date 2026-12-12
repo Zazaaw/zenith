@@ -93,7 +93,8 @@ targets:
       properties:
         com.apple.security.application-groups: [group.id.satuvisual.zenith.pocket]
         keychain-access-groups: [$(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared]
-    scheme: {}
+    scheme:
+      testTargets: [PocketUITests]
 
   # The iPhone's widgets, Lock Screen accessories and Control Center
   # controls. They share the pairing store, the widgets' file and the theme
@@ -134,6 +135,24 @@ targets:
       properties:
         com.apple.security.application-groups: [group.id.satuvisual.zenith.pocket]
         keychain-access-groups: [$(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared]
+
+  # The site's pictures: UI tests that walk the demo (-PocketDemo) through a
+  # scene while the Simulator records. Simulator only; never signed.
+  PocketUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Pocket
+      # As for the share extension: the App Intents metadata step warns without it.
+      - sdk: AppIntents.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.satuvisual.zenith.pocket.uitests
+        TEST_TARGET_NAME: Pocket
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
 
   # "Send to Mac" in the share sheet: photos, videos and files to the Mac's
   # Pocket inbox. It shares the pairing store and the theme with the app.
