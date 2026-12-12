@@ -165,6 +165,9 @@ struct StandByView: View {
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $position)
             .scrollIndicators(.hidden)
+            // A page is the whole height: inside the home indicator's inset
+            // the next one would show under this one.
+            .ignoresSafeArea(.container, edges: .vertical)
             .overlay(alignment: .trailing) { dots(pages) }
             .modifier(NightTint(on: night))
         }
