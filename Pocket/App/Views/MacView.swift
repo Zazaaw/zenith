@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The Mac tab: how the Mac runs ("Your Mac runs at 38%, cool and quiet."),
 /// lock and keep awake, what plays and how loud, Zenith's quick tools, the
-/// next event, Send to Mac, and More: downloads, clips and the busiest apps,
+/// next event, Files on Mac, Send to Mac, and More: downloads, clips and the busiest apps,
 /// folded into rows that open in place.
 ///
 /// While it shows, the phone tells the Mac it watches (every minute, as the
@@ -58,8 +58,11 @@ struct MacView: View {
                 if let event = tools?.nextEvent {
                     MacNextUp(event: event, now: now).transition(.opacity)
                 }
-                SendToMacCard { sheet = .send }
-                    .blurFade(index: 4)
+                VStack(spacing: 10) {
+                    MacFilesCard { sheet = .files }
+                    SendToMacCard { sheet = .send }
+                }
+                .blurFade(index: 4)
                 // The lesser sections, folded into one.
                 MacMore(top: reachable ? state?.health?.top ?? [] : [],
                         downloads: tools?.downloads ?? [], clips: tools?.clips ?? [])
@@ -79,6 +82,7 @@ struct MacView: View {
                 case .timer: TimerSheet()
                 case .devServers: DevServersSheet()
                 case .send: SendToMacSheet()
+                case .files: FilesSheet()
                 }
             }
             .environment(model)

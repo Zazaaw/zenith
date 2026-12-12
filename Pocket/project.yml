@@ -80,6 +80,9 @@ targets:
           - CFBundleURLName: id.satuvisual.zenith.pocket.pair
             CFBundleURLSchemes: [zenith-pocket]
         UIBackgroundModes: [fetch]
+        # Files from the Mac land in Documents/From Mac, which the Files app shows.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         BGTaskSchedulerPermittedIdentifiers:
           - id.satuvisual.zenith.pocket.report
         PocketKeychainGroup: $(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared

@@ -313,6 +313,8 @@ final class PocketModel {
             finish(result)
         case .wallpaperChanged(let hash):
             fetchWallpaper(hash)
+        case .files(let reply):
+            FilesStore.shared.receive(reply)
         case .report, .command:
             break
         }

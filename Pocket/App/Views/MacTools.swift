@@ -106,7 +106,7 @@ struct MacHealthTiles: View {
 // MARK: - Quick tools
 
 enum MacSheet: String, Identifiable {
-    case workspaces, timer, devServers, send
+    case workspaces, timer, devServers, send, files
     var id: String { rawValue }
 }
 
