@@ -39,17 +39,39 @@ final class DesktopWidgetsService: ObservableObject {
         guard !started else { return }
         started = true
         let center = NotificationCenter.default
-        observe(center, UserDefaults.didChangeNotification) { $0.sync() }
-        observe(center, NSApplication.didChangeScreenParametersNotification) { $0.sync(force: true) }
+        observe(center, UserDefaults.didChangeNotification) { $0.syncSoon() }
+        observe(center, NSApplication.didChangeScreenParametersNotification) { $0.syncSoon(force: true) }
         let workspace = NSWorkspace.shared.notificationCenter
-        observe(workspace, NSWorkspace.screensDidSleepNotification) { $0.displaysAsleep = true; $0.sync() }
-        observe(workspace, NSWorkspace.screensDidWakeNotification) { $0.displaysAsleep = false; $0.sync() }
-        observe(workspace, NSWorkspace.sessionDidResignActiveNotification) { $0.locked = true; $0.sync() }
-        observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification) { $0.locked = false; $0.sync() }
+        observe(workspace, NSWorkspace.screensDidSleepNotification) { $0.displaysAsleep = true; $0.syncSoon() }
+        observe(workspace, NSWorkspace.screensDidWakeNotification) { $0.displaysAsleep = false; $0.syncSoon() }
+        observe(workspace, NSWorkspace.sessionDidResignActiveNotification) { $0.locked = true; $0.syncSoon() }
+        observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification) { $0.locked = false; $0.syncSoon() }
         let distributed = DistributedNotificationCenter.default()
-        observe(distributed, Notification.Name("com.apple.screenIsLocked")) { $0.locked = true; $0.sync() }
-        observe(distributed, Notification.Name("com.apple.screenIsUnlocked")) { $0.locked = false; $0.sync() }
-        sync()
+        observe(distributed, Notification.Name("com.apple.screenIsLocked")) { $0.locked = true; $0.syncSoon() }
+        observe(distributed, Notification.Name("com.apple.screenIsUnlocked")) { $0.locked = false; $0.syncSoon() }
+        syncSoon()
+    }
+
+    private var syncPending = false
+    private var syncForced = false
+
+    /// Syncs on the next turn of the run loop, once for any number of
+    /// changes. A defaults change can be posted from inside a SwiftUI update
+    /// (a framework registering its defaults while text lays out); moving a
+    /// widget's window right then re-enters SwiftUI's graph, which aborts.
+    private func syncSoon(force: Bool = false) {
+        syncForced = syncForced || force
+        guard !syncPending else { return }
+        syncPending = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let force = self.syncForced
+                self.syncPending = false
+                self.syncForced = false
+                self.sync(force: force)
+            }
+        }
     }
 
     private func observe(_ center: NotificationCenter, _ name: Notification.Name,
