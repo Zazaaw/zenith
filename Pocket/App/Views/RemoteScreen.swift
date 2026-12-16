@@ -444,10 +444,12 @@ struct ScreenPanel: View {
                     Haptics.tap()
                     sound.toggle()
                 } label: {
-                    IconLabel(symbol: sound ? "speaker.wave.2.fill" : "speaker.slash")
+                    IconLabel(symbol: sound && !session.overInternet ? "speaker.wave.2.fill" : "speaker.slash")
                 }
                 .pressable()
-                .accessibilityLabel(sound ? "Mac sound on this iPhone, on" : "Mac sound on this iPhone, off")
+                // The Mac's sound stays off the relay: it would take more than the picture.
+                .disabled(session.overInternet)
+                .accessibilityLabel(session.overInternet ? "Mac sound, only on your Wi‑Fi" : sound ? "Mac sound on this iPhone, on" : "Mac sound on this iPhone, off")
                 Button {
                     Haptics.tap()
                     session.showKeyboard(!session.keyboardUp)
@@ -661,8 +663,10 @@ struct ScreenFullView: View {
                     fill.toggle()
                     chrome = true
                 }
-                GlassIcon(symbol: sound ? "speaker.wave.2.fill" : "speaker.slash", label: sound ? "Mac sound, on" : "Mac sound, off",
-                          on: sound) { sound.toggle() }
+                if !session.overInternet {
+                    GlassIcon(symbol: sound ? "speaker.wave.2.fill" : "speaker.slash", label: sound ? "Mac sound, on" : "Mac sound, off",
+                              on: sound) { sound.toggle() }
+                }
                 GlassIcon(symbol: "keyboard", label: session.keyboardUp ? "Hide keyboard" : "Show keyboard", on: session.keyboardUp) {
                     session.showKeyboard(!session.keyboardUp)
                 }

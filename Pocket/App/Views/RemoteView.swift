@@ -30,9 +30,9 @@ struct RemoteView: View {
         let reachable = model.freshness(now: now).isReachable
         VStack(alignment: .leading, spacing: 0) {
             Hero(eyebrow: "Remote",
-                 badge: RemotePresentation.badge(offer: offer, link: session.link, reachable: reachable, known: model.state != nil),
-                 sentence: RemotePresentation.sentence(offer: offer, link: session.link, reachable: reachable, known: model.state != nil),
-                 footnote: RemotePresentation.footnote(link: session.link, latency: session.latency),
+                 badge: RemotePresentation.badge(offer: offer, link: session.link, internet: session.overInternet, reachable: reachable, known: model.state != nil),
+                 sentence: RemotePresentation.sentence(offer: offer, link: session.link, internet: session.overInternet, reachable: reachable, known: model.state != nil),
+                 footnote: RemotePresentation.footnote(link: session.link, internet: session.overInternet, latency: session.latency),
                  onSettings: { model.showingSettings = true })
                 .animation(Motion.spring, value: session.link)
                 .blurFade()
@@ -89,22 +89,31 @@ struct RemoteView: View {
         case .buttons:
             ButtonsPanel(session: session)
         case .trackpad:
-            TrackpadPanel(session: session).overlay { waiting(offer) }
+            local(offer) { TrackpadPanel(session: session) }
         case .keyboard:
-            KeyboardPanel(session: session).overlay { waiting(offer) }
+            local(offer) { KeyboardPanel(session: session) }
         case .screen:
-            ScreenPanel(session: session).overlay { waiting(offer) }
+            local(offer) { ScreenPanel(session: session) }
         case .gamepad:
-            GamepadPanel(session: session).overlay { waiting(offer) }
+            local(offer) { GamepadPanel(session: session) }
         }
     }
 
-    @ViewBuilder
-    private func waiting(_ offer: PocketRemoteOffer?) -> some View {
-        if !session.isReady {
-            RemoteWaiting(link: session.link, buttons: offer?.buttons ?? false) { choose(.buttons) }
-                .transition(.opacity)
-        }
+    /// A mode that needs the link: until it's up, why not stands in its
+    /// place (the mode stays underneath, unseen, ready to go).
+    private func local(_ offer: PocketRemoteOffer?, @ViewBuilder _ panel: () -> some View) -> some View {
+        panel()
+            .opacity(session.isReady ? 1 : 0)
+            .accessibilityHidden(!session.isReady)
+            .overlay {
+                if !session.isReady {
+                    RemoteWaiting(link: session.link, far: session.far, canConnectFar: offer?.far != nil,
+                                  buttons: offer?.buttons ?? false,
+                                  connectFar: { session.connectFar() }, useButtons: { choose(.buttons) })
+                        .transition(.opacity)
+                }
+            }
+            .animation(Motion.quick, value: session.isReady)
     }
 
     /// The mode picked here, else the one Settings opens on, else the last.
@@ -128,13 +137,13 @@ struct RemoteView: View {
 
 /// What the Remote tab's hero says.
 enum RemotePresentation {
-    static func sentence(offer: PocketRemoteOffer?, link: RemoteSession.Link, reachable: Bool, known: Bool) -> PocketSentence {
+    static func sentence(offer: PocketRemoteOffer?, link: RemoteSession.Link, internet: Bool = false, reachable: Bool, known: Bool) -> PocketSentence {
         guard known else { return PocketSentence(lead: "Reading ", value: "your Mac", after: "…", rest: "", tone: .quiet) }
         guard let offer, offer.buttons || offer.wantsLocal else {
             return PocketSentence(lead: "Remote is ", value: "off", after: ",", rest: "turn it on in Zenith.", tone: .quiet)
         }
         if link == .ready {
-            return PocketSentence(lead: "Your Mac is ", value: "in reach", after: ",", rest: "over Wi‑Fi.", tone: .good)
+            return PocketSentence(lead: "Your Mac is ", value: "in reach", after: ",", rest: internet ? "over the internet." : "over Wi‑Fi.", tone: .good)
         }
         guard reachable else {
             return PocketSentence(lead: "Your Mac is ", value: "out of reach", after: ".",
@@ -146,7 +155,7 @@ enum RemotePresentation {
         switch link {
         case .unavailable:
             return PocketSentence(lead: "Your Mac is ", value: "on another network", after: ",",
-                                  rest: offer.buttons ? "so buttons go through the relay." : "or Local Network is off for Pocket.",
+                                  rest: offer.far != nil ? "but the internet reaches it." : offer.buttons ? "so buttons go through the relay." : "or Local Network is off for Pocket.",
                                   tone: .attention)
         case .connecting:
             return PocketSentence(lead: "Your Mac is ", value: "answering", after: ",", rest: "almost ready.", tone: .info)
@@ -155,10 +164,10 @@ enum RemotePresentation {
         }
     }
 
-    static func badge(offer: PocketRemoteOffer?, link: RemoteSession.Link, reachable: Bool, known: Bool) -> PocketBadge? {
+    static func badge(offer: PocketRemoteOffer?, link: RemoteSession.Link, internet: Bool = false, reachable: Bool, known: Bool) -> PocketBadge? {
         guard known else { return nil }
         guard let offer, offer.buttons || offer.wantsLocal else { return PocketBadge("Off", .quiet) }
-        if link == .ready { return PocketBadge("Local", .good) }
+        if link == .ready { return PocketBadge(internet ? "Internet" : "Local", .good) }
         guard reachable else { return PocketBadge("Offline", .quiet) }
         guard offer.wantsLocal else { return PocketBadge("Relay", .info) }
         switch link {
@@ -168,32 +177,57 @@ enum RemotePresentation {
         }
     }
 
-    static func footnote(link: RemoteSession.Link, latency: Int?) -> String? {
+    static func footnote(link: RemoteSession.Link, internet: Bool = false, latency: Int?) -> String? {
         guard link == .ready else { return nil }
-        return latency.map { "local link · sealed · \($0) ms" } ?? "local link · sealed"
+        let way = internet ? "your relay · sealed" : "local link · sealed"
+        return latency.map { way + " · \($0) ms" } ?? way
     }
 }
 
 /// Over a local mode while the link isn't up: finding the Mac, or why not.
 private struct RemoteWaiting: View {
     let link: RemoteSession.Link
+    let far: RemoteSession.Far
+    let canConnectFar: Bool
     let buttons: Bool
+    let connectFar: () -> Void
     let useButtons: () -> Void
 
+    private var title: String {
+        if far == .connecting { return "Connecting over the internet…" }
+        if far == .failed { return "Your Mac didn't answer" }
+        if link == .unavailable { return "Your Mac isn't on this network" }
+        return link == .connecting ? "Connecting to your Mac…" : "Finding your Mac…"
+    }
+
+    private var line: String {
+        if far == .connecting { return "Your Mac is joining you on your relay." }
+        if far == .failed { return "It may have gone to sleep, or lost its connection. Try again in a moment." }
+        guard link == .unavailable else { return "Pocket looks for your Mac on this Wi‑Fi." }
+        if canConnectFar {
+            return "Reach it over the internet instead, sealed all the way. The screen uses up to 400 MB an hour."
+        }
+        return "The trackpad, keyboard and screen need this iPhone on the same Wi‑Fi as your Mac, or Away from Wi‑Fi turned on in Zenith. If iOS asked, allow Local Network in Settings → Privacy & Security."
+    }
+
     var body: some View {
-        let away = link == .unavailable
+        let away = link == .unavailable && far != .connecting
         VStack(spacing: 12) {
             if away {
                 Image(systemName: "wifi.exclamationmark").font(.system(size: 22, weight: .semibold)).foregroundStyle(K.amber)
             } else {
                 ProgressView().tint(K.muted)
             }
-            Text(away ? "Your Mac isn't on this network" : link == .connecting ? "Connecting to your Mac…" : "Finding your Mac…")
+            Text(title)
                 .font(K.sans(17, bold: true)).multilineTextAlignment(.center)
-            Text(away ? "The trackpad, keyboard and screen need this iPhone on the same Wi‑Fi as your Mac. If iOS asked, allow it in Settings → Privacy & Security → Local Network."
-                      : "Pocket looks for your Mac on this Wi‑Fi.")
+            Text(line)
                 .font(K.sans(13)).foregroundStyle(K.muted).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if away && canConnectFar {
+                PillButton(title: far == .failed ? "Try Again" : "Connect", primary: true, compact: true, action: connectFar)
+                    .frame(maxWidth: 180)
+                    .padding(.top, 4)
+            }
             if away && buttons {
                 PillButton(title: "Use Buttons", compact: true, action: useButtons)
                     .frame(maxWidth: 180)
@@ -202,10 +236,11 @@ private struct RemoteWaiting: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(K.bg.opacity(0.92), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(K.bg, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(K.border, lineWidth: 1))
         .contentShape(Rectangle())
         .animation(Motion.quick, value: link)
+        .animation(Motion.quick, value: far)
     }
 }
 

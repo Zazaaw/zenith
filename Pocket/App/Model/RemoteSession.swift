@@ -15,6 +15,11 @@ import UIKit
 /// the app is in front and the Mac offers a mode that needs it. Buttons take
 /// the local link when it is ready and the relay otherwise.
 ///
+/// Away from the Mac's network, and when Zenith offers its internet relay,
+/// the person may connect through that instead (`connectFar`): Face ID
+/// first, then the same messages over `PocketFarLink`. The search for the
+/// local link goes on meanwhile, and takes over when it finds the Mac.
+///
 /// Pointer moves, scrolls and pinches are summed and sent at most once a
 /// display frame, so a 120 Hz finger doesn't flood the link; anything
 /// discrete (a click, a key) first sends what was summed, so the Mac sees
@@ -46,8 +51,26 @@ final class RemoteSession {
         case stopped(String?)
     }
 
-    /// Searching longer than this reads as another network.
+    /// The way through the internet relay.
+    enum Far: Equatable {
+        case off
+        /// Face ID, then reaching the relay and waiting for the Mac there.
+        case connecting
+        /// The Mac didn't come; the person may try again.
+        case failed
+    }
+
+    /// Searching longer than this reads as another network; sooner when
+    /// there is another way to offer.
     static let unavailableAfter: Duration = .seconds(8)
+    static let unavailableAfterWithFar: Duration = .seconds(3)
+    /// The Mac is asked to the relay again this often, until it comes.
+    static let farAskEvery: Duration = .seconds(8)
+    static let farAsks = 4
+    /// Face ID is good for coming back this soon after the link was last used.
+    static let farGrace: TimeInterval = 10 * 60
+    /// Over the relay, summed input goes at most this often (seconds).
+    static let farFlushEvery: CFTimeInterval = 1.0 / 30
     static let pingEvery: Duration = .seconds(5)
     /// The glide after a scroll slows like an iOS list: per millisecond.
     static let glideDecay = 0.998
@@ -55,6 +78,9 @@ final class RemoteSession {
     static let glideStop = 18.0
 
     private(set) var link: Link = .off
+    private(set) var far: Far = .off
+    /// The link that's ready goes through the internet relay.
+    private(set) var overInternet = false
     /// What the Mac said in its welcome over the local link.
     private(set) var welcome: PocketRemoteOffer?
     private(set) var displays: [PocketDisplay] = []
@@ -104,6 +130,11 @@ final class RemoteSession {
     @ObservationIgnored private weak var model: PocketModel?
     @ObservationIgnored private var pairing: PocketPairing?
     @ObservationIgnored private var client: PocketLocalClient?
+    @ObservationIgnored private var farLink: PocketFarLink?
+    @ObservationIgnored private var farAsking: Task<Void, Never>?
+    /// When the relay was last in use after Face ID; nil asks again.
+    @ObservationIgnored private var farUsedAt: Date?
+    @ObservationIgnored private var flushedAt: CFTimeInterval = 0
     @ObservationIgnored private var connection: PocketLocalConnection?
     @ObservationIgnored private let queue = DispatchQueue(label: "id.satuvisual.zenith.pocket.remote", qos: .userInteractive)
     @ObservationIgnored private var unavailableTimer: Task<Void, Never>?
@@ -130,6 +161,7 @@ final class RemoteSession {
         self.model = model
         if model.pairing != pairing {
             stopLink()
+            farUsedAt = nil
             pairing = model.pairing
             welcome = nil
             displays = []
@@ -152,31 +184,128 @@ final class RemoteSession {
         client.onState = { [weak self] state in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.clientChanged(state, client: id) } }
         }
-        let sound = self.sound
         client.onConnection = { [weak self] connection in
-            // On the link's queue, before any frame after the handshake is read.
-            connection.onControl = { [weak self, weak connection] data in
-                guard let connection, let event = try? PocketLocalCoding.decode(PocketLocalEvent.self, data) else { return }
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(event, on: connection) } }
-            }
-            connection.onVideo = { [weak self, weak connection] data in
-                guard let connection, let packet = try? PocketVideoPacket(decoding: data) else { return }
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(packet, on: connection) } }
-            }
-            // Played right here on the link's queue, never waiting for the main thread.
-            connection.onAudio = { data in
-                guard let packet = try? PocketAudioPacket(decoding: data) else { return }
-                sound.play(packet)
-            }
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.connected(connection, client: id) } }
+            self?.listen(to: connection)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.connected(connection, from: id) } }
         }
         link = .searching
         armUnavailable()
         client.start()
+        // Back soon after using the relay: straight on, no second Face ID.
+        if let farUsedAt, Date().timeIntervalSince(farUsedAt) < Self.farGrace, farOffer != nil { startFar() }
+    }
+
+    /// On the link's queue, before any frame after the handshake is read.
+    nonisolated private func listen(to connection: PocketLocalConnection) {
+        connection.onControl = { [weak self, weak connection] data in
+            guard let connection, let event = try? PocketLocalCoding.decode(PocketLocalEvent.self, data) else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(event, on: connection) } }
+        }
+        connection.onVideo = { [weak self, weak connection] data in
+            guard let connection, let packet = try? PocketVideoPacket(decoding: data) else { return }
+            // Said here, as it arrives: the Mac paces the picture by it.
+            if connection.far, case .frame(_, let time, _) = packet {
+                connection.send(control: PocketLocalRequest.seen(time))
+            }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(packet, on: connection) } }
+        }
+        // Played right here on the link's queue, never waiting for the main thread.
+        connection.onAudio = { [sound] data in
+            guard let packet = try? PocketAudioPacket(decoding: data) else { return }
+            sound.play(packet)
+        }
+    }
+
+    // MARK: The internet relay
+
+    /// The relay Zenith offers, while the Mac can be heard at all.
+    private var farOffer: PocketFarConfig? {
+        guard let offer = model?.state?.remote, offer.wantsLocal else { return nil }
+        return offer.far
+    }
+
+    var canConnectFar: Bool { farOffer != nil }
+
+    /// Face ID, then the relay.
+    func connectFar() {
+        guard far != .connecting, !isReady, farOffer != nil else { return }
+        far = .connecting
+        Task { @MainActor [weak self] in
+            let outcome = await OwnerCheck.confirm(reason: "Connect to your Mac over the internet.")
+            guard let self, self.far == .connecting else { return }
+            switch outcome {
+            case .passed:
+                // Face ID puts the app behind for a moment; the link is back by now or will be.
+                self.farUsedAt = Date()
+                if self.client != nil { self.startFar() }
+            case .cancelled:
+                self.far = .off
+            case .unavailable:
+                self.far = .off
+                self.model?.show("Set a passcode on this iPhone to reach your Mac from elsewhere.", ok: false)
+            }
+        }
+    }
+
+    private func startFar() {
+        guard farLink == nil, !isReady, let pairing, let farOffer else { return }
+        let link = PocketFarLink(config: farOffer, pairing: pairing, me: .phone, queue: queue)
+        let id = ObjectIdentifier(link)
+        farLink = link
+        far = .connecting
+        link.onState = { [weak self] state in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.farChanged(state, link: id) } }
+        }
+        link.onConnection = { [weak self] connection in
+            self?.listen(to: connection)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.connected(connection, from: id) } }
+        }
+        link.open()
+        askToRelay()
+    }
+
+    private func farChanged(_ state: PocketFarLink.State, link id: ObjectIdentifier) {
+        guard let farLink, ObjectIdentifier(farLink) == id, state != .ready, overInternet else { return }
+        // It was up and went: a network change, or the Mac. It dials again by itself.
+        dropConnection()
+        link = .unavailable
+        far = .connecting
+        askToRelay()
+    }
+
+    /// Asks the Mac, through the state's relay, to come to the internet one.
+    private func askToRelay() {
+        farAsking?.cancel()
+        farAsking = Task { [weak self] in
+            for _ in 0..<Self.farAsks {
+                guard !Task.isCancelled, let self, self.far == .connecting else { return }
+                _ = self.model?.send(.remoteFar)
+                try? await Task.sleep(for: Self.farAskEvery)
+            }
+            guard !Task.isCancelled, let self, self.far == .connecting else { return }
+            self.stopFar()
+            self.far = .failed
+        }
+    }
+
+    private func stopFar() {
+        farAsking?.cancel(); farAsking = nil
+        farLink?.close()
+        farLink = nil
+        if far == .connecting, !overInternet { far = .off }
+        if overInternet {
+            dropConnection()
+            far = .off
+        }
     }
 
     private func stopLink() {
         guard client != nil || link != .off else { return }
+        if overInternet { farUsedAt = Date() }
+        // Face ID's own sheet can hide the app for a moment: its answer still counts.
+        let asking = far == .connecting && farLink == nil
+        stopFar()
+        far = asking ? .connecting : .off
         client?.stop()
         client = nil
         dropConnection()
@@ -188,6 +317,8 @@ final class RemoteSession {
 
     private func clientChanged(_ state: PocketLocalClient.State, client id: ObjectIdentifier) {
         guard let client, ObjectIdentifier(client) == id else { return }
+        // The relay carries the link; the search only looks for a better one.
+        guard !overInternet else { return }
         switch state {
         case .searching:
             if connection != nil { dropConnection() }
@@ -202,10 +333,20 @@ final class RemoteSession {
         }
     }
 
-    private func connected(_ connection: PocketLocalConnection, client id: ObjectIdentifier) {
+    private func connected(_ connection: PocketLocalConnection, from id: ObjectIdentifier) {
         // A client stopped since closes its own connection.
-        guard let client, ObjectIdentifier(client) == id else { return }
+        if connection.far {
+            guard let farLink, ObjectIdentifier(farLink) == id, !isReady else { return }
+            farAsking?.cancel(); farAsking = nil
+            far = .off
+            farUsedAt = Date()
+        } else {
+            guard let client, ObjectIdentifier(client) == id else { return }
+            // The Mac is on this network after all: no need for the relay.
+            stopFar()
+        }
         self.connection = connection
+        overInternet = connection.far
         unavailableTimer?.cancel(); unavailableTimer = nil
         link = .ready
         ping()
@@ -227,6 +368,7 @@ final class RemoteSession {
 
     private func dropConnection() {
         connection = nil
+        overInternet = false
         heldKeys.removeAll()
         heldModifiers = []
         typingFocus = nil
@@ -245,7 +387,7 @@ final class RemoteSession {
     private func armUnavailable() {
         unavailableTimer?.cancel()
         unavailableTimer = Task { [weak self] in
-            try? await Task.sleep(for: Self.unavailableAfter)
+            try? await Task.sleep(for: self?.farOffer == nil ? Self.unavailableAfter : Self.unavailableAfterWithFar)
             guard !Task.isCancelled, let self, self.link == .searching || self.link == .connecting else { return }
             self.link = .unavailable
         }
@@ -739,6 +881,10 @@ final class RemoteSession {
                 scroll(dx: next.vx * step, dy: next.vy * step, phase: .momentum)
             }
         }
+        // Every message counts against the relay's day, so fewer, larger steps.
+        let now = CACurrentMediaTime()
+        if overInternet, now - flushedAt < Self.farFlushEvery { return }
+        flushedAt = now
         if flush() || glide != nil {
             idleFrames = 0
         } else {
