@@ -17,6 +17,12 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
     private var server: PocketLocalServer?
     private var host: PocketRemoteHost?
     private var streaming = false
+    // Away from this network (PocketRemoteFar.swift).
+    private var farConfig: PocketFarConfig?
+    private var farLink: PocketFarLink?
+    private var farOpen = false
+    private var watching = false
+    private let awake = PocketRemoteAwake()
     private var sinks: Set<AnyCancellable> = []
     private var distributed: [NSObjectProtocol] = []
     private let queue = DispatchQueue(label: "id.satuvisual.zenith.pocket.remote", qos: .userInteractive)
@@ -24,6 +30,7 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
     func start(_ context: PocketPartContext) {
         self.context = context
         settings = .current()
+        farConfig = PocketRemoteFar.load()
         let host = PocketRemoteHost(queue: queue)
         host.onStreaming = { [weak self] streaming in DispatchQueue.main.async { self?.streamingChanged(streaming) } }
         self.host = host
@@ -34,6 +41,10 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateHost() }
+            .store(in: &sinks)
+        NotificationCenter.default.publisher(for: PocketRemoteFar.changed)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.farChanged() }
             .store(in: &sinks)
         // Before the link goes for sleep: the phone hears why the screen stopped.
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
@@ -55,21 +66,34 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
         distributed.forEach(DistributedNotificationCenter.default().removeObserver)
         distributed.removeAll()
         stopServer()
+        stopFar()
         host?.close()
         host = nil
+        watching = false
         streamingChanged(false)
         context = nil
+    }
+
+    func setWatching(_ watching: Bool) {
+        self.watching = watching
+        syncAwake()
     }
 
     func fill(_ state: inout PocketMacState) {
         guard let context else { return }
         state.remote = PocketRemoteRules.offer(settings, serviceName: context.pairing.localServiceName,
-                                               wake: PocketRemoteWake.current(), canUnlock: PocketRemoteUnlock.isReady)
+                                               wake: PocketRemoteWake.current(), canUnlock: PocketRemoteUnlock.isReady,
+                                               far: farConfig)
     }
 
     func handle(_ command: PocketCommand, id: UUID) -> Bool {
         if case .unlockMac = command {
             unlock(id)
+            return true
+        }
+        if case .remoteFar = command {
+            let message = joinFar()
+            context?.reply(id, message == nil, message)
             return true
         }
         guard case .remote(let action) = command else { return false }
@@ -109,11 +133,12 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
         let next = PocketRemoteSettings.current()
         guard next != settings else { return }
         let canUnlock = PocketRemoteUnlock.isReady
-        let offerChanged = PocketRemoteRules.offer(next, serviceName: "", canUnlock: canUnlock)
-            != PocketRemoteRules.offer(settings, serviceName: "", canUnlock: canUnlock)
+        let offerChanged = PocketRemoteRules.offer(next, serviceName: "", canUnlock: canUnlock, far: farConfig)
+            != PocketRemoteRules.offer(settings, serviceName: "", canUnlock: canUnlock, far: farConfig)
         settings = next
         updateHost()
         syncServer()
+        if !settings.far || !settings.wantsLocal { stopFar() }
         streamingChanged(streaming)
         if offerChanged { context?.changed() }
     }
@@ -121,7 +146,7 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
     private func updateHost(locked: Bool? = nil) {
         guard let context, let host else { return }
         let offer = PocketRemoteRules.offer(settings, serviceName: context.pairing.localServiceName,
-                                            wake: PocketRemoteWake.current(), canUnlock: PocketRemoteUnlock.isReady)
+                                            wake: PocketRemoteWake.current(), canUnlock: PocketRemoteUnlock.isReady, far: farConfig)
             ?? PocketRemoteOffer(buttons: false, trackpad: false, screen: false)
         host.update(settings: settings, offer: offer, displays: PocketRemoteDisplays.current(),
                     locked: locked ?? RemoteControlService.screenLocked(), phone: Self.phoneName())
@@ -145,6 +170,51 @@ final class PocketRemotePart: PocketPart, @unchecked Sendable { // main thread o
     private func streamingChanged(_ streaming: Bool) {
         self.streaming = streaming
         PocketRemoteViewing.shared.set(streaming && settings.showInNotch)
+        syncAwake()
+    }
+
+    // MARK: Away from this network
+
+    /// The phone waits on the internet relay: this Mac joins it there, for a
+    /// while. The line the phone shows when it can't.
+    private func joinFar() -> String? {
+        guard settings.far, settings.wantsLocal, let farConfig, let context, let host else { return PocketRemoteText.farOff }
+        if farLink == nil {
+            let link = PocketFarLink(config: farConfig, pairing: context.pairing, me: .mac, queue: queue,
+                                     patience: PocketRemoteRules.farPatience)
+            link.onConnection = { connection in host.accept(connection) }
+            link.onState = { [weak self, weak link] state in
+                DispatchQueue.main.async {
+                    guard let self, let link, self.farLink === link else { return }
+                    self.farOpen = state != .idle
+                    self.syncAwake()
+                }
+            }
+            farLink = link
+        }
+        farLink?.open()
+        return nil
+    }
+
+    private func stopFar() {
+        farLink?.close()
+        farLink = nil
+        farOpen = false
+        syncAwake()
+    }
+
+    private func farChanged() {
+        let next = PocketRemoteFar.load()
+        guard next != farConfig else { return }
+        farConfig = next
+        stopFar()
+        updateHost()
+        context?.changed()
+    }
+
+    private func syncAwake() {
+        let far = settings.far && farConfig != nil && context != nil
+        awake.hold(system: far && (watching || farOpen), display: far && farOpen && streaming)
     }
 }
 
@@ -300,10 +370,15 @@ final class PocketRemoteHost: @unchecked Sendable {
         guard let request = try? PocketLocalCoding.decode(PocketLocalRequest.self, data) else { return }
         // The phone pings while Remote is open, touched or not: only a real
         // request keeps an idle stream going.
-        if request != .ping { heardAt = Date() }
+        switch request {
+        case .ping, .seen: break
+        default: heardAt = Date()
+        }
         switch request {
         case .ping:
             send(.pong)
+        case .seen(let time):
+            screen?.seen(time)
         case .input(let input):
             handle(input)
         case .action(let action):
@@ -519,8 +594,9 @@ final class PocketRemoteHost: @unchecked Sendable {
 
     private func plan(for request: PocketScreenRequest) -> PocketRemoteScreen.Plan? {
         guard let stream = PocketRemoteRules.stream(for: request, settings: settings, displays: displays) else { return nil }
+        let far = connection?.far ?? false
         guard let id = request.window else {
-            return .make(display: stream.display, quality: stream.quality, fps: stream.fps, audio: request.wantsAudio)
+            return .make(display: stream.display, quality: stream.quality, fps: stream.fps, audio: request.wantsAudio, far: far)
         }
         guard let window = windows.first(where: { $0.id == id }) else { return nil }
         // The display the window is on, for how many pixels a point holds.
@@ -528,7 +604,8 @@ final class PocketRemoteHost: @unchecked Sendable {
         let display = frame.flatMap { frame in
             displays.first { CGDisplayBounds($0.id).contains(CGPoint(x: frame.midX, y: frame.midY)) }
         } ?? stream.display
-        return .make(display: display, window: window, quality: stream.quality, fps: stream.fps, audio: request.wantsAudio)
+        return .make(display: display, window: window, quality: stream.quality, fps: stream.fps, audio: request.wantsAudio,
+                     far: far)
     }
 
     private func startScreen(_ request: PocketScreenRequest) {
@@ -576,6 +653,7 @@ final class PocketRemoteHost: @unchecked Sendable {
             guard let self, let screen, self.screen === screen else { return }
             self.stopScreen(reason: message, tell: true)
         }
+        if plan.far { DispatchQueue.main.async { PocketRemoteAwake.wakeDisplay() } }
         // Its size first, so the phone is ready for the first frame.
         announce(plan)
         if let window = plan.window { DispatchQueue.main.async { PocketRemoteWindows.bringForward(window.id) } }

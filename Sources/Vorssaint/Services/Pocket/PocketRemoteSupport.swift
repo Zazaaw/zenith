@@ -31,8 +31,15 @@ enum PocketRemoteDefaults {
     /// over the local link, after Face ID on the phone. Off by default.
     static let unlock = "zenithPocketRemoteUnlock"               // Bool, default false
 
+    /// The trackpad and the screen away from this Mac's network too, through
+    /// the person's internet relay (`PocketRemoteFar`). Off by default.
+    static let far = "zenithPocketRemoteFar"                     // Bool, default false
+
     static let all = [buttons, trackpad, screen, screenAsk, screenQuality, screenFPS, screenDisplay,
-                      showInNotch, idleMinutes, unlock]
+                      showInNotch, idleMinutes, unlock, far]
+
+    /// ZenithSecretStore name: JSON `PocketFarConfig` (it holds the access code).
+    static let farSecret = "pocket-far"
 }
 
 /// The switches as they stand.
@@ -48,6 +55,7 @@ struct PocketRemoteSettings: Equatable {
     var showInNotch = true
     var idleMinutes = 10
     var unlock = false
+    var far = false
 
     static func current(in defaults: UserDefaults = .standard) -> PocketRemoteSettings {
         typealias Key = PocketRemoteDefaults
@@ -63,7 +71,8 @@ struct PocketRemoteSettings: Equatable {
             display: UInt32(clamping: max(0, display)),
             showInNotch: defaults.object(forKey: Key.showInNotch) as? Bool ?? true,
             idleMinutes: PocketRemoteRules.idleMinutes(defaults.object(forKey: Key.idleMinutes) as? Int ?? 10),
-            unlock: defaults.object(forKey: Key.unlock) as? Bool ?? false)
+            unlock: defaults.object(forKey: Key.unlock) as? Bool ?? false,
+            far: defaults.object(forKey: Key.far) as? Bool ?? false)
     }
 
     /// Trackpad or screen: the modes that need the local link.
@@ -82,13 +91,26 @@ enum PocketRemoteRules {
     /// Remote tab's modes. The service name only while the local link runs.
     /// `canUnlock`: Face Unlock holds a password to type.
     static func offer(_ settings: PocketRemoteSettings, serviceName: String, wake: PocketWakeTarget? = nil,
-                      canUnlock: Bool = false) -> PocketRemoteOffer? {
+                      canUnlock: Bool = false, far: PocketFarConfig? = nil) -> PocketRemoteOffer? {
         guard settings.buttons || settings.wantsLocal || settings.unlock else { return nil }
         return PocketRemoteOffer(buttons: settings.buttons, trackpad: settings.trackpad, screen: settings.screen,
                                  service: settings.wantsLocal ? serviceName : nil,
                                  wake: settings.buttons ? wake : nil,
-                                 unlock: settings.unlock && canUnlock)
+                                 unlock: settings.unlock && canUnlock,
+                                 far: settings.far && settings.wantsLocal ? far : nil)
     }
+
+    /// The screen over the internet relay: readable text in a picture that
+    /// a phone's data plan carries. The bit rate follows the connection
+    /// (`PocketFarPacer`).
+    static let farPixels = 1600
+    static let farFPS = 15
+    /// After the screen goes still, the last picture is sent this often and
+    /// this many times again, so text left blurry by a low bit rate clears up.
+    static let farRefineEvery: TimeInterval = 0.35
+    static let farRefines = 5
+    /// How long the Mac waits on the relay for a phone that asked, or left.
+    static let farPatience: TimeInterval = 90
 
     /// Unlock asks at most this often (seconds): typing a password twice
     /// over itself would only fail.
@@ -245,6 +267,7 @@ enum PocketRemoteText {
     static let locked = "Your Mac is locked."
     static let needsAccessibility = "Allow Zenith in Accessibility on your Mac first (System Settings, Privacy & Security)."
     static let needsScreenRecording = "Allow Zenith in Screen Recording on your Mac first (System Settings, Privacy & Security)."
+    static let farOff = "Away from Wi-Fi is off in Zenith on your Mac."
     static let declined = "Declined on the Mac."
     static let noDisplay = "Your Mac has no display to share."
     static let notSharing = "Nothing is being shared."

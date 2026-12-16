@@ -442,6 +442,7 @@ final class PocketService {
         }
         let light: Bool
         if case .remote(let action) = command { light = PocketRemoteRules.isLight(action) }
+        else if case .remoteFar = command { light = true } // Zenith fork: asked again while a connection settles
         else if case .files = command { light = true } // Zenith fork: browsing asks often (folders, previews)
         else { light = false }
         guard light ? lightLimiter.allow(at: Date()) : limiter.allow(at: Date()) else {

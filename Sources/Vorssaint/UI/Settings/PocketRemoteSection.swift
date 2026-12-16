@@ -21,6 +21,7 @@ struct PocketRemoteSection: View {
     @AppStorage(PocketRemoteDefaults.showInNotch) private var showInNotch = true
     @AppStorage(PocketRemoteDefaults.idleMinutes) private var idleMinutes = 10
     @AppStorage(PocketRemoteDefaults.unlock) private var unlock = false
+    @AppStorage(PocketRemoteDefaults.far) private var far = false
 
     @State private var displays: [PocketDisplay] = []
 
@@ -57,6 +58,10 @@ struct PocketRemoteSection: View {
                     }
                 }
             }
+            if trackpad || screen {
+                ZenithRow(text.far, isOn: $far, info: text.farCaption)
+                if far { PocketRemoteFarFields(text: text) }
+            }
             ZenithRow(text.unlock, isOn: $unlock,
                       info: PocketRemoteUnlock.isReady ? text.unlockCaption : text.unlockNeedsPassword)
             if buttons || trackpad || unlock {
@@ -70,5 +75,76 @@ struct PocketRemoteSection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             displays = PocketRemoteDisplays.current()
         }
+    }
+}
+
+/// The internet relay's address and access code, saved together.
+private struct PocketRemoteFarFields: View {
+    let text: ZenithPocketRemoteStrings
+    @State private var address = ""
+    @State private var code = ""
+    @State private var saved: PocketFarConfig?
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            field(text.farAddress) {
+                TextField(text.farAddress, text: $address, prompt: Text(text.farAddressPrompt))
+                    .font(ZenithType.mono(12))
+            }
+            field(text.farCode) {
+                SecureField(text.farCode, text: $code, prompt: Text(text.farCodePrompt))
+            }
+            HStack(spacing: 8) {
+                if let problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(ZenithType.caption).foregroundStyle(ZenithStatus.error)
+                } else if isSaved {
+                    Label(text.farSaved, systemImage: "checkmark.circle.fill")
+                        .font(ZenithType.caption).foregroundStyle(ZenithStatus.success)
+                }
+                Spacer(minLength: 12)
+                if saved != nil {
+                    Button(text.farForget) { store(nil) }
+                }
+                Button(text.farSave, action: save)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isSaved || address.isEmpty || code.isEmpty)
+            }
+        }
+        .padding(.vertical, 8)
+        .onAppear(perform: read)
+        .onReceive(NotificationCenter.default.publisher(for: PocketRemoteFar.changed)) { _ in read() }
+        .onChange(of: address) { problem = nil }
+        .onChange(of: code) { problem = nil }
+    }
+
+    private func field(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(ZenithType.caption).foregroundStyle(.secondary)
+            content().textFieldStyle(.roundedBorder).labelsHidden().onSubmit(save)
+        }
+    }
+
+    private var isSaved: Bool {
+        saved != nil && PocketFarConfig(address: address, code: code) == saved
+    }
+
+    private func read() {
+        saved = PocketRemoteFar.load()
+        address = saved?.url.absoluteString ?? ""
+        code = saved?.code ?? ""
+    }
+
+    private func save() {
+        guard let config = PocketFarConfig(address: address, code: code) else {
+            problem = text.farInvalid
+            return
+        }
+        store(config)
+    }
+
+    private func store(_ config: PocketFarConfig?) {
+        problem = PocketRemoteFar.save(config) ? nil : text.farNotSaved
     }
 }

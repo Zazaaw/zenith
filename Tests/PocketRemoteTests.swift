@@ -79,6 +79,28 @@ enum PocketRemoteTests {
                         && !PocketRemoteRules.acceptsInput(screenOnly, streaming: false),
                      "with the trackpad off, taps count only on a shared screen")
         suite.expect(PocketRemoteRules.acceptsInput(PocketRemoteSettings(), streaming: false), "the trackpad takes input")
+        far(suite)
+    }
+
+    /// Away from the Mac's network, over the internet relay.
+    private static func far(_ suite: TestSuite) {
+        let relay = PocketFarConfig(address: "relay.me.workers.dev", code: String(repeating: "k", count: 24))
+        suite.expect(relay != nil, "a sound address and code")
+        var on = PocketRemoteSettings()
+        suite.expect(!on.far && PocketRemoteRules.offer(on, serviceName: "zp-x", far: relay)?.far == nil,
+                     "off by default: the phone isn't told of the relay")
+        on.far = true
+        suite.expect(PocketRemoteRules.offer(on, serviceName: "zp-x", far: relay)?.far == relay, "on: the phone gets it")
+        suite.expect(PocketRemoteRules.offer(on, serviceName: "zp-x")?.far == nil, "on without a relay offers none")
+        on.trackpad = false; on.screen = false
+        suite.expect(PocketRemoteRules.offer(on, serviceName: "zp-x", far: relay)?.far == nil,
+                     "nothing to carry with the trackpad and the screen off")
+
+        let size = pocketStreamSize(width: 1512, height: 982, scale: 2, maxPixels: PocketRemoteRules.farPixels)
+        suite.expect(size.width == 1600 && size.height == 1038, "a little over a pixel a point: text still reads")
+        suite.expect(pocketStreamSize(width: 1512, height: 982, scale: 2, quality: .balanced).width == 1920, "nearby stays as it was")
+        suite.expect(PocketRemoteRules.farFPS == 15 && PocketFarPacer().bitRate <= PocketFarPacer.ceiling
+                        && PocketFarPacer.ceiling * 3600 / 8 <= 450_000_000, "at most 450 MB an hour")
     }
 
     // MARK: The stream

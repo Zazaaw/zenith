@@ -29,20 +29,27 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
         let bitRate: Int
         /// The Mac's sound goes too.
         let audio: Bool
+        /// Over the internet relay: smaller, slower, paced by the phone.
+        let far: Bool
 
         /// The stream for `display` (or `window` on it) at `quality` and
         /// `fps`: its pixels (the display's mode says how many per point),
         /// capped by the quality.
         static func make(display: PocketDisplay, window: PocketWindow? = nil, quality: PocketScreenQuality, fps: Int,
-                         audio: Bool) -> Plan {
+                         audio: Bool, far: Bool = false) -> Plan {
             var scale = 2.0
             if let mode = CGDisplayCopyDisplayMode(display.id), mode.width > 0 {
                 scale = Double(mode.pixelWidth) / Double(mode.width)
             }
             let size = pocketStreamSize(width: window?.width ?? display.width, height: window?.height ?? display.height,
-                                        scale: scale, quality: quality)
+                                        scale: scale, maxPixels: far ? PocketRemoteRules.farPixels : quality.maxPixels)
+            guard !far else {
+                // No sound: as plain samples it would take more than the picture.
+                return Plan(display: display, window: window, width: size.width, height: size.height,
+                            fps: PocketRemoteRules.farFPS, bitRate: PocketFarPacer().bitRate, audio: false, far: true)
+            }
             return Plan(display: display, window: window, width: size.width, height: size.height, fps: fps,
-                        bitRate: quality.bitRate(fps: fps), audio: audio)
+                        bitRate: quality.bitRate(fps: fps), audio: audio, far: false)
         }
     }
 
@@ -59,6 +66,13 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
     private var lastImage: CVImageBuffer?
     private var lastTime: CMTime = .invalid
     private var startTime: CMTime?
+    /// Far only: what the connection takes, a picture held back until it
+    /// takes more, and how often the still picture is yet to be sent again.
+    private var pacer = PocketFarPacer()
+    private var held = false
+    private var refinesLeft = 0
+    // The capture queue only.
+    private var refine: DispatchWorkItem?
     // The connection's queue only.
     private var awaitingKeyFrame = true
 
@@ -181,7 +195,9 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
         // Low-latency rate control where the HEVC encoder offers it.
         let lowLatency = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: kCFBooleanTrue] as CFDictionary
         guard let session = create(lowLatency) ?? create(nil) else { return nil }
-        let keyEvery = plan.fps * PocketRemoteRules.keyFrameSeconds
+        // The relay loses nothing, so far away a key frame (the largest) goes only when asked for.
+        let keySeconds = plan.far ? 3600 : PocketRemoteRules.keyFrameSeconds
+        let keyEvery = plan.fps * keySeconds
         let properties: [CFString: CFTypeRef] = [
             kVTCompressionPropertyKey_RealTime: kCFBooleanTrue,
             kVTCompressionPropertyKey_AllowFrameReordering: kCFBooleanFalse,
@@ -189,7 +205,7 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
             kVTCompressionPropertyKey_AverageBitRate: plan.bitRate as CFNumber,
             kVTCompressionPropertyKey_ExpectedFrameRate: plan.fps as CFNumber,
             kVTCompressionPropertyKey_MaxKeyFrameInterval: keyEvery as CFNumber,
-            kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: PocketRemoteRules.keyFrameSeconds as CFNumber,
+            kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: keySeconds as CFNumber,
             kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: kCFBooleanTrue,
         ]
         // Each is best effort: an encoder that lacks one still streams.
@@ -203,6 +219,12 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
         let taken = lock.withLock { () -> (VTCompressionSession, Bool, CMTime)? in
             guard !stopped, let encoder else { return nil }
             lastImage = image
+            if plan.far, !pacer.maySend(at: Self.uptime()) {
+                // The newest picture goes once the phone has caught up.
+                held = true
+                return nil
+            }
+            held = false
             let key = forceKeyFrame
             forceKeyFrame = false
             // The host clock, always forward: a frame sent again keeps the order.
@@ -210,24 +232,95 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
             if lastTime.isValid, time <= lastTime { time = CMTimeAdd(lastTime, CMTime(value: 1, timescale: 1_000_000)) }
             lastTime = time
             if startTime == nil { startTime = time }
+            if plan.far { pacer.sent(Self.micros(time, since: startTime ?? time), at: Self.uptime()) }
             return (encoder, key, time)
         }
         guard let (encoder, key, time) = taken else { return }
+        if plan.far { scheduleRefine() }
         let options = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue] as CFDictionary : nil
         let status = VTCompressionSessionEncodeFrame(encoder, imageBuffer: image, presentationTimeStamp: time,
                                                      duration: .invalid, frameProperties: options,
                                                      infoFlagsOut: nil) { [weak self] status, flags, sample in
             self?.encoded(status: status, flags: flags, sample: sample)
         }
-        if status != noErr, key { lock.withLock { forceKeyFrame = true } }
+        if status != noErr {
+            lock.withLock {
+                if key { forceKeyFrame = true }
+                forget(time)
+            }
+        }
+    }
+
+    // MARK: Far away
+
+    private static func uptime() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// A frame's time as the phone knows it.
+    private static func micros(_ time: CMTime, since start: CMTime) -> UInt64 {
+        UInt64(max(0, CMTimeConvertScale(CMTimeSubtract(time, start), timescale: 1_000_000, method: .roundTowardZero).value))
+    }
+
+    /// Under `lock`: a frame that never left isn't waited for.
+    private func forget(_ time: CMTime) {
+        guard plan.far, let startTime else { return }
+        pacer.forget(Self.micros(time, since: startTime))
+    }
+
+    /// The phone has every frame up to `time`: the bit rate follows, and a
+    /// picture held back goes.
+    func seen(_ time: UInt64) {
+        let (encoder, rate, image) = lock.withLock { () -> (VTCompressionSession?, Int?, CVImageBuffer?) in
+            guard !stopped, plan.far else { return (nil, nil, nil) }
+            let changed = pacer.seen(time, at: Self.uptime())
+            let next = held && pacer.maySend(at: Self.uptime()) ? lastImage : nil
+            return (self.encoder, changed ? pacer.bitRate : nil, next)
+        }
+        guard let encoder, rate != nil || image != nil else { return }
+        captureQueue.async { [weak self] in
+            guard let self, !self.isStopped else { return }
+            if let rate {
+                VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: rate as CFNumber)
+            }
+            if let image { self.encode(image) }
+        }
+    }
+
+    /// On the capture queue: the still picture again in a moment, a few
+    /// times, unless a new one comes first.
+    private func scheduleRefine() {
+        refine?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let image = self.lock.withLock { () -> CVImageBuffer? in
+                guard !self.stopped, self.refinesLeft > 0 else { return nil }
+                self.refinesLeft -= 1
+                return self.lastImage
+            }
+            if let image { self.encode(image) }
+        }
+        refine = work
+        captureQueue.asyncAfter(deadline: .now() + PocketRemoteRules.farRefineEvery, execute: work)
+    }
+
+    /// A frame the encoder dropped: nothing sent before it is waited for, and
+    /// the still picture goes again by `scheduleRefine`.
+    private func abandon() {
+        lock.withLock {
+            let rate = pacer
+            pacer = PocketFarPacer(resuming: rate)
+            refinesLeft = max(refinesLeft, 1)
+        }
     }
 
     private func encoded(status: OSStatus, flags: VTEncodeInfoFlags, sample: CMSampleBuffer?) {
-        guard status == noErr, !flags.contains(.frameDropped), let sample, let data = Self.bytes(sample) else { return }
+        guard status == noErr, !flags.contains(.frameDropped), let sample, let data = Self.bytes(sample) else {
+            // Far away the phone's word on it would never come: the newest picture instead.
+            if plan.far { abandon() }
+            return
+        }
         let key = Self.isKeyFrame(sample)
         let start = lock.withLock { startTime } ?? sample.presentationTimeStamp
-        let elapsed = CMTimeSubtract(sample.presentationTimeStamp, start)
-        let micros = UInt64(max(0, CMTimeConvertScale(elapsed, timescale: 1_000_000, method: .roundTowardZero).value))
+        let micros = Self.micros(sample.presentationTimeStamp, since: start)
         var format: Data?
         if key {
             guard let description = sample.formatDescription, let sets = Self.parameterSets(description) else {
@@ -251,6 +344,8 @@ final class PocketRemoteScreen: NSObject, @unchecked Sendable {
             return
         }
         guard !awaitingKeyFrame else { return }
+        // Far away the pacer already held what wouldn't fit.
+        guard !plan.far else { connection.send(frame, on: .video); return }
         if !connection.send(frame, on: .video, dropIfBehind: PocketRemoteRules.videoBacklog) {
             // Every frame after this one leans on it: wait for a key frame.
             awaitingKeyFrame = true
@@ -363,6 +458,7 @@ extension PocketRemoteScreen: SCStreamOutput {
         if type == .audio, CMSampleBufferIsValid(sampleBuffer) { return sound(sampleBuffer) }
         guard type == .screen, CMSampleBufferIsValid(sampleBuffer), Self.isComplete(sampleBuffer),
               let image = sampleBuffer.imageBuffer else { return }
+        if plan.far { lock.withLock { refinesLeft = PocketRemoteRules.farRefines } }
         encode(image)
     }
 }
