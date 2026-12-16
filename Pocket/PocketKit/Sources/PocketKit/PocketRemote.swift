@@ -6,8 +6,9 @@ import Foundation
 // Pocket Remote: the phone as the Mac's remote, in three modes the person
 // turns on in Zenith. Buttons travel either way (the local link when the
 // phone is on the Mac's network, the relay otherwise); the trackpad, the
-// keyboard and the screen only over the local link (PocketLocal*.swift),
-// because the relay is far too slow to move a pointer.
+// keyboard and the screen over the local link (PocketLocal*.swift), or, away
+// from the Mac's network, over the person's internet relay when Zenith has
+// one (PocketFar.swift): the state's own relay is far too slow to move a pointer.
 
 // MARK: What the Mac offers
 
@@ -28,11 +29,14 @@ public struct PocketRemoteOffer: Codable, Hashable, Sendable {
     /// the phone asks (the phone asks for Face ID first), over the local link
     /// or the relay; nil from an older Zenith.
     public var unlock: Bool?
+    /// The internet relay the trackpad and the screen may use away from the
+    /// Mac's network; nil while that's off in Zenith, or from an older one.
+    public var far: PocketFarConfig?
 
     public init(buttons: Bool, trackpad: Bool, screen: Bool, service: String? = nil, wake: PocketWakeTarget? = nil,
-                unlock: Bool? = nil) {
+                unlock: Bool? = nil, far: PocketFarConfig? = nil) {
         self.buttons = buttons; self.trackpad = trackpad; self.screen = screen; self.service = service; self.wake = wake
-        self.unlock = unlock
+        self.unlock = unlock; self.far = far
     }
 
     /// Trackpad or screen: the modes that need the local link.
@@ -222,9 +226,13 @@ public enum PocketScreenQuality: String, Codable, Hashable, Sendable, CaseIterab
 /// `scale`: never larger than the display's pixels nor the quality's longest
 /// side, even numbers for the encoder.
 public func pocketStreamSize(width: Double, height: Double, scale: Double, quality: PocketScreenQuality) -> (width: Int, height: Int) {
+    pocketStreamSize(width: width, height: height, scale: scale, maxPixels: quality.maxPixels)
+}
+
+public func pocketStreamSize(width: Double, height: Double, scale: Double, maxPixels: Int) -> (width: Int, height: Int) {
     guard width > 0, height > 0 else { return (2, 2) }
     let pixelsW = width * max(scale, 1), pixelsH = height * max(scale, 1)
-    let fit = min(1, Double(quality.maxPixels) / max(pixelsW, pixelsH))
+    let fit = min(1, Double(maxPixels) / max(pixelsW, pixelsH))
     func even(_ v: Double) -> Int { max(2, Int(v.rounded()) & ~1) }
     return (even(pixelsW * fit), even(pixelsH * fit))
 }
@@ -287,6 +295,9 @@ public enum PocketLocalRequest: Codable, Hashable, Sendable {
     case stopScreen
     /// The decoder lost its place: send a key frame.
     case keyFrame
+    /// Over the internet relay: every video frame up to this one (its time)
+    /// has arrived, so the Mac knows how much the connection takes.
+    case seen(UInt64)
     /// Still here (every few seconds while the Remote tab is open).
     case ping
     /// Whether the phone wants `.typing` events: it raises its keyboard

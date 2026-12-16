@@ -13,7 +13,8 @@ import Network
 // (PocketLocalSeal.swift). Everything runs on the queue the owner passes in,
 // and every callback arrives there.
 
-/// One sealed connection, either end.
+/// One sealed connection, either end: a socket straight to the other, or
+/// (`far`) a WebSocket to the internet relay both ends dial (PocketFar.swift).
 public final class PocketLocalConnection: @unchecked Sendable {
     public enum State: Equatable, Sendable {
         case handshaking
@@ -29,6 +30,12 @@ public final class PocketLocalConnection: @unchecked Sendable {
     private var session: PocketLocalSession?
     private var myNonce = PocketLocalHandshake.makeNonce()
     private var closed = false
+    /// Through the internet relay: slower, and it may be paid by the megabyte.
+    public let far: Bool
+    /// The relay said the other end is there too.
+    private(set) var isMet = false
+    /// The last time anything arrived.
+    private(set) var heardAt = Date()
     /// Sends not yet written to the socket, so a slow network drops video
     /// frames instead of queueing seconds of them.
     public private(set) var pendingSends = 0
@@ -38,11 +45,12 @@ public final class PocketLocalConnection: @unchecked Sendable {
     public var onVideo: (@Sendable (Data) -> Void)?
     public var onAudio: (@Sendable (Data) -> Void)?
 
-    init(connection: NWConnection, pairing: PocketPairing, me: PocketSender, queue: DispatchQueue) {
+    init(connection: NWConnection, pairing: PocketPairing, me: PocketSender, queue: DispatchQueue, far: Bool = false) {
         self.connection = connection
         self.pairing = pairing
         self.me = me
         self.queue = queue
+        self.far = far
     }
 
     deinit {
@@ -61,7 +69,10 @@ public final class PocketLocalConnection: @unchecked Sendable {
     private func stateChanged(_ state: NWConnection.State) {
         switch state {
         case .ready:
+            heardAt = Date()
             onState?(.handshaking)
+            // Over the relay the other end may not be there yet: it says when.
+            if far { return receiveMessage() }
             // The phone speaks first; the Mac answers only a good hello.
             if me == .phone { sendHello() }
             receive()
@@ -83,6 +94,7 @@ public final class PocketLocalConnection: @unchecked Sendable {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, complete, error in
             guard let self, !self.closed else { return }
             if let data, !data.isEmpty {
+                self.heardAt = Date()
                 do {
                     for frame in try self.reader.push(data) { try self.handle(frame.channel, frame.body) }
                 } catch {
@@ -91,6 +103,41 @@ public final class PocketLocalConnection: @unchecked Sendable {
             }
             if complete || error != nil { return self.close(error.map { "\($0)" }) }
             self.receive()
+        }
+    }
+
+    /// The relay's messages: its own words ("here", "gone") as text, the
+    /// other end's frames as binary.
+    private func receiveMessage() {
+        connection.receiveMessage { [weak self] data, context, _, error in
+            guard let self, !self.closed else { return }
+            if let error { return self.close("\(error)") }
+            let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+            self.heardAt = Date()
+            switch metadata?.opcode {
+            case .text:
+                switch data.map({ String(decoding: $0, as: UTF8.self) }) {
+                case "here" where !self.isMet:
+                    self.isMet = true
+                    if self.me == .phone { self.sendHello() }
+                case "gone":
+                    return self.close("gone")
+                default:
+                    break
+                }
+            case .binary:
+                do {
+                    for frame in try self.reader.push(data ?? Data()) { try self.handle(frame.channel, frame.body) }
+                } catch {
+                    return self.close("\(error)")
+                }
+            case .ping, .pong:
+                break
+            default:
+                return self.close("relay closed")
+            }
+            guard !self.closed else { return }
+            self.receiveMessage()
         }
     }
 
@@ -137,7 +184,9 @@ public final class PocketLocalConnection: @unchecked Sendable {
 
     private func write(_ frame: Data, drop: Bool) {
         pendingSends += 1
-        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+        let context = far ? NWConnection.ContentContext(identifier: "frame", metadata: [NWProtocolWebSocket.Metadata(opcode: .binary)])
+                          : .defaultMessage
+        connection.send(content: frame, contentContext: context, isComplete: far, completion: .contentProcessed { [weak self] error in
             guard let self else { return }
             self.pendingSends -= 1
             if let error { self.close("\(error)") }
@@ -160,6 +209,21 @@ public final class PocketLocalConnection: @unchecked Sendable {
         tcp.keepaliveIdle = 10
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.includePeerToPeer = true
+        parameters.serviceClass = .interactiveVideo
+        return parameters
+    }
+
+    /// To the internet relay: a WebSocket with its access code.
+    static func farParameters(code: String, secure: Bool) -> NWParameters {
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.connectionTimeout = 10
+        let parameters = NWParameters(tls: secure ? NWProtocolTLS.Options() : nil, tcp: tcp)
+        let socket = NWProtocolWebSocket.Options()
+        socket.autoReplyPing = true
+        socket.maximumMessageSize = PocketLocalFrames.maximumBody + 64
+        socket.setAdditionalHeaders([("Authorization", "Bearer " + code)])
+        parameters.defaultProtocolStack.applicationProtocols.insert(socket, at: 0)
         parameters.serviceClass = .interactiveVideo
         return parameters
     }

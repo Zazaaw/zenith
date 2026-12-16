@@ -206,6 +206,9 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// Unlock the lock screen with Face Unlock's password, after Face ID on
     /// the phone. The Mac takes it only fresh and once (`pocketUnlockWindow`).
     case unlockMac
+    /// The phone waits on the internet relay: join it there for the trackpad
+    /// and the screen (PocketFar.swift). Only the pairing's key opens the link.
+    case remoteFar
     /// Pocket Files: browse, search and carry files (PocketFiles.swift).
     /// The Mac answers with `PocketLive.files`, not a result.
     case files(PocketFilesRequest)
