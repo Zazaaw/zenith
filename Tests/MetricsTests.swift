@@ -322,6 +322,7 @@ struct MetricsTests {
             ("pocket-mac", { PocketMacTests.run(suite) }), // Zenith fork: Zenith Pocket's Mac tab
             ("pocket-remote", { PocketRemoteTests.run(suite) }), // Zenith fork: Pocket Remote's decisions
             ("pocket-expiry", { PocketExpiryTests.run(suite) }), // Zenith fork: the reminder before Pocket expires
+            ("pocket-renew", { PocketRenewTests.run(suite) }), // Zenith fork: renewing sideloaded apps on their own
             ("pocket-away", { PocketAwayTests.run(suite) }), // Zenith fork: the away lock
             ("pocket-intruder", { PocketIntruderTests.run(suite) }), // Zenith fork: the wrong-password photo
             ("translate", { TranslateTests.run(suite) }), // Zenith fork: Translate's language choice, text and clipboard

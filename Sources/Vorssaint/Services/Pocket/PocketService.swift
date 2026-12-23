@@ -110,6 +110,7 @@ final class PocketService {
             stopLink(clearReport: !Self.isEnabled || pairing == nil)
         }
         publishPhase()
+        PocketRenewer.shared.sync() // Zenith fork: renews Pocket before it expires (first: the reminder asks it)
         PocketExpiryReminder.shared.sync(paired: pairing != nil) // Zenith fork: the reinstall reminder
     }
 

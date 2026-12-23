@@ -70,7 +70,10 @@ final class PocketExpiryReminder {
             record = PocketExpirySchedule.marking(due, in: record)
             keep(record)
             let words = PocketExpiryText.notice(due, record: record, now: now, text: text)
-            ZenithNoticeCenter.shared.pocketExpiry(title: words.title, subtitle: words.subtitle, expired: due == .expired)
+            // Zenith fork: with Pocket's install note, the notice offers to renew it (PocketRenewer).
+            let renew = PocketRenewer.shared.record(PocketRenewer.pocketBundle) != nil ? PocketRenewer.pocketBundle : nil
+            ZenithNoticeCenter.shared.pocketExpiry(title: words.title, subtitle: words.subtitle, expired: due == .expired,
+                                                   renew: renew)
         }
         guard let next = PocketExpirySchedule.nextWake(record, now: now) else { return }
         let timer = Timer(fire: max(next, now.addingTimeInterval(1)), interval: 0, repeats: false) { [weak self] _ in

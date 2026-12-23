@@ -12,6 +12,12 @@
 #   POCKET_DEVICE=paiz ./install.sh    (a device name or UDID)
 #   POCKET_WATCH=<udid> ./install.sh   (the Watch, when more than one shows up)
 #   ./install.sh --build-only     sign and build, don't install
+#   ./install.sh --renew          what Zenith runs to renew a free team's 7 days: quiet, no Watch,
+#                                 no launch; exits 3 when the iPhone can't be reached right now
+#
+# After every install it notes what it installed, where from and until when in
+# ~/Library/Application Support/Zenith/Sideloads/<bundle id>.json, so Zenith
+# can renew it before the profile runs out (Settings → iPhone & Watch).
 #
 # Uses Xcode at /Applications/Xcode.app without switching the system's
 # developer directory (no xcode-select -s).
@@ -20,8 +26,12 @@ set -euo pipefail
 cd "${0:A:h}"
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+# Zenith starts this with a bare PATH: Homebrew's tools (xcodegen) live here.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 BUILD_ONLY=0
+RENEW=0
 [[ "${1:-}" == "--build-only" ]] && BUILD_ONLY=1
+[[ "${1:-}" == "--renew" ]] && RENEW=1
 DERIVED="build/DerivedData"
 BUNDLE_ID="id.satuvisual.zenith.pocket"
 
@@ -30,6 +40,12 @@ fail() {
     shift
     for line in "$@"; do print -u2 "  $line"; done
     exit 1
+}
+
+# The iPhone is away or locked: when renewing, a quiet "try again later".
+away() {
+    (( RENEW )) && { print -u2 "\n… $1"; exit 3; }
+    fail "$@"
 }
 
 [[ -d "$DEVELOPER_DIR" ]] || fail "Xcode isn't at $DEVELOPER_DIR." "Install Xcode, or set DEVELOPER_DIR to its Contents/Developer folder."
@@ -90,17 +106,17 @@ watch=$(find_device watchOS "${POCKET_WATCH:-}")
 udid=""
 if [[ -n "$device" ]]; then
     IFS=$'\t' read -r udid name connection developer <<< "$device"
-    [[ "$connection" == "connected" ]] || fail "$name isn't connected." "Plug the iPhone in (or put it on the same Wi-Fi) and unlock it."
+    [[ "$connection" == "connected" ]] || away "$name isn't connected." "Plug the iPhone in (or put it on the same Wi-Fi) and unlock it."
     [[ "$developer" == "dev" ]] || fail "Developer Mode is off on $name." \
         "On the iPhone: Settings → Privacy & Security → Developer Mode → On, then restart it."
     print "▸ iPhone $name ($udid)"
 elif (( ! BUILD_ONLY )); then
-    fail "No iPhone found${POCKET_DEVICE:+ named $POCKET_DEVICE}." \
+    away "No iPhone found${POCKET_DEVICE:+ named $POCKET_DEVICE}." \
         "Connect it with a cable, unlock it, and tap Trust on the iPhone." \
         "Then check it shows up in: xcrun devicectl list devices"
 fi
 watch_udid=""
-if [[ -n "$watch" ]]; then
+if [[ -n "$watch" ]] && (( ! RENEW )); then
     IFS=$'\t' read -r w_udid watch_name w_connection w_developer <<< "$watch"
     if [[ "$w_connection" == "connected" && "$w_developer" == "dev" ]]; then
         watch_udid="$w_udid"
@@ -149,8 +165,27 @@ if xcrun devicectl device info apps --device "$udid" --bundle-id "$BUNDLE_ID" 2>
 fi
 print "▸ Installing on $name"
 xcrun devicectl device install app --device "$udid" "$app" \
-    || fail "Installing failed." "Unlock the iPhone and keep it connected, then run ./install.sh again."
+    || away "Installing failed." "Unlock the iPhone and keep it connected, then run ./install.sh again."
 print "✓ Pocket is on $name."
+
+# MARK: Note it for Zenith
+
+expires=$(security cms -D -i "$app/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw - 2>/dev/null || true)
+/usr/bin/python3 -I - "$BUNDLE_ID" "Pocket" "${0:A:h}" "$udid" "$name" "$expires" <<'PY' || print -u2 "! Couldn't note the install for Zenith."
+import json, os, sys, datetime
+bundle, app, project, udid, phone, expires = sys.argv[1:7]
+folder = os.path.expanduser("~/Library/Application Support/Zenith/Sideloads")
+os.makedirs(folder, mode=0o700, exist_ok=True)
+record = {"bundle": bundle, "name": app, "project": project, "script": "install.sh",
+          "device": udid, "deviceName": phone, "expiresAt": expires or None,
+          "installedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+path = os.path.join(folder, bundle + ".json")
+with open(path + ".tmp", "w") as f:
+    json.dump(record, f, indent=2)
+os.replace(path + ".tmp", path)
+PY
+[[ -n "$expires" ]] && print "▸ Signed until $expires (Zenith renews it before then)."
+(( RENEW )) && exit 0
 
 if [[ -n "$watch_udid" ]]; then
     print "▸ Installing on $watch_name"

@@ -13,7 +13,7 @@ struct ZenithPocketExpiryStrings {
     let section = "Expiry"
     let remind = "Remind me before Pocket expires"
     let remindCaption = "A notice in the island about a day before Pocket stops opening on your iPhone, and one if it has. Pocket tells this Mac its date when it was installed with a free Apple ID."
-    let info = "Pocket installed with a free Apple ID (a Personal Team) stops opening 7 days after each install. To keep it working, connect your iPhone to this Mac and run Pocket/install.sh from Zenith’s source folder again. Installing over it keeps the pairing."
+    let info = "Pocket installed with a free Apple ID (a Personal Team) stops opening 7 days after each install. Zenith renews it on its own when your iPhone is around (below); by hand, connect your iPhone to this Mac and run Pocket/install.sh from Zenith’s source folder again. Installing over it keeps the pairing."
     let yourIPhone = "your iPhone"
 
     // Notice.
@@ -46,6 +46,44 @@ struct ZenithPocketExpiryStrings {
 
     /// The notice's line once it has.
     func useAgain(_ phone: String) -> String { "Reinstall it on \(phone) to use it again" }
+
+    // Renewing (PocketRenewer): Settings.
+    let autoRenew = "Renew Pocket on its own"
+    let autoRenewCaption = "In the last two days before it expires, Zenith builds and installs Pocket again whenever your iPhone is on this Mac’s Wi-Fi or cable, and says so in the island. It needs Xcode signed in with the same Apple ID, and Pocket installed once with Pocket/install.sh."
+    let renewNow = "Renew Now"
+    let renewLog = "Show Log"
+    let manualOnly = "Renewing on its own is off: use Renew Now before it expires."
+    let notInstalledYet = "Install Pocket once with Pocket/install.sh: after that, Zenith can renew it."
+
+    // Renewing: the island.
+    let renewButton = "Renew"
+    let laterButton = "Later"
+
+    /// “Renewing Pocket on paiz…”.
+    func renewing(_ app: String, phone: String) -> String { "Renewing \(app) on \(phone)…" }
+
+    /// “Waiting for paiz: connect it to this Mac or put it on the same Wi-Fi”.
+    func waitingFor(_ phone: String) -> String {
+        "Waiting for \(phone): connect it to this Mac or put it on the same Wi-Fi"
+    }
+
+    /// “The last attempt to renew Pocket failed”.
+    func renewFailed(_ app: String) -> String { "The last attempt to renew \(app) failed. Zenith tries again in a while." }
+
+    /// “Pocket’s install didn’t say when it expires”.
+    func noDate(_ app: String) -> String { "\(app)’s install didn’t say when it expires: run its install script again." }
+
+    /// “Renews itself from Sun 28 Dec, when paiz is around”.
+    func renewsFrom(_ date: String, phone: String) -> String { "Renews itself from \(date), when \(phone) is around" }
+
+    /// “Pocket renewed”.
+    func renewedTitle(_ app: String) -> String { "\(app) renewed" }
+
+    /// “Signed until Tue 30 Dec on paiz”.
+    func signedUntil(_ date: String, phone: String) -> String { "Signed until \(date) on \(phone)" }
+
+    /// “Installed again on paiz”.
+    func renewedOn(_ phone: String) -> String { "Installed again on \(phone)" }
 
     /// Every fixed string, for the coverage tests.
     var all: [String] {

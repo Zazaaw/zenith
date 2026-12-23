@@ -108,6 +108,9 @@ struct ZenithNotice: Equatable {
         case localSendRequest(String)
         /// Shows files in Finder, selected.
         case revealFiles([URL])
+        /// Zenith fork: a sideloaded app near its expiry, by bundle: Renew is
+        /// the primary choice (PocketRenewer), Later the secondary.
+        case renewSideload(String)
     }
 
     let kind: Kind

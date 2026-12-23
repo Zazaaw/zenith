@@ -252,10 +252,22 @@ final class ZenithNoticeCenter: ObservableObject {
     /// Zenith fork: Pocket on the paired iPhone expires within a day, or has
     /// (PocketExpiryReminder): the iPhone in amber or red, what to do below.
     /// A click lets it go: reinstalling happens at the Mac's terminal.
-    func pocketExpiry(title: String, subtitle: String, expired: Bool) {
+    func pocketExpiry(title: String, subtitle: String, expired: Bool, renew: String? = nil) {
         guard PocketExpiryRules.remindersOn(), !ZenithQuiet.isOn else { return }
+        // Zenith fork: with an install note to go by, Renew and Later as two buttons.
+        let text = ZenithStrings.pocketExpiry(L10n.shared.language)
         enqueue(ZenithNotice(kind: .pocketExpiry, key: ZenithNoticeKey.pocketExpiry, title: title, subtitle: subtitle,
-                             glyph: .symbol(PocketExpiryText.symbol, expired ? .red : .amber)))
+                             glyph: .symbol(PocketExpiryText.symbol, expired ? .red : .amber),
+                             accessory: renew == nil ? .none : .choice(primary: text.renewButton, secondary: text.laterButton),
+                             action: renew.map { .renewSideload($0) } ?? .none))
+    }
+
+    /// Zenith fork: a sideloaded app renewed on its own (PocketRenewer): a
+    /// green iPhone, in the expiry notice's place.
+    func sideloadRenewed(title: String, subtitle: String) {
+        guard !ZenithQuiet.isOn else { return }
+        enqueue(ZenithNotice(kind: .pocketExpiry, key: ZenithNoticeKey.pocketExpiry, title: title, subtitle: subtitle,
+                             glyph: .symbol("checkmark.circle.fill", .green), accessory: .checkmark))
     }
 
     /// Zenith fork: someone typed the wrong password while the Mac was locked
@@ -713,6 +725,9 @@ final class ZenithNoticeCenter: ObservableObject {
             // Zenith fork: Quit and Ignore are buttons of their own; the
             // capsule itself only lets the notice go.
             break
+        case .renewSideload:
+            // Zenith fork: Renew and Later are buttons of their own.
+            break
         case .localSendRequest:
             // Zenith fork: only Accept and Decline answer; a click on the
             // rest of the capsule leaves the question standing.
@@ -738,6 +753,8 @@ final class ZenithNoticeCenter: ObservableObject {
         case .localSendRequest(let id):
             // Zenith fork: answered before the capsule's leaving would decline it.
             LocalSendService.shared.answer(id, accept: primary)
+        case .renewSideload(let bundle):
+            if primary { DispatchQueue.main.async { PocketRenewer.shared.renewNow(bundle) } }
         default:
             break
         }
