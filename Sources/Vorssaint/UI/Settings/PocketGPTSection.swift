@@ -7,8 +7,10 @@ import SwiftUI
 /// (checked with OpenAI, then kept by `ZenithSecretStore`), the model, and
 /// the language answers come in. GPT is asked only when something is tapped.
 struct PocketGPTSection: View {
-    @AppStorage(ZenithGPTDefaults.model) private var model = ""
-    @AppStorage(ZenithGPTDefaults.language) private var language = ZenithGPTSupport.Language.indonesian.rawValue
+    // Written straight to UserDefaults by the menus' buttons, which is what
+    // ZenithGPT reads; the menus only mirror it.
+    @State private var model = ZenithGPT.model
+    @State private var language = ZenithGPTSupport.Language.current()
     @State private var hasKey = ZenithGPT.hasKey
     @State private var draft = ""
     @State private var checking = false
@@ -29,11 +31,31 @@ struct PocketGPTSection: View {
                     models = []
                     problem = nil
                 }
-                ZenithRow("Model", selection: $model, info: "Small models answer faster and cost less.") {
-                    ForEach(choices, id: \.self) { Text($0).tag($0) }
+                ZenithRow("Model", info: "Small models answer faster and cost less.") {
+                    Menu {
+                        ForEach(choices, id: \.self) { name in
+                            Button { choose(model: name) } label: {
+                                if name == model { Label(name, systemImage: "checkmark") } else { Text(name) }
+                            }
+                        }
+                    } label: {
+                        Text(model)
+                    }
+                    .menuStyle(.button)
+                    .fixedSize()
                 }
-                ZenithRow("Answers in", selection: $language) {
-                    ForEach(ZenithGPTSupport.Language.allCases) { Text($0.label).tag($0.rawValue) }
+                ZenithRow("Answers in") {
+                    Menu {
+                        ForEach(ZenithGPTSupport.Language.allCases) { option in
+                            Button { choose(language: option) } label: {
+                                if option == language { Label(option.label, systemImage: "checkmark") } else { Text(option.label) }
+                            }
+                        }
+                    } label: {
+                        Text(language.label)
+                    }
+                    .menuStyle(.button)
+                    .fixedSize()
                 }
             } else {
                 keyRow
@@ -49,8 +71,17 @@ struct PocketGPTSection: View {
 
     /// The key's models, with the chosen one first seen even before the list arrives.
     private var choices: [String] {
-        let current = model.isEmpty ? ZenithGPT.model : model
-        return models.contains(current) ? models : [current] + models
+        models.contains(model) ? models : [model] + models
+    }
+
+    private func choose(model name: String) {
+        UserDefaults.standard.set(name, forKey: ZenithGPTDefaults.model)
+        model = name
+    }
+
+    private func choose(language option: ZenithGPTSupport.Language) {
+        UserDefaults.standard.set(option.rawValue, forKey: ZenithGPTDefaults.language)
+        language = option
     }
 
     private var keyRow: some View {
@@ -80,7 +111,7 @@ struct PocketGPTSection: View {
                 draft = ""
                 hasKey = true
                 models = list
-                model = UserDefaults.standard.string(forKey: ZenithGPTDefaults.model) ?? model
+                model = ZenithGPT.model
             case .failure(let failure):
                 problem = failure.line
             }
@@ -89,6 +120,8 @@ struct PocketGPTSection: View {
 
     private func loadModels() {
         hasKey = ZenithGPT.hasKey
+        model = ZenithGPT.model
+        language = ZenithGPTSupport.Language.current()
         guard hasKey, models.isEmpty else { return }
         ZenithGPT.models { result in
             if case .success(let list) = result { models = list }
