@@ -283,15 +283,18 @@ final class CameraModel {
         return (try? data.write(to: file, options: .atomic)) == nil ? nil : file
     }
 
-    private static func saveToPhotos(_ jpeg: Data) async -> Bool {
+    /// Photos runs the change and its answer on its own queue, so none of
+    /// this may belong to the main actor.
+    nonisolated private static func saveToPhotos(_ jpeg: Data) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { return false }
-        return await withCheckedContinuation { continuation in
-            PHPhotoLibrary.shared().performChanges {
+        do {
+            try await PHPhotoLibrary.shared().performChanges { @Sendable in
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, data: jpeg, options: nil)
-            } completionHandler: { ok, _ in
-                continuation.resume(returning: ok)
             }
+            return true
+        } catch {
+            return false
         }
     }
 }
