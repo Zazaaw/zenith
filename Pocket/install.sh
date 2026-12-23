@@ -106,6 +106,14 @@ watch=$(find_device watchOS "${POCKET_WATCH:-}")
 udid=""
 if [[ -n "$device" ]]; then
     IFS=$'\t' read -r udid name connection developer <<< "$device"
+    # A paired iPhone on the cable or the Wi-Fi can list as disconnected
+    # while its device link idles; asking it something brings the link up.
+    if [[ "$connection" != "connected" ]]; then
+        xcrun devicectl device info details --device "$udid" >/dev/null 2>&1 || true
+        xcrun devicectl list devices --json-output "$devices_json" >/dev/null 2>&1 || true
+        device=$(find_device iOS "$udid")
+        [[ -n "$device" ]] && IFS=$'\t' read -r udid name connection developer <<< "$device"
+    fi
     [[ "$connection" == "connected" ]] || away "$name isn't connected." "Plug the iPhone in (or put it on the same Wi-Fi) and unlock it."
     [[ "$developer" == "dev" ]] || fail "Developer Mode is off on $name." \
         "On the iPhone: Settings → Privacy & Security → Developer Mode → On, then restart it."
