@@ -17,6 +17,8 @@ struct PocketBlackHoleScene: View {
     let now: Double
     var thumbnail: NSImage?
     var reduceMotion = false
+    /// The screen under the panel, already bent towards the hole.
+    var backdrop: (image: CGImage, scale: CGFloat)?
 
     private typealias T = PocketBlackHoleTiming
     static let lavender = Color(red: 0.80, green: 0.72, blue: 1)
@@ -63,6 +65,19 @@ struct PocketBlackHoleScene: View {
             let hole = hole(centerX: geometry.size.width / 2)
             let said = clock.landing == nil ? 0 : T.label(clock, now: now)
             ZStack(alignment: .topLeading) {
+                if let backdrop {
+                    // Only near the hole, fading out well inside the panel's edges.
+                    Image(decorative: backdrop.image, scale: backdrop.scale)
+                        .resizable()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .mask {
+                            RadialGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.8),
+                                                   .init(color: .clear, location: 1)],
+                                           center: UnitPoint(x: 0.5, y: hole.center.y / max(1, geometry.size.height)),
+                                           startRadius: 0,
+                                           endRadius: min(geometry.size.width / 2, geometry.size.height - hole.center.y))
+                        }
+                }
                 Canvas { context, size in under(&context, size: size, hole: hole) }
                 if let landing = clock.landing, let card = T.card(clock, now: now), card.form > 0, card.back < 1 {
                     cardView(landing, form: card.form, back: card.back, hole: hole)

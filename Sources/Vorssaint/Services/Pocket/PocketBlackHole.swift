@@ -18,7 +18,11 @@ final class PocketBlackHole: ObservableObject {
     @Published private(set) var thumbnail: NSImage?
     private(set) var notch = CGSize(width: 185, height: 32)
     private var panel: NSPanel?
+    private var screen: NSScreen?
     private var watch: Timer?
+    private var ticks = 0
+    /// The screen under the hole, for bending it.
+    private let backdrop = PocketBlackHoleBackdrop()
 
     private init() {}
 
@@ -32,6 +36,7 @@ final class PocketBlackHole: ObservableObject {
         guard showPanel() else { return }
         clock = PocketBlackHoleClock(openedAt: now)
         thumbnail = nil
+        if let panel, let screen { backdrop.start(panel: panel, screen: screen) }
         startWatching()
     }
 
@@ -62,6 +67,11 @@ final class PocketBlackHole: ObservableObject {
 
     private func tick() {
         let now = Self.now
+        ticks += 1
+        // While it's held open, the picture of the screen under it is kept fresh.
+        if ticks % 4 == 0, clock.closingAt == nil, clock.landedAt == nil, let panel, let screen {
+            backdrop.refresh(panel: panel, screen: screen)
+        }
         if let opened = clock.openedAt, clock.closingAt == nil, clock.landedAt == nil,
            now - opened > PocketBlackHoleTiming.timeout {
             clock.closingAt = now
@@ -71,6 +81,7 @@ final class PocketBlackHole: ObservableObject {
         watch = nil
         clock = PocketBlackHoleClock()
         thumbnail = nil
+        backdrop.stop()
         panel?.orderOut(nil)
     }
 
@@ -86,6 +97,7 @@ final class PocketBlackHole: ObservableObject {
             notch = CGSize(width: 185, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY))
             centerX = screen.frame.midX
         }
+        self.screen = screen
         let size = PocketBlackHoleScene.panelSize(notch: notch)
         let frame = CGRect(x: centerX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
         let panel = self.panel ?? makePanel()
@@ -110,6 +122,20 @@ final class PocketBlackHole: ObservableObject {
         return panel
     }
 
+    /// The screen under the hole, bent towards it at `now`, as the film
+    /// has it: pinched in while open, and a ripple as it closes after a landing.
+    func bentBackdrop(now: Double) -> (image: CGImage, scale: CGFloat)? {
+        guard let panel else { return nil }
+        typealias T = PocketBlackHoleTiming
+        let width = panel.frame.width
+        let openness = T.openness(clock, now: now)
+        let radius = PocketBlackHoleGeometry.diameter(notch: notch) / 2 * CGFloat(T.swell(clock, now: now)) * CGFloat(min(1, openness * 1.2))
+        let shock = clock.landedAt == nil ? 0 : T.progress(now, from: (T.closing(clock) ?? now) + 0.15, over: 0.8)
+        return backdrop.bent(center: CGPoint(x: width / 2, y: notch.height / 2), radius: radius,
+                             strength: T.strength(clock, now: now), shock: shock,
+                             shockCenter: CGPoint(x: width / 2, y: notch.height), panelWidth: width)
+    }
+
     private static func thumbnail(_ file: URL) -> NSImage? {
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -127,9 +153,11 @@ private struct PocketBlackHoleHost: View {
 
     var body: some View {
         TimelineView(.animation(paused: hole.clock.openedAt == nil)) { _ in
-            PocketBlackHoleScene(notch: hole.notch, clock: hole.clock, now: PocketBlackHole.now,
-                                 thumbnail: hole.thumbnail,
-                                 reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            let now = PocketBlackHole.now
+            let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            PocketBlackHoleScene(notch: hole.notch, clock: hole.clock, now: now,
+                                 thumbnail: hole.thumbnail, reduceMotion: still,
+                                 backdrop: still ? nil : hole.bentBackdrop(now: now))
         }
     }
 }
