@@ -38,6 +38,7 @@ extension PocketModel {
         switch module.kind {
         case .page: tab = .module(module)
         case .sheet: showingFiles = true
+        case .cover: showingCamera = true
         }
     }
 
@@ -83,14 +84,22 @@ extension PocketModel {
             return count == 1 ? "1 battery" : "\(count) batteries"
         case .throwing:
             return "through the notch"
+        case .camera:
+            return "lands on your Mac"
         }
     }
 }
 
 extension PocketModuleID {
-    enum Kind { case page, sheet }
+    enum Kind { case page, sheet, cover }
 
-    var kind: Kind { self == .files ? .sheet : .page }
+    var kind: Kind {
+        switch self {
+        case .files: .sheet
+        case .camera: .cover
+        default: .page
+        }
+    }
 
     var title: String {
         switch self {
@@ -98,6 +107,7 @@ extension PocketModuleID {
         case .files: "Files"
         case .devices: "Devices"
         case .throwing: "Throw"
+        case .camera: "Camera"
         }
     }
 
@@ -107,6 +117,7 @@ extension PocketModuleID {
         case .files: "folder.fill"
         case .devices: "battery.75percent"
         case .throwing: "arrow.up.forward.circle.fill"
+        case .camera: "camera.fill"
         }
     }
 
@@ -116,6 +127,7 @@ extension PocketModuleID {
         case .files: K.blue
         case .devices: K.emerald
         case .throwing: K.purple
+        case .camera: K.red
         }
     }
 }

@@ -102,6 +102,7 @@ final class PocketModel {
     /// Pocket Files, opened from the Shelf or the island bar (the Mac tab
     /// keeps its own card for it).
     var showingFiles = false
+    var showingCamera = false
     /// The Shelf's modules: on or off, their order, and the island's pins.
     private(set) var modules: PocketModulePrefs = PocketModel.loadModules()
     /// A code scanned (or opened) while already paired, waiting for a yes.

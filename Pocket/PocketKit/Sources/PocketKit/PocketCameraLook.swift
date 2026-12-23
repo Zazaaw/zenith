@@ -358,9 +358,9 @@ extension PocketCameraLook {
         // White balance and exposure, in linear light.
         var r = Self.linear(r0), g = Self.linear(g0), b = Self.linear(b0)
         let warm = temperature / 100, magenta = tint / 100
-        r *= 1 + 0.18 * warm
-        b *= 1 - 0.18 * warm
-        g *= 1 - 0.12 * magenta
+        r *= 1 + 0.3 * warm
+        b *= 1 - 0.3 * warm
+        g *= 1 - 0.2 * magenta
         let gain = pow(2, exposure)
         r = Self.gamma(r * gain); g = Self.gamma(g * gain); b = Self.gamma(b * gain)
 
@@ -402,7 +402,7 @@ extension PocketCameraLook {
             for (wheel, weight) in zip(wheels, weights) where !wheel.isZero && weight > 0 {
                 let tintColour = Self.rgb(wheel.hue, 1, 0.5)
                 let tintLuma = Self.luma(tintColour.0, tintColour.1, tintColour.2)
-                let amount = wheel.saturation / 100 * 0.3 * weight
+                let amount = wheel.saturation / 100 * 0.45 * weight
                 r += (tintColour.0 - tintLuma) * amount + wheel.luminance / 100 * 0.2 * weight
                 g += (tintColour.1 - tintLuma) * amount + wheel.luminance / 100 * 0.2 * weight
                 b += (tintColour.2 - tintLuma) * amount + wheel.luminance / 100 * 0.2 * weight

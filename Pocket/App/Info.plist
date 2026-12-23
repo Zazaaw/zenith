@@ -44,13 +44,15 @@
 		<string>_zenith-pocket._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Pocket uses the camera to scan the pairing code Zenith shows on your Mac.</string>
+	<string>Pocket uses the camera to scan the pairing code Zenith shows on your Mac, and to take photos that land on your Mac.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Pocket asks for Face ID before a reply reaches Claude Code on your Mac, and before it unlocks your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Pocket finds your Mac on this network to use it as a trackpad and to show its screen.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Pocket listens while you dictate a reply to Claude Code or text for your Mac.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Pocket Camera keeps a copy of each shot in your photo library.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Pocket turns what you dictate into text, for a reply to Claude Code or for your Mac.</string>
 	<key>PocketKeychainGroup</key>

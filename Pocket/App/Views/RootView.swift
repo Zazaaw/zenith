@@ -87,6 +87,9 @@ struct RootView: View {
         .sheet(isPresented: $model.showingFiles) {
             FilesSheet().environment(model)
         }
+        .fullScreenCover(isPresented: $model.showingCamera) {
+            CameraView().environment(model)
+        }
         // StandBy: charging on its side, or opened from Settings.
         .fullScreenCover(isPresented: Binding(get: { StandByWatch.shared.showing && model.pairing != nil },
                                               set: { if !$0 { StandByWatch.shared.close() } })) {
@@ -151,7 +154,7 @@ struct RootView: View {
         case .module(.devices): DevicesView(now: now)
         case .module(.throwing): ThrowView(now: now)
         // Files opens as a sheet (`PocketModel.open`); never a page.
-        case .module(.files), .shelf: ShelfView(now: now)
+        case .module(.files), .module(.camera), .shelf: ShelfView(now: now)
         }
     }
 }

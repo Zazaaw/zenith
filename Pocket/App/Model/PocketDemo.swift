@@ -306,6 +306,8 @@ enum PocketDemo {
         case .favorite(let path, let on):
             if on { favorites.insert(path) } else { favorites.remove(path) }
             return .favorited(path: path, on: on)
+        case .looks:
+            return .looks(PocketLookShelf(presets: [], shots: home + "/Pictures/Pocket Camera"))
         case .download, .deliver, .cancel:
             return .failed("Not in the demo.")
         }
