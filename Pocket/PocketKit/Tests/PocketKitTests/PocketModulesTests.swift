@@ -22,7 +22,7 @@ import Testing
         // Duplicates dropped, missing modules added at the end, pins only
         // those on, in the Shelf's order, and no more than fit.
         let prefs = PocketModulePrefs(order: [.devices, .devices], off: [.files], pinned: [.files, .remote, .devices, .remote])
-        #expect(prefs.order == [.devices, .remote, .files])
+        #expect(prefs.order == [.devices, .remote, .files, .throwing])
         #expect(prefs.pinned == [.devices, .remote])
     }
 
@@ -30,7 +30,7 @@ import Testing
         var prefs = PocketModulePrefs.standard
         prefs.setOn(.remote, false)
         #expect(!prefs.isOn(.remote) && !prefs.isPinned(.remote))
-        #expect(prefs.on == [.files, .devices])
+        #expect(prefs.on == [.files, .devices, .throwing])
         // Off can't be pinned; on again, it can.
         #expect(!pin(&prefs, .remote, true))
         prefs.setOn(.remote, true)
@@ -51,19 +51,20 @@ import Testing
     @Test func moveKeepsPinsInShelfOrder() {
         var prefs = PocketModulePrefs.standard
         prefs.move(.devices, to: 0)
-        #expect(prefs.order == [.devices, .remote, .files])
+        #expect(prefs.order == [.devices, .remote, .files, .throwing])
         #expect(prefs.pinned == [.devices, .remote])
         prefs.move(.devices, to: 99)
-        #expect(prefs.order == [.remote, .files, .devices])
+        #expect(prefs.order == [.remote, .files, .throwing, .devices])
         prefs.move(.files, to: -3)
-        #expect(prefs.order == [.files, .remote, .devices])
+        #expect(prefs.order == [.files, .remote, .throwing, .devices])
     }
 
     @Test func readsUnknownModules() throws {
         let json = Data(#"{"order":["camera","files"],"off":["deck","devices"],"pinned":["camera","files"]}"#.utf8)
         let prefs = try JSONDecoder().decode(PocketModulePrefs.self, from: json)
-        #expect(prefs.order == [.files, .remote, .devices])
+        #expect(prefs.order == [.files, .remote, .devices, .throwing])
         #expect(prefs.off == [.devices])
+        #expect(PocketModuleID.throwing.rawValue == "throw")
         #expect(prefs.pinned == [.files])
         let again = try JSONDecoder().decode(PocketModulePrefs.self, from: JSONEncoder().encode(prefs))
         #expect(again == prefs)
@@ -76,7 +77,8 @@ import Testing
         ])
         let back = try JSONDecoder().decode(PocketMacState.self, from: JSONEncoder().encode(state))
         #expect(back.settings == state.settings)
-        let command = PocketCommand.setSetting(id: "mechakey", on: false)
-        #expect(try JSONDecoder().decode(PocketCommand.self, from: JSONEncoder().encode(command)) == command)
+        for command in [PocketCommand.setSetting(id: "mechakey", on: false), .throwHold(true), .throwHold(false)] {
+            #expect(try JSONDecoder().decode(PocketCommand.self, from: JSONEncoder().encode(command)) == command)
+        }
     }
 }

@@ -217,6 +217,11 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     case files(PocketFilesRequest)
     /// Switches one of the settings the Mac listed in `PocketMacState.settings`.
     case setSetting(id: String, on: Bool)
+    /// Throw: a finger came down on what's about to be thrown (true), so
+    /// the Mac's notch opens as the phone's does, or it let go without
+    /// throwing (false). What's thrown then comes as Send to Mac does
+    /// (`sendText`, `openURL`, `collectDrop`), and lands through the open hole.
+    case throwHold(Bool)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }

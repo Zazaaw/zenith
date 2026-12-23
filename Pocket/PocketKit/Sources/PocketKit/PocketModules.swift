@@ -4,10 +4,13 @@
 import Foundation
 
 /// A part of Pocket that lives on its Shelf and can be pinned to the island
-/// bar: Remote, Files, Devices, and what comes next. Home, Claude and Mac
-/// are always in the bar and are not modules.
+/// bar: Remote, Files, Devices, Throw, and what comes next. Home, Claude
+/// and Mac are always in the bar and are not modules. New ones go last, so
+/// a saved order only grows at its end.
 public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
     case remote, files, devices
+    /// Throw: hold, and it falls through the notch onto the Mac.
+    case throwing = "throw"
     public var id: String { rawValue }
 }
 
