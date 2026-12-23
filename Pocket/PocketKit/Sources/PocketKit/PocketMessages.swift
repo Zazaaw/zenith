@@ -119,6 +119,9 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     /// Today's five prayers in order, for StandBy's day line; nil from an
     /// older Zenith or without a place.
     public var prayers: [Prayer]? = nil
+    /// The Zenith settings the phone may switch (PocketModules.swift); nil
+    /// from an older Zenith or when the Mac doesn't allow it.
+    public var settings: PocketMacSettings? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],
@@ -212,6 +215,8 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// Pocket Files: browse, search and carry files (PocketFiles.swift).
     /// The Mac answers with `PocketLive.files`, not a result.
     case files(PocketFilesRequest)
+    /// Switches one of the settings the Mac listed in `PocketMacState.settings`.
+    case setSetting(id: String, on: Bool)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }
