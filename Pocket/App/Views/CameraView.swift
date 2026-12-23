@@ -544,8 +544,9 @@ private struct LooksPanel: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Looks").font(K.sans(20, bold: true))
-                    Text("Hold and drag to reorder · first opens the camera")
+                    Text("Hold & drag to reorder · first one opens")
                         .font(K.mono(10)).foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer()
                 Button(action: addLook) {
@@ -567,7 +568,7 @@ private struct LooksPanel: View {
                 }
             }
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 16) {
                     ForEach(camera.looks) { look in
                         LookChip(look: look, engine: camera.engine, strength: camera.strengths[look.id] ?? 1,
                                  on: look.id == camera.lookID) {
@@ -584,12 +585,13 @@ private struct LooksPanel: View {
                         }
                     }
                 }
-                .padding(.bottom, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
+        .padding(.horizontal, 24)
+        .padding(.top, 28)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
     }
@@ -742,10 +744,13 @@ private struct LookChip: View {
         Button(action: action) {
             VStack(spacing: 7) {
                 ZStack(alignment: .bottomTrailing) {
-                    CameraPreview(engine: engine, look: look, grain: false, framesPerSecond: 20, strength: strength)
-                        .background(Color.white.opacity(0.08))
-                        .allowsHitTesting(false)
+                    // A clear square sets the size; the live view only fills it (a Metal view would ask for more).
+                    Color.white.opacity(0.08)
                         .aspectRatio(1, contentMode: .fit)
+                        .overlay {
+                            CameraPreview(engine: engine, look: look, grain: false, framesPerSecond: 20, strength: strength)
+                                .allowsHitTesting(false)
+                        }
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     if look.origin == .lightroom {
                         Text("LR").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
@@ -759,7 +764,7 @@ private struct LookChip: View {
                         .strokeBorder(Color.yellow, lineWidth: on ? 2.5 : 0)
                 }
                 Text(look.name).font(K.sans(11, bold: on)).foregroundStyle(on ? .yellow : .white.opacity(0.7))
-                    .lineLimit(1)
+                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity)
             }
         }
         .accessibilityLabel(look.name)
