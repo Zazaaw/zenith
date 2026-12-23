@@ -54,6 +54,17 @@ final class CameraModel {
     private(set) var showHistogram: Bool
     private(set) var histogram: [Float] = []
     private var histogramTask: Task<Void, Never>?
+
+    /// The framing guide: a box where the best picture is, in the view's
+    /// normalized space; nil while there is no subject to frame.
+    private(set) var compose: Bool
+    private(set) var guide: CGRect?
+    /// Whether the box is GPT's, riding on the subject, rather than the thirds'.
+    private(set) var guideFromGPT = false
+    @ObservationIgnored private var gptAnchor: PocketFraming.Anchor?
+    @ObservationIgnored private var gptBox: CGRect?
+    @ObservationIgnored private var guideTask: Task<Void, Never>?
+    @ObservationIgnored private var wasLined = false
     /// Counts shots as they land in the gallery (the thumbnail flies in), and the last one's name for the Mac.
     private(set) var shotCount = 0
     private(set) var landing: String?
@@ -105,6 +116,7 @@ final class CameraModel {
         timer = defaults.integer(forKey: Keys.timer)
         strengths = defaults.dictionary(forKey: Keys.strengths) as? [String: Double] ?? [:]
         showHistogram = defaults.bool(forKey: Keys.histogram)
+        compose = defaults.object(forKey: Keys.compose) as? Bool ?? true
         pro = defaults.bool(forKey: Keys.pro)
         lookID = defaults.string(forKey: Keys.look) ?? PocketCameraLook.natural.id
         extras = Darkroom.Extras(grain: defaults.object(forKey: Keys.grain) as? Bool ?? true,
@@ -123,7 +135,7 @@ final class CameraModel {
         static let raw = "camera.raw", photos = "camera.photos", grid = "camera.grid", order = "camera.order"
         static let mode = "camera.mode", aperture = "camera.aperture", aspect = "camera.aspect", timer = "camera.timer"
         static let strengths = "camera.strengths", histogram = "camera.histogram", info = "camera.info", pro = "camera.pro"
-        static let leak = "camera.leak", dust = "camera.dust"
+        static let leak = "camera.leak", dust = "camera.dust", compose = "camera.compose"
     }
 
     var look: PocketCameraLook { looks.first { $0.id == lookID } ?? .natural }
@@ -143,6 +155,7 @@ final class CameraModel {
         focusPoint = nil
         engine.findPeople(mode == .portrait)
         if showHistogram { watchHistogram() }
+        if compose { watchGuide() }
         if let last = ShotLibrary.shared.shots.first { lastShot = ShotLibrary.shared.thumbnail(last) }
         engine.start { result in
             Task { @MainActor in CameraModel.shared.started(result) }
@@ -159,6 +172,7 @@ final class CameraModel {
         histogramTask?.cancel()
         histogramTask = nil
         dismissSuggestion()
+        stopGuide()
         cancelCountdown()
         macro = false
         if let sceneWatch { NotificationCenter.default.removeObserver(sceneWatch) }
@@ -210,6 +224,7 @@ final class CameraModel {
         macro = false
         focusPoint = nil
         bias = 0
+        if guideFromGPT { dismissSuggestion() }
         engine.flip { setup in
             Task { @MainActor in
                 guard let setup else { return }
@@ -249,6 +264,9 @@ final class CameraModel {
         aspect = next
         defaults.set(next.rawValue, forKey: Keys.aspect)
         focusPoint = nil
+        // GPT framed the old shape: back to the thirds, drawn afresh.
+        if guideFromGPT { dismissSuggestion() }
+        guide = nil
         Haptics.select()
     }
 
@@ -284,6 +302,67 @@ final class CameraModel {
                 if !Task.isCancelled { self.histogram = bins }
             }
         }
+    }
+
+    // MARK: Framing guide
+
+    func setCompose(_ on: Bool) {
+        compose = on
+        defaults.set(on, forKey: Keys.compose)
+        Haptics.select()
+        if on { watchGuide() } else { stopGuide(); dismissSuggestion() }
+    }
+
+    private func stopGuide() {
+        guideTask?.cancel()
+        guideTask = nil
+        engine.findSubject(false)
+        guide = nil
+        wasLined = false
+    }
+
+    /// The subject in the view's space, from the engine's newest find.
+    private func viewSubject() -> CGRect? {
+        guard let subject = engine.subject, let frame = engine.frame else { return nil }
+        return PocketFraming.toView(subject, frame: frame.extent.size, aspect: aspect.upright)
+    }
+
+    /// Eight times a second: where the box goes now, eased, and a tap of the
+    /// haptics as it lines up with the viewfinder.
+    private func watchGuide() {
+        guideTask?.cancel()
+        engine.findSubject(true)
+        guideTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(125))
+                guard let self, !Task.isCancelled else { return }
+                self.updateGuide()
+            }
+        }
+    }
+
+    private func updateGuide() {
+        let subject = viewSubject()
+        let target: CGRect?
+        if let gptAnchor, let subject {
+            target = PocketFraming.place(gptAnchor, on: subject, aspect: aspect.upright)
+        } else if let gptBox {
+            target = gptBox
+        } else if let subject {
+            target = PocketFraming.compose(subject: subject, aspect: aspect.upright, previous: guide)
+        } else {
+            target = nil
+        }
+        guard let target else {
+            if guide != nil { guide = nil }
+            wasLined = false
+            return
+        }
+        let next = PocketFraming.eased(guide, towards: target)
+        if next != guide { guide = next }
+        let lined = PocketFraming.guide(next).lined
+        if lined, !wasLined { Haptics.success() }
+        wasLined = lined
     }
 
     func setPro(_ on: Bool) {
@@ -419,18 +498,32 @@ final class CameraModel {
         if suggestion == .asking { return }
         guard let frame = engine.frame else { return }
         Haptics.select()
+        if !compose { setCompose(true) }
         suggestion = .asking
         let names = looks.map(\.name)
+        let shape = aspect.upright
+        // What the viewfinder shows, so GPT's box is in the view's space.
+        let view = frame.cropped(to: PocketFraming.visible(frame: frame.extent.size, aspect: shape)
+            .offsetBy(dx: frame.extent.minX, dy: frame.extent.minY))
+        let subjectThen = viewSubject()
         suggestionTask?.cancel()
         suggestionTask = Task { [weak self] in
-            let jpeg = await Task.detached(priority: .userInitiated) { Self.askable(frame) }.value
+            let jpeg = await Task.detached(priority: .userInitiated) { Self.askable(view) }.value
             guard let self, !Task.isCancelled else { return }
             guard let jpeg else { self.suggestion = .failed("Pocket couldn't read the frame."); return }
-            let body = await FilesStore.shared.ask(.ask(PocketAsk(kind: .shot, jpeg: jpeg, looks: names)),
+            let body = await FilesStore.shared.ask(.ask(PocketAsk(kind: .shot, jpeg: jpeg, looks: names, aspect: Double(shape))),
                                                    model: model, timeout: Self.gptTimeout)
             guard !Task.isCancelled, self.suggestion == .asking else { return }
             switch body {
             case .answer(let answer)?:
+                if let crop = answer.crop?.rect, shape == self.aspect.upright {
+                    let box = PocketFraming.shaped(crop, aspect: shape)
+                    // It rides on the subject as found when the frame went out.
+                    self.gptAnchor = subjectThen.flatMap { PocketFraming.anchor(box, to: $0, aspect: shape) }
+                    self.gptBox = self.gptAnchor == nil ? box : nil
+                    self.guideFromGPT = true
+                    self.guide = nil
+                }
                 self.suggestion = .tip(answer)
                 Haptics.success()
             case .failed(let line)?:
@@ -446,12 +539,18 @@ final class CameraModel {
         guard case .tip(let answer) = suggestion else { return }
         if let name = answer.look, let look = looks.first(where: { $0.name == name }) { choose(look) }
         if let stops = answer.exposure { setBias(Float(stops)) }
-        suggestion = nil
+        // The box stays up; only the offer goes.
+        suggestion = .tip(PocketAnswer(crop: answer.crop))
     }
 
+    /// Closes GPT's answer; the guide goes back to the thirds.
     func dismissSuggestion() {
         suggestionTask?.cancel()
         suggestion = nil
+        gptAnchor = nil
+        gptBox = nil
+        if guideFromGPT { guide = nil }
+        guideFromGPT = false
     }
 
     /// A picture small enough to ask about: the long edge at

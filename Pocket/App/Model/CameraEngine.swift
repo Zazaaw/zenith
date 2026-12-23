@@ -3,6 +3,7 @@
 
 @preconcurrency import AVFoundation
 import CoreImage
+import PocketKit
 import UIKit
 import Vision
 
@@ -64,6 +65,10 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     private var newestMask: CIImage?
     private var wantsMask = false
     private var maskTick = 0
+    /// Where the eye goes in the newest frames (top-left normalized), while the framing guide asks.
+    private var newestSubject: CGRect?
+    private var wantsSubject = false
+    private let attention = VNGenerateAttentionBasedSaliencyImageRequest()
     private let people: VNGeneratePersonSegmentationRequest = {
         let request = VNGeneratePersonSegmentationRequest()
         request.qualityLevel = .balanced
@@ -84,6 +89,18 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     /// The people in the newest frame as a mask the frame's size, when portrait is on.
     var mask: CIImage? { lock.withLock { newestMask } }
+
+    /// The subject in the newest frames, normalized to the frame from its
+    /// top left, while the framing guide is on.
+    var subject: CGRect? { lock.withLock { newestSubject } }
+
+    /// The framing guide: find where the eye goes every few frames.
+    func findSubject(_ on: Bool) {
+        lock.withLock {
+            wantsSubject = on
+            if !on { newestSubject = nil }
+        }
+    }
 
     /// Portrait: find the people in each few frames.
     func findPeople(_ on: Bool) {
@@ -356,13 +373,21 @@ extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let image = CIImage(cvPixelBuffer: buffer)
-        let findPeople = lock.withLock { () -> Bool in
+        let (findPeople, findSubject) = lock.withLock { () -> (Bool, Bool) in
             newest = image
             maskTick += 1
-            return wantsMask && maskTick % 2 == 0
+            // Five times a second at 30 fps, between the portrait passes.
+            return (wantsMask && maskTick % 2 == 0, wantsSubject && maskTick % 6 == 1)
+        }
+        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up)
+        if findSubject {
+            let objects = (try? handler.perform([attention])) != nil
+                ? attention.results?.first?.salientObjects ?? [] : []
+            let box = objects.map(\.boundingBox).reduce(CGRect.null) { $0.union($1) }
+            let subject = box.isNull ? nil : PocketFraming.flipped(box)
+            lock.withLock { if wantsSubject { newestSubject = subject } }
         }
         guard findPeople else { return }
-        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up)
         guard (try? handler.perform([people])) != nil, let result = people.results?.first?.pixelBuffer else { return }
         var mask = CIImage(cvPixelBuffer: result)
         mask = mask.transformed(by: CGAffineTransform(scaleX: image.extent.width / mask.extent.width,

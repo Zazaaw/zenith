@@ -114,7 +114,7 @@ struct CameraView: View {
                     .symbolEffect(.pulse, isActive: camera.suggestion == .asking)
             }
             .disabled(camera.status != .running)
-            .accessibilityLabel("Ask GPT how to shoot this")
+            .accessibilityLabel("Ask GPT to frame this")
             Spacer()
             Button { showingLooks = true; Haptics.select() } label: {
                 HStack(spacing: 6) {
@@ -178,6 +178,11 @@ struct CameraView: View {
                               leak: camera.extras.leak && !comparing, dust: camera.extras.dust && !comparing)
                     .overlay { touches(camera) }
                     .overlay { if camera.grid { GridGuide() } }
+                    .overlay {
+                        if camera.compose, !comparing, camera.countdown == nil, let box = camera.guide {
+                            ComposeGuide(box: box, fromGPT: camera.guideFromGPT).transition(.opacity)
+                        }
+                    }
                     .overlay { FocusMark(point: camera.focusPoint, count: camera.focusCount, bias: camera.bias) }
                     .overlay { frameGuide(camera.extras.frame) }
                     .overlay(alignment: .bottomTrailing) { dateStamp(camera) }
@@ -206,7 +211,7 @@ struct CameraView: View {
             if let suggestion = camera.suggestion {
                 SuggestionCard(suggestion: suggestion, use: camera.useSuggestion, close: camera.dismissSuggestion)
                     .padding(.horizontal, 10)
-                    .padding(.top, 46)
+                    .padding(.top, 44)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -727,6 +732,7 @@ private struct OptionsPanel: View {
                     camera.setAspect(camera.aspect.next)
                 }
                 option("GRID", "grid", on: camera.grid) { camera.setGrid(!camera.grid) }
+                option("GUIDE", "viewfinder", on: camera.compose) { camera.setCompose(!camera.compose) }
                 option("GRAIN", "circle.dotted", on: camera.extras.grain) { camera.setExtras { $0.grain.toggle() } }
                 option("DATE", "calendar", on: camera.extras.date) { camera.setExtras { $0.date.toggle() } }
                 option("FRAME", "square.dashed", on: camera.extras.frame) { camera.setExtras { $0.frame.toggle() } }
@@ -1045,53 +1051,132 @@ private struct VolumeShutter: UIViewRepresentable {
     }
 }
 
+// MARK: - Framing
+
+/// The framing guide on the viewfinder: the box where the best picture is,
+/// the rest dimmed; a dot at its centre to bring onto the cross in the
+/// middle, and how far to zoom. Green, once it lines up.
+struct ComposeGuide: View {
+    let box: CGRect
+    let fromGPT: Bool
+
+    var body: some View {
+        let guide = PocketFraming.guide(box)
+        GeometryReader { geometry in
+            let size = geometry.size
+            let rect = CGRect(x: box.minX * size.width, y: box.minY * size.height,
+                              width: box.width * size.width, height: box.height * size.height)
+            let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+            let target = CGPoint(x: rect.midX, y: rect.midY)
+            let tint = guide.lined ? Color.green : (fromGPT ? Color(red: 1, green: 0.84, blue: 0.2) : Color.yellow)
+            ZStack {
+                if !guide.lined {
+                    // The outside, a little darker.
+                    Path { path in
+                        path.addRect(CGRect(origin: .zero, size: size))
+                        path.addRoundedRect(in: rect, cornerSize: CGSize(width: 12, height: 12), style: .continuous)
+                    }
+                    .fill(Color.black.opacity(0.32), style: FillStyle(eoFill: true))
+                }
+                Corners(rect: rect)
+                    .stroke(tint, style: StrokeStyle(lineWidth: guide.lined ? 3 : 2.5, lineCap: .round, lineJoin: .round))
+                    .shadow(color: .black.opacity(0.35), radius: 2)
+                if !guide.centred {
+                    Path { path in
+                        path.move(to: centre)
+                        path.addLine(to: target)
+                    }
+                    .stroke(tint.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
+                    Circle().fill(tint).frame(width: 10, height: 10).position(target)
+                }
+                // The middle of the viewfinder, where the dot goes.
+                Image(systemName: "plus").font(.system(size: 16, weight: .light))
+                    .foregroundStyle(guide.centred ? tint : .white.opacity(0.8))
+                    .position(centre)
+                label(guide, tint: tint)
+                    .position(x: min(max(rect.midX, 60), size.width - 60),
+                              y: min(max(rect.maxY + 16, 16), size.height - 16))
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: box)
+        .animation(Motion.spring, value: guide.lined)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func label(_ guide: PocketFraming.Guide, tint: Color) -> some View {
+        let text: String = if guide.lined {
+            "PAS"
+        } else if !guide.fills {
+            String(format: "%.1f×", guide.zoom) + (fromGPT ? " · GPT" : "")
+        } else {
+            fromGPT ? "GPT" : ""
+        }
+        if !text.isEmpty {
+            Text(text).font(.system(size: 11, weight: .heavy, design: .rounded))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 7).frame(height: 18)
+                .background(tint, in: Capsule())
+        }
+    }
+}
+
+/// The box's four corners, like the iPhone's focus box.
+private struct Corners: Shape {
+    let rect: CGRect
+
+    func path(in _: CGRect) -> Path {
+        let arm = min(rect.width, rect.height) * 0.16
+        var path = Path()
+        for (corner, dx, dy) in [(CGPoint(x: rect.minX, y: rect.minY), 1.0, 1.0), (CGPoint(x: rect.maxX, y: rect.minY), -1.0, 1.0),
+                                 (CGPoint(x: rect.minX, y: rect.maxY), 1.0, -1.0), (CGPoint(x: rect.maxX, y: rect.maxY), -1.0, -1.0)] {
+            path.move(to: CGPoint(x: corner.x + dx * arm, y: corner.y))
+            path.addLine(to: corner)
+            path.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * arm))
+        }
+        return path
+    }
+}
+
 // MARK: - GPT's read of the scene
 
-/// The answer to the sparkle: a tip, and a button that takes the look and
-/// exposure GPT picked. Asked through the Mac, on that tap only.
+/// The sparkle's answer, small: GPT framed the shot (the box on the
+/// viewfinder is the answer), with the look and exposure it picked to take.
 struct SuggestionCard: View {
     let suggestion: CameraModel.Suggestion
     let use: () -> Void
     let close: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "sparkles").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.yellow)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 10) {
-                switch suggestion {
-                case .asking:
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(.white)
-                        Text("Looking at the scene…").font(K.sans(14)).foregroundStyle(.white.opacity(0.8))
+        HStack(spacing: 8) {
+            Image(systemName: "sparkles").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.yellow)
+            switch suggestion {
+            case .asking:
+                ProgressView().controlSize(.mini).tint(.white)
+                Text("Framing…").font(K.sans(13, bold: true))
+            case .tip(let answer):
+                if let label = Self.useLabel(answer) {
+                    Button(action: use) {
+                        Text(label).font(K.sans(12, bold: true)).foregroundStyle(.black).lineLimit(1)
+                            .padding(.horizontal, 10).frame(height: 26)
+                            .background(Color.yellow, in: Capsule())
                     }
-                case .tip(let answer):
-                    if let tip = answer.tip {
-                        Text(tip).font(K.sans(14)).foregroundStyle(.white)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let label = Self.useLabel(answer) {
-                        Button(action: use) {
-                            Text(label).font(K.sans(13, bold: true)).foregroundStyle(.black)
-                                .padding(.horizontal, 12).frame(height: 30)
-                                .background(Color.yellow, in: Capsule())
-                        }
-                        .accessibilityLabel(label)
-                    }
-                case .failed(let line):
-                    Text(line).font(K.sans(13)).foregroundStyle(Color.orange)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(label)
+                } else {
+                    Text(answer.crop == nil ? "GPT kept it as it is" : "GPT's frame").font(K.sans(13, bold: true))
                 }
+            case .failed(let line):
+                Text(line).font(K.sans(12)).foregroundStyle(Color.orange).lineLimit(2)
             }
-            Spacer(minLength: 0)
             Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 26, height: 26).background(.white.opacity(0.12), in: Circle())
+                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 24, height: 24).background(.white.opacity(0.12), in: Circle())
             }
-            .accessibilityLabel("Close the tip")
+            .accessibilityLabel("Back to the thirds")
         }
-        .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .foregroundStyle(.white)
+        .padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 5)
+        .background(.ultraThinMaterial, in: Capsule())
         .environment(\.colorScheme, .dark)
     }
 
