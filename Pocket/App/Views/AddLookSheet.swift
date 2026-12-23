@@ -17,7 +17,7 @@ struct AddLookSheet: View {
     @State private var after: UIImage?
     private var camera: CameraModel { CameraModel.shared }
 
-    private static let types: [UTType] = [UTType(filenameExtension: "xmp"), UTType(filenameExtension: "dng")].compactMap { $0 }
+    private static let types: [UTType] = ["xmp", "dng", "cube"].map { UTType(filenameExtension: $0) }.compactMap { $0 }
 
     var body: some View {
         let camera = camera
@@ -50,7 +50,7 @@ struct AddLookSheet: View {
                     .disabled(candidate?.hasAdjustments != true)
                     .opacity(candidate?.hasAdjustments == true ? 1 : 0.4)
                 }
-                Text(".xmp from Files or AirDrop · .dng from Lightroom mobile")
+                Text(".xmp · .dng from Lightroom, profile included · .cube LUT")
                     .font(K.mono(10.5)).foregroundStyle(.white.opacity(0.4))
                     .frame(maxWidth: .infinity)
             }
@@ -69,7 +69,7 @@ struct AddLookSheet: View {
             if let look = camera.read(file: url) {
                 candidate = look
             } else {
-                model.show("That file has no Lightroom preset in it.", ok: false)
+                model.show("That file has no Lightroom preset or LUT in it.", ok: false)
             }
         }
     }

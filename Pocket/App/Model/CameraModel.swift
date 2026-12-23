@@ -178,12 +178,15 @@ final class CameraModel {
         }
     }
 
-    /// A preset from a file on the phone (.xmp, or .dng from Lightroom mobile).
+    /// A look from a file on the phone: a preset (.xmp, or a .dng from
+    /// Lightroom, which carries its profile too), or a .cube LUT.
     func read(file url: URL) -> PocketCameraLook? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
-        return PocketCameraLook.lightroom(data, fallbackName: url.deletingPathExtension().lastPathComponent)
+        let name = url.deletingPathExtension().lastPathComponent
+        if url.pathExtension.lowercased() == "cube" { return PocketCameraLook.lut(data, fallbackName: name) }
+        return PocketCameraLook.lightroom(data, fallbackName: name)
     }
 
     func isAdded(_ look: PocketCameraLook) -> Bool { looks.contains { $0.id == look.id } }
