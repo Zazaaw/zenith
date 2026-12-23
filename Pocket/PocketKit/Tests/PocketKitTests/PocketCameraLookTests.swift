@@ -164,6 +164,14 @@ struct PocketCameraLookTests {
         #expect(zip(samples, samples.dropFirst()).allSatisfy { $0 <= $1 + 1e-12 })
     }
 
+    @Test func strengthScalesTheLook() {
+        let look = PocketCameraLook.classicChrome
+        let full = look.cube(size: 5), none = look.cube(size: 5, strength: 0), half = look.cube(size: 5, strength: 0.5)
+        let plain = PocketCameraLook.natural.cube(size: 5)
+        #expect(zip(none, plain).allSatisfy { abs($0 - $1) < 1e-6 })
+        #expect(zip(zip(half, full), plain).allSatisfy { abs($0.0 - ($1 + ($0.1 - $1) * 0.5)) < 1e-5 })
+    }
+
     @Test func builtInsRoundTrip() throws {
         #expect(PocketCameraLook.builtIn.map(\.name) == ["Natural", "Provia", "Velvia", "Astia", "Classic Chrome", "Reala Ace",
                                                         "Pro Neg Hi", "Classic Neg", "Nostalgic Neg", "Eterna", "Acros",

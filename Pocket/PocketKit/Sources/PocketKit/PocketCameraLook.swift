@@ -356,7 +356,8 @@ private final class XMPReader: NSObject, XMLParserDelegate {
 extension PocketCameraLook {
     /// The look's colour work as a cube of `size`³ entries, RGBA floats,
     /// red varying fastest (as Core Image's colour cube wants it), in sRGB.
-    public func cube(size: Int = 33) -> [Float] {
+    /// `strength` scales the whole look: 0 is none, 1 as made, 2 twice as far.
+    public func cube(size: Int = 33, strength: Double = 1) -> [Float] {
         let tone = toneTable(count: 1024)
         let channels = [curveRed, curveGreen, curveBlue].map { Self.isLinear($0) ? nil : Self.spline($0) }
         let base = table.map(Table.Sampler.init)
@@ -366,7 +367,12 @@ extension PocketCameraLook {
         for b in 0..<size {
             for g in 0..<size {
                 for r in 0..<size {
-                    let out = color(Double(r) * step, Double(g) * step, Double(b) * step, tone: tone, channels: channels, base: base)
+                    let input = (Double(r) * step, Double(g) * step, Double(b) * step)
+                    var out = color(input.0, input.1, input.2, tone: tone, channels: channels, base: base)
+                    if strength != 1 {
+                        out = (Self.clamp(input.0 + (out.0 - input.0) * strength), Self.clamp(input.1 + (out.1 - input.1) * strength),
+                               Self.clamp(input.2 + (out.2 - input.2) * strength))
+                    }
                     data[index] = Float(out.0); data[index + 1] = Float(out.1); data[index + 2] = Float(out.2); data[index + 3] = 1
                     index += 4
                 }
@@ -503,7 +509,7 @@ extension PocketCameraLook {
 
     /// A smooth curve through Lightroom's points (0…255), never overshooting
     /// between them (monotone cubic), flat beyond the ends.
-    static func spline(_ raw: [Point]) -> (Double) -> Double {
+    public static func spline(_ raw: [Point]) -> (Double) -> Double {
         var points: [(Double, Double)] = []
         for point in raw.sorted(by: { $0.x < $1.x }) where points.last.map({ point.x / 255 > $0.0 + 1e-9 }) ?? true {
             points.append((clamp(point.x / 255), clamp(point.y / 255)))
