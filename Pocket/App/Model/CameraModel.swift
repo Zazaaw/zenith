@@ -26,7 +26,21 @@ final class CameraModel {
     private(set) var zoom: CGFloat = 1
     private(set) var rawAvailable = false
     private(set) var flashAvailable = false
+    private(set) var macroAvailable = false
+    private(set) var frontAvailable = false
     var flash = false
+
+    enum Mode: String, CaseIterable { case portrait, photo }
+    private(set) var mode: Mode
+    /// Portrait's f-number, 1.4 (most blur) … 16.
+    private(set) var aperture: Double
+    private(set) var aspect: Darkroom.Aspect
+    /// Seconds before the shot (0, 3, 10), and the count while it runs.
+    private(set) var timer: Int
+    private(set) var countdown: Int?
+    private(set) var macro = false
+    private(set) var front = false
+    private var countdownTask: Task<Void, Never>?
 
     private(set) var looks: [PocketCameraLook]
     private(set) var lookID: String
@@ -59,6 +73,10 @@ final class CameraModel {
         imported = saved
         looks = Self.ordered(PocketCameraLook.builtIn + saved, by: defaults.stringArray(forKey: Keys.order) ?? [])
         grid = defaults.bool(forKey: Keys.grid)
+        mode = Mode(rawValue: defaults.string(forKey: Keys.mode) ?? "") ?? .photo
+        aperture = defaults.object(forKey: Keys.aperture) as? Double ?? 2.8
+        aspect = Darkroom.Aspect(rawValue: defaults.string(forKey: Keys.aspect) ?? "") ?? .standard
+        timer = defaults.integer(forKey: Keys.timer)
         lookID = defaults.string(forKey: Keys.look) ?? PocketCameraLook.natural.id
         extras = Darkroom.Extras(grain: defaults.object(forKey: Keys.grain) as? Bool ?? true,
                                  date: defaults.bool(forKey: Keys.date), frame: defaults.bool(forKey: Keys.frame))
@@ -72,6 +90,7 @@ final class CameraModel {
     private enum Keys {
         static let look = "camera.look", grain = "camera.grain", date = "camera.date", frame = "camera.frame"
         static let raw = "camera.raw", photos = "camera.photos", grid = "camera.grid", order = "camera.order"
+        static let mode = "camera.mode", aperture = "camera.aperture", aspect = "camera.aspect", timer = "camera.timer"
     }
 
     var look: PocketCameraLook { looks.first { $0.id == lookID } ?? .natural }
@@ -89,6 +108,7 @@ final class CameraModel {
         }
         bias = 0
         focusPoint = nil
+        engine.findPeople(mode == .portrait)
         engine.start { result in
             Task { @MainActor in CameraModel.shared.started(result) }
         }
@@ -101,6 +121,8 @@ final class CameraModel {
     }
 
     func stop() {
+        cancelCountdown()
+        macro = false
         if let sceneWatch { NotificationCenter.default.removeObserver(sceneWatch) }
         sceneWatch = nil
         engine.stop()
@@ -111,21 +133,84 @@ final class CameraModel {
     private func started(_ result: Result<CameraEngine.Setup, CameraEngine.Failure>) {
         switch result {
         case .success(let setup):
-            zooms = setup.zooms
-            factors = setup.factors
-            zoom = setup.zooms.contains(1) ? 1 : setup.zooms.first ?? 1
-            rawAvailable = setup.raw
-            flashAvailable = setup.flash
+            apply(setup)
             status = .running
         case .failure(.denied): status = .denied
         case .failure(.noCamera): status = .unavailable
         }
     }
 
+    private func apply(_ setup: CameraEngine.Setup) {
+        zooms = setup.zooms
+        factors = setup.factors
+        zoom = setup.zooms.contains(1) ? 1 : setup.zooms.first ?? 1
+        rawAvailable = setup.raw
+        flashAvailable = setup.flash
+        macroAvailable = setup.macro
+        frontAvailable = setup.front
+        if !rawAvailable { raw = false }
+    }
+
     func setZoom(_ value: CGFloat) {
         guard let index = zooms.firstIndex(of: value) else { return }
+        if macro { setMacro(false) }
         zoom = value
         engine.zoom(to: factors[index])
+        Haptics.select()
+    }
+
+    /// Back camera ⇄ front.
+    func flip() {
+        guard status == .running, frontAvailable else { return }
+        Haptics.press()
+        macro = false
+        focusPoint = nil
+        bias = 0
+        engine.flip { setup in
+            Task { @MainActor in
+                guard let setup else { return }
+                CameraModel.shared.front.toggle()
+                CameraModel.shared.apply(setup)
+            }
+        }
+    }
+
+    func setMacro(_ on: Bool) {
+        guard macroAvailable else { return }
+        macro = on
+        let one = factors[zooms.firstIndex(of: 1) ?? 0]
+        if on { zoom = 1 }
+        engine.macro(on, oneTimes: one)
+        Haptics.select()
+    }
+
+    func setMode(_ next: Mode) {
+        guard next != mode else { return }
+        mode = next
+        defaults.set(next.rawValue, forKey: Keys.mode)
+        engine.findPeople(next == .portrait)
+        Haptics.select()
+    }
+
+    func setAperture(_ value: Double) {
+        let stops: [Double] = [1.4, 2, 2.8, 4, 5.6, 8, 11, 16]
+        let nearest = stops.min { abs($0 - value) < abs($1 - value) } ?? 2.8
+        guard nearest != aperture else { return }
+        aperture = nearest
+        defaults.set(nearest, forKey: Keys.aperture)
+        Haptics.select()
+    }
+
+    func setAspect(_ next: Darkroom.Aspect) {
+        aspect = next
+        defaults.set(next.rawValue, forKey: Keys.aspect)
+        focusPoint = nil
+        Haptics.select()
+    }
+
+    func setTimer(_ seconds: Int) {
+        timer = seconds
+        defaults.set(seconds, forKey: Keys.timer)
         Haptics.select()
     }
 
@@ -137,7 +222,11 @@ final class CameraModel {
         focusPoint = point
         focusCount += 1
         bias = 0
-        engine.focus(at: point)
+        // From the shown shape back to the whole (3:4) frame it's cut from.
+        let shown = aspect.upright, whole: CGFloat = 3 / 4
+        var frame = point
+        if shown > whole { frame.y = 0.5 + (point.y - 0.5) * whole / shown } else { frame.x = 0.5 + (point.x - 0.5) * shown / whole }
+        engine.focus(at: frame)
         Haptics.select()
     }
 
@@ -290,12 +379,39 @@ final class CameraModel {
         }
     }
 
-    func shoot(_ model: PocketModel) {
+    /// The shutter: now, or after the timer (pressing again stops the count).
+    func shutter(_ model: PocketModel) {
+        guard status == .running else { return }
+        if countdown != nil { return cancelCountdown() }
+        guard timer > 0 else { return shoot(model) }
+        Haptics.press()
+        countdownTask = Task { [weak self] in
+            for left in stride(from: self?.timer ?? 0, to: 0, by: -1) {
+                self?.countdown = left
+                Haptics.select()
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+            self?.countdown = nil
+            self?.shoot(model)
+        }
+    }
+
+    private func cancelCountdown() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        countdown = nil
+    }
+
+    private func shoot(_ model: PocketModel) {
         guard status == .running else { return }
         Haptics.press()
         blink += 1
         developing += 1
-        let look = self.look, extras = self.extras, raw = self.raw && rawAvailable
+        var chosen = self.extras
+        chosen.aspect = aspect
+        chosen.aperture = mode == .portrait ? aperture : nil
+        let look = self.look, extras = chosen, raw = self.raw && rawAvailable
         engine.capture(flash: flash && flashAvailable, raw: raw, angle: angle) { captured in
             Task { @MainActor in await CameraModel.shared.develop(captured, look: look, extras: extras, model: model) }
         }

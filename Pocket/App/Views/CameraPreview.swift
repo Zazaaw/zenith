@@ -15,17 +15,21 @@ struct CameraPreview: UIViewRepresentable {
     let look: PocketCameraLook
     let grain: Bool
     var framesPerSecond = 30
+    /// Portrait: blur what isn't people, as at this f-number.
+    var aperture: Double?
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView(engine: engine, framesPerSecond: framesPerSecond)
         view.look = look
         view.grain = grain
+        view.aperture = aperture
         return view
     }
 
     func updateUIView(_ view: PreviewView, context: Context) {
         view.look = look
         view.grain = grain
+        view.aperture = aperture
     }
 
     static func dismantleUIView(_ view: PreviewView, coordinator: ()) {
@@ -45,6 +49,7 @@ final class PreviewView: MTKView, MTKViewDelegate {
     private let context = PreviewView.context
     var look = PocketCameraLook.natural
     var grain = false
+    var aperture: Double?
     private var tick = 0
 
     init(engine: CameraEngine, framesPerSecond: Int = 30) {
@@ -71,11 +76,15 @@ final class PreviewView: MTKView, MTKViewDelegate {
         guard extent.width > 0, extent.height > 0, size.width > 0 else { return }
         // Fill the view, centred, then develop only what shows.
         let scale = max(size.width / extent.width, size.height / extent.height)
-        var image = frame.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
-            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let x = (image.extent.width - size.width) / 2, y = (image.extent.height - size.height) / 2
-        image = image.transformed(by: CGAffineTransform(translationX: -x, y: -y))
-            .cropped(to: CGRect(origin: .zero, size: size))
+        let x = (extent.width * scale - size.width) / 2, y = (extent.height * scale - size.height) / 2
+        let place = CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: -x, y: -y))
+        let bounds = CGRect(origin: .zero, size: size)
+        var image = frame.transformed(by: place).cropped(to: bounds)
+        if let aperture, let mask = engine.mask {
+            image = Darkroom.shared.portrait(image, people: mask.transformed(by: place).cropped(to: bounds), aperture: aperture)
+        }
         tick += 1
         image = Darkroom.shared.develop(image, look: look, grain: grain, seed: tick / 2)
         context.render(image, to: drawable.texture, commandBuffer: buffer, bounds: CGRect(origin: .zero, size: size),

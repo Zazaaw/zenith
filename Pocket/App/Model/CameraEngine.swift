@@ -4,6 +4,7 @@
 @preconcurrency import AVFoundation
 import CoreImage
 import UIKit
+import Vision
 
 /// Pocket Camera's capture side, all on its own queue: the back camera
 /// (the triple camera where there is one, so 0.5×, 1× and 3× are one
@@ -17,6 +18,9 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         var factors: [CGFloat]
         var raw: Bool
         var flash: Bool
+        /// The ultra-wide is there to focus close (macro).
+        var macro: Bool
+        var front: Bool
     }
 
     struct Captured: Sendable {
@@ -30,12 +34,27 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "id.satuvisual.pocket.camera")
     private let frameQueue = DispatchQueue(label: "id.satuvisual.pocket.camera.frames", qos: .userInteractive)
     private var device: AVCaptureDevice?
+    private var input: AVCaptureDeviceInput?
+    /// Which way up a photo goes, from how the phone is held (front or back).
+    private var rotation: AVCaptureDevice.RotationCoordinator?
+    /// Which camera is in use; only touched on `queue`.
+    private var usingFront = false
     private let photo = AVCapturePhotoOutput()
     private let video = AVCaptureVideoDataOutput()
     private var configured = false
 
     private let lock = NSLock()
     private var newest: CIImage?
+    /// Where the people are in the newest frames (white), while portrait asks for it.
+    private var newestMask: CIImage?
+    private var wantsMask = false
+    private var maskTick = 0
+    private let people: VNGeneratePersonSegmentationRequest = {
+        let request = VNGeneratePersonSegmentationRequest()
+        request.qualityLevel = .balanced
+        request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        return request
+    }()
     private var shots: [Int64: Shot] = [:]
 
     private final class Shot {
@@ -47,6 +66,17 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     /// The newest frame, upright, for the preview and the look strip.
     var frame: CIImage? { lock.withLock { newest } }
+
+    /// The people in the newest frame as a mask the frame's size, when portrait is on.
+    var mask: CIImage? { lock.withLock { newestMask } }
+
+    /// Portrait: find the people in each few frames.
+    func findPeople(_ on: Bool) {
+        lock.withLock {
+            wantsMask = on
+            if !on { newestMask = nil }
+        }
+    }
 
     // MARK: Running
 
@@ -75,9 +105,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     private func configure() -> Setup? {
         if configured, let device { return setup(for: device) }
-        let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
-        guard let device = types.lazy.compactMap({ AVCaptureDevice.default($0, for: .video, position: .back) }).first,
-              let input = try? AVCaptureDeviceInput(device: device) else { return nil }
+        guard let device = Self.camera(front: usingFront), let input = try? AVCaptureDeviceInput(device: device) else { return nil }
         session.beginConfiguration()
         session.sessionPreset = .photo
         guard session.canAddInput(input), session.canAddOutput(photo), session.canAddOutput(video) else {
@@ -90,20 +118,38 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         video.alwaysDiscardsLateVideoFrames = true
         video.setSampleBufferDelegate(self, queue: frameQueue)
         session.addOutput(video)
-        if let connection = video.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
-            connection.videoRotationAngle = 90
-        }
-        photo.maxPhotoQualityPrioritization = .quality
-        if photo.isAppleProRAWSupported { photo.isAppleProRAWEnabled = true }
-        if let largest = device.activeFormat.supportedMaxPhotoDimensions.max(by: { $0.width * $0.height < $1.width * $1.height }) {
-            photo.maxPhotoDimensions = largest
-        }
+        finishConfiguring(device)
         session.commitConfiguration()
         self.device = device
+        self.input = input
+        rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         configured = true
         let setup = setup(for: device)
         zoom(to: setup.factors[setup.zooms.firstIndex(of: 1) ?? 0])
         return setup
+    }
+
+    private static func camera(front: Bool) -> AVCaptureDevice? {
+        let types: [AVCaptureDevice.DeviceType] = front
+            ? [.builtInTrueDepthCamera, .builtInWideAngleCamera]
+            : [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
+        return types.lazy.compactMap { AVCaptureDevice.default($0, for: .video, position: front ? .front : .back) }.first
+    }
+
+    /// What depends on the camera in use: the picture upright (and mirrored at the front), RAW, size.
+    private func finishConfiguring(_ device: AVCaptureDevice) {
+        if let connection = video.connection(with: .video) {
+            if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = usingFront
+            }
+        }
+        photo.maxPhotoQualityPrioritization = .quality
+        photo.isAppleProRAWEnabled = photo.isAppleProRAWSupported
+        if let largest = device.activeFormat.supportedMaxPhotoDimensions.max(by: { $0.width * $0.height < $1.width * $1.height }) {
+            photo.maxPhotoDimensions = largest
+        }
     }
 
     private func setup(for device: AVCaptureDevice) -> Setup {
@@ -114,7 +160,54 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         let base = wide ? (switches.first ?? 1) : 1
         let zooms = factors.map { ($0 / base * 10).rounded() / 10 }
         return Setup(zooms: zooms, factors: factors, raw: !photo.availableRawPhotoPixelFormatTypes.isEmpty,
-                     flash: device.hasFlash)
+                     flash: device.hasFlash, macro: wide && !usingFront, front: Self.camera(front: true) != nil)
+    }
+
+    /// The other camera (back ⇄ front).
+    func flip(_ done: @escaping @Sendable (Setup?) -> Void) {
+        queue.async { [self] in
+            guard configured, let old = input, let device = Self.camera(front: !usingFront),
+                  let next = try? AVCaptureDeviceInput(device: device) else { return done(nil) }
+            session.beginConfiguration()
+            session.removeInput(old)
+            guard session.canAddInput(next) else {
+                session.addInput(old)
+                session.commitConfiguration()
+                return done(nil)
+            }
+            session.addInput(next)
+            usingFront.toggle()
+            finishConfiguring(device)
+            session.commitConfiguration()
+            self.device = device
+            input = next
+            rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+            let setup = setup(for: device)
+            done(setup)
+            zoom(to: setup.factors[setup.zooms.firstIndex(of: 1) ?? 0])
+        }
+    }
+
+    /// Macro: hold the ultra-wide, cropped to the 1× view, however close; off lets the camera choose again.
+    func macro(_ on: Bool, oneTimes factor: CGFloat) {
+        queue.async { [self] in
+            guard let device, !usingFront, (try? device.lockForConfiguration()) != nil else { return }
+            if on {
+                device.videoZoomFactor = 1
+                device.unlockForConfiguration()
+                // Let the switch to the ultra-wide happen before holding it there.
+                queue.asyncAfter(deadline: .now() + 0.25) {
+                    guard (try? device.lockForConfiguration()) != nil else { return }
+                    device.setPrimaryConstituentDeviceSwitchingBehavior(.locked, restrictedSwitchingBehaviorConditions: [])
+                    device.videoZoomFactor = min(factor, device.maxAvailableVideoZoomFactor)
+                    device.unlockForConfiguration()
+                }
+            } else {
+                device.setPrimaryConstituentDeviceSwitchingBehavior(.auto, restrictedSwitchingBehaviorConditions: [])
+                device.videoZoomFactor = min(factor, device.maxAvailableVideoZoomFactor)
+                device.unlockForConfiguration()
+            }
+        }
     }
 
     func zoom(to factor: CGFloat) {
@@ -130,8 +223,8 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     func focus(at point: CGPoint) {
         queue.async { [self] in
             guard let device, (try? device.lockForConfiguration()) != nil else { return }
-            // The sensor lies on its side: its x runs down the upright picture.
-            let sensor = CGPoint(x: point.y, y: 1 - point.x)
+            // The sensor lies on its side: its x runs down the upright picture (mirrored at the front).
+            let sensor = usingFront ? CGPoint(x: point.y, y: point.x) : CGPoint(x: point.y, y: 1 - point.x)
             if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
                 device.focusPointOfInterest = sensor
                 device.focusMode = .autoFocus
@@ -190,8 +283,13 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             settings.photoQualityPrioritization = photo.maxPhotoQualityPrioritization
             settings.maxPhotoDimensions = photo.maxPhotoDimensions
             if photo.supportedFlashModes.contains(.on) { settings.flashMode = flash ? .on : .off }
-            if let connection = photo.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
-                connection.videoRotationAngle = angle
+            if let connection = photo.connection(with: .video) {
+                let angle = rotation?.videoRotationAngleForHorizonLevelCapture ?? angle
+                if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
+                if connection.isVideoMirroringSupported {
+                    connection.automaticallyAdjustsVideoMirroring = false
+                    connection.isVideoMirrored = usingFront
+                }
             }
             lock.withLock { shots[settings.uniqueID] = Shot(done: done) }
             photo.capturePhoto(with: settings, delegate: self)
@@ -203,7 +301,18 @@ extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let image = CIImage(cvPixelBuffer: buffer)
-        lock.withLock { newest = image }
+        let findPeople = lock.withLock { () -> Bool in
+            newest = image
+            maskTick += 1
+            return wantsMask && maskTick % 2 == 0
+        }
+        guard findPeople else { return }
+        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up)
+        guard (try? handler.perform([people])) != nil, let result = people.results?.first?.pixelBuffer else { return }
+        var mask = CIImage(cvPixelBuffer: result)
+        mask = mask.transformed(by: CGAffineTransform(scaleX: image.extent.width / mask.extent.width,
+                                                      y: image.extent.height / mask.extent.height))
+        lock.withLock { if wantsMask { newestMask = mask } }
     }
 }
 

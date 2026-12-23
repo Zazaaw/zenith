@@ -5,31 +5,41 @@ import CoreMotion
 import PocketKit
 import SwiftUI
 
-/// Pocket Camera, full screen and always dark: the live picture through the
-/// look in use, the looks as a strip of film (swipe the picture to change),
-/// zoom, the shutter, and grain, date stamp and frame. Every shot is
-/// developed here and lands on the Mac.
+/// Pocket Camera, photos only and always dark, laid out like the iPhone's
+/// own: quick controls along the top, the viewfinder with rounded corners,
+/// the shutter between macro and the ⋯ panel, then the last shot, the modes
+/// (Portrait, Photo) and the flip. Looks live in their own panel; a swipe
+/// across the viewfinder steps through them. Every shot lands on the Mac.
 struct CameraView: View {
     @Environment(PocketModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var addingLook = false
     @State private var settings = false
+    @State private var showingLooks = false
+    @State private var showingOptions = false
+    /// The ruler under the picture: exposure, or portrait's f-number.
+    @State private var ruler: Ruler?
     /// Which way the finger on the viewfinder is going: across changes the look, up and down the exposure.
     @State private var dragAxis: Axis?
     @State private var dragStartBias: Float = 0
+    /// The look's name, big for a moment after it changes.
+    @State private var lookToast = false
     private var camera: CameraModel { CameraModel.shared }
+
+    enum Ruler { case exposure, aperture }
 
     var body: some View {
         let camera = camera
         VStack(spacing: 0) {
             top(camera)
             picture(camera)
-            strip(camera)
-                .padding(.top, 14)
-            Spacer(minLength: 8)
-            controls(camera)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 4)
+            Spacer(minLength: 6)
+            shutterRow(camera)
+            Spacer(minLength: 6)
+            modeRow(camera)
+                .padding(.bottom, 6)
         }
         .background(Color.black.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
@@ -39,6 +49,29 @@ struct CameraView: View {
         .onChange(of: phase) { _, phase in
             if phase == .active { camera.start() } else if phase == .background { camera.stop() }
         }
+        .onChange(of: camera.lookID) { _, _ in
+            lookToast = true
+        }
+        .task(id: camera.lookID) {
+            try? await Task.sleep(for: .seconds(1.1))
+            withAnimation(.easeOut(duration: 0.35)) { lookToast = false }
+        }
+        .onChange(of: camera.mode) { _, mode in
+            if mode != .portrait, ruler == .aperture { ruler = nil }
+        }
+        .sheet(isPresented: $showingLooks) {
+            LooksPanel(addLook: { showingLooks = false; addingLook = true })
+                .presentationDetents([.height(400), .large])
+                .presentationBackground(.ultraThinMaterial)
+                .presentationCornerRadius(34)
+                .presentationBackgroundInteraction(.enabled(upThrough: .height(400)))
+        }
+        .sheet(isPresented: $showingOptions) {
+            OptionsPanel(openSettings: { showingOptions = false; settings = true })
+                .presentationDetents([.height(440)])
+                .presentationBackground(.ultraThinMaterial)
+                .presentationCornerRadius(34)
+        }
         .sheet(isPresented: $addingLook) { AddLookSheet().environment(model) }
         .sheet(isPresented: $settings) { CameraSettingsSheet() }
     }
@@ -46,85 +79,97 @@ struct CameraView: View {
     // MARK: Top
 
     private func top(_ camera: CameraModel) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 0) {
             Button { dismiss() } label: {
-                Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 36, height: 36)
+                Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold))
+                    .frame(width: 34, height: 34).background(.white.opacity(0.12), in: Circle())
             }
             .accessibilityLabel("Close the camera")
+            Spacer()
             Button {
                 camera.flash.toggle()
                 Haptics.select()
             } label: {
-                Image(systemName: camera.flash ? "bolt.fill" : "bolt.slash").font(.system(size: 16, weight: .semibold))
+                Image(systemName: camera.flash ? "bolt.fill" : "bolt.slash.fill").font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(camera.flash ? Color.yellow : .white).frame(width: 36, height: 36)
+                    .contentTransition(.symbolEffect(.replace))
             }
             .opacity(camera.flashAvailable ? 1 : 0.3)
             .disabled(!camera.flashAvailable)
             .accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
             Spacer()
-            HStack(spacing: 8) {
-                if camera.rawAvailable {
-                    Button { camera.setRaw(!camera.raw); Haptics.select() } label: {
-                        Text("RAW").font(.system(size: 10, weight: .heavy)).tracking(0.5)
-                            .foregroundStyle(camera.raw ? Color.black : .white.opacity(0.5))
-                            .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(camera.raw ? Color.orange : .white.opacity(0.12), in: Capsule())
-                    }
-                    .accessibilityLabel(camera.raw ? "RAW on" : "RAW off")
+            Button { showingLooks = true; Haptics.select() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.stack.3d.down.right.fill").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color.yellow)
+                    Text(camera.look.name).font(K.sans(14, bold: true)).lineLimit(1)
+                        .contentTransition(.opacity)
+                        .animation(Motion.spring, value: camera.lookID)
                 }
-                Text(camera.look.name).font(K.sans(15, bold: true)).lineLimit(1)
-                    .contentTransition(.opacity)
-                    .animation(Motion.spring, value: camera.lookID)
+                .padding(.horizontal, 12).frame(height: 32)
+                .background(.white.opacity(0.12), in: Capsule())
+                .frame(maxWidth: 170)
             }
+            .accessibilityLabel("Looks, \(camera.look.name)")
             Spacer()
-            Button { settings = true } label: {
-                Image(systemName: "gearshape").font(.system(size: 16, weight: .medium)).frame(width: 36, height: 36)
+            Button {
+                withAnimation(Motion.spring) { ruler = ruler == .exposure ? nil : .exposure }
+                Haptics.select()
+            } label: {
+                VStack(spacing: 0) {
+                    Text(String(format: "%.1f", abs(camera.bias)))
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    Text("EV").font(.system(size: 8, weight: .heavy))
+                }
+                .foregroundStyle(camera.bias != 0 || ruler == .exposure ? Color.yellow : .white)
+                .frame(width: 36, height: 36)
             }
-            .accessibilityLabel("Camera settings")
+            .accessibilityLabel("Exposure \(String(format: "%+.1f", camera.bias))")
+            Spacer()
+            Button { camera.setAspect(camera.aspect.next) } label: {
+                Text(camera.aspect.rawValue).font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .padding(.horizontal, 6).frame(height: 24)
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white, lineWidth: 1.4))
+                    .frame(width: 40, height: 36)
+            }
+            .accessibilityLabel("Shape \(camera.aspect.rawValue)")
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .frame(height: 48)
+        .padding(.horizontal, 16)
+        .frame(height: 52)
     }
 
     // MARK: The picture
 
     private func picture(_ camera: CameraModel) -> some View {
         ZStack {
-            Color.black
+            Color(white: 0.04)
             switch camera.status {
             case .denied:
                 note("Pocket can't see through the camera.", action: "Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
             case .unavailable:
-                note("This iPhone has no back camera Pocket can use.", action: nil, perform: {})
+                note("This iPhone has no camera Pocket can use.", action: nil, perform: {})
             default:
-                CameraPreview(engine: camera.engine, look: camera.look, grain: camera.extras.grain)
+                CameraPreview(engine: camera.engine, look: camera.look, grain: camera.extras.grain,
+                              aperture: camera.mode == .portrait ? camera.aperture : nil)
                     .overlay { touches(camera) }
                     .overlay { if camera.grid { GridGuide() } }
                     .overlay { FocusMark(point: camera.focusPoint, count: camera.focusCount, bias: camera.bias) }
                     .overlay { frameGuide(camera.extras.frame) }
-                    .overlay(alignment: .top) { biasBadge(camera) }
-                    .overlay(alignment: .bottom) { zoomChips(camera) }
-                    .overlay(alignment: .bottomTrailing) {
-                        if camera.extras.date {
-                            Text(Darkroom.stampText(Date()))
-                                .font(.system(size: 17, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Color(Darkroom.stampColour))
-                                .shadow(color: Color(Darkroom.stampColour).opacity(0.8), radius: 5)
-                                .padding(.trailing, 16).padding(.bottom, 18)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .overlay {
-                        // The shutter's blink.
-                        Color.black.opacity(0).modifier(Blink(count: camera.blink))
-                    }
+                    .overlay(alignment: .bottomTrailing) { dateStamp(camera) }
+                    .overlay { Color.black.opacity(0).modifier(Blink(count: camera.blink)) }
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .aspectRatio(camera.aspect.upright, contentMode: .fit)
+                    .animation(Motion.spring, value: camera.aspect)
             }
         }
         .aspectRatio(3 / 4, contentMode: .fit)
-        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(alignment: .top) { topBadges(camera) }
+        .overlay { centre(camera) }
+        .overlay(alignment: .bottom) { bottomControls(camera) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Viewfinder, \(camera.look.name)")
     }
@@ -152,27 +197,116 @@ struct CameraView: View {
                     })
                 .simultaneousGesture(SpatialTapGesture().onEnded { value in
                     guard geometry.size.width > 0, geometry.size.height > 0 else { return }
+                    if ruler != nil { withAnimation(Motion.spring) { ruler = nil } }
                     camera.focus(at: CGPoint(x: value.location.x / geometry.size.width, y: value.location.y / geometry.size.height))
                 })
         }
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private func biasBadge(_ camera: CameraModel) -> some View {
-        if camera.bias != 0 {
-            Button { camera.setBias(0) } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "sun.max.fill").font(.system(size: 11, weight: .bold))
-                    Text(String(format: "%+.1f", camera.bias)).font(.system(size: 12, weight: .bold, design: .monospaced))
-                }
-                .foregroundStyle(Color.yellow)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(.black.opacity(0.5), in: Capsule())
+    /// Portrait's label, macro, the timer: small and yellow along the top, as the iPhone does.
+    private func topBadges(_ camera: CameraModel) -> some View {
+        HStack(spacing: 8) {
+            if camera.mode == .portrait {
+                badge("PORTRAIT", symbol: "person.crop.circle")
             }
-            .padding(.top, 12)
-            .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            .accessibilityLabel("Exposure \(String(format: "%+.1f", camera.bias)), tap to reset")
+            if camera.macro {
+                badge("MACRO", symbol: "camera.macro")
+            }
+            if camera.timer > 0 {
+                badge("\(camera.timer)S", symbol: "timer")
+            }
+        }
+        .padding(.top, 12)
+        .animation(Motion.spring, value: camera.mode)
+        .animation(Motion.spring, value: camera.macro)
+        .animation(Motion.spring, value: camera.timer)
+        .allowsHitTesting(false)
+    }
+
+    private func badge(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .bold))
+            Text(title).font(.system(size: 10, weight: .heavy)).tracking(0.6)
+        }
+        .foregroundStyle(.black)
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Color.yellow, in: Capsule())
+        .transition(.scale(scale: 0.8).combined(with: .opacity))
+    }
+
+    /// The countdown, or the look's name for a moment after it changes.
+    @ViewBuilder
+    private func centre(_ camera: CameraModel) -> some View {
+        if let left = camera.countdown {
+            Text("\(left)")
+                .font(.system(size: 120, weight: .thin, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.4), radius: 12)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(Motion.spring, value: left)
+                .allowsHitTesting(false)
+        } else if lookToast {
+            Text(camera.look.name)
+                .font(K.sans(26, bold: true))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18).padding(.vertical, 10)
+                .background(.black.opacity(0.35), in: Capsule())
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// Along the bottom of the picture: a ruler when one is open, the f-number in portrait, then zoom.
+    private func bottomControls(_ camera: CameraModel) -> some View {
+        VStack(spacing: 10) {
+            switch ruler {
+            case .exposure:
+                CameraRuler(value: Double(camera.bias), range: -2...2, step: 0.1, label: { String(format: "%+.1f", $0) }) {
+                    camera.setBias(Float($0))
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .aperture:
+                CameraRuler(value: camera.aperture, range: 1.4...16, step: nil, label: { "ƒ" + Self.fNumber($0) },
+                            stops: [1.4, 2, 2.8, 4, 5.6, 8, 11, 16]) { camera.setAperture($0) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case nil:
+                EmptyView()
+            }
+            HStack(spacing: 10) {
+                if camera.mode == .portrait {
+                    Button {
+                        withAnimation(Motion.spring) { ruler = ruler == .aperture ? nil : .aperture }
+                        Haptics.select()
+                    } label: {
+                        Text("ƒ " + Self.fNumber(camera.aperture))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(ruler == .aperture ? Color.black : .yellow)
+                            .frame(width: 44, height: 34)
+                            .background(ruler == .aperture ? Color.yellow : .black.opacity(0.45), in: Circle())
+                    }
+                    .accessibilityLabel("Depth, f \(Self.fNumber(camera.aperture))")
+                }
+                zoomChips(camera)
+            }
+        }
+        .padding(.bottom, 12)
+        .animation(Motion.spring, value: ruler)
+    }
+
+    static func fNumber(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(format: "%.1f", value)
+    }
+
+    @ViewBuilder
+    private func dateStamp(_ camera: CameraModel) -> some View {
+        if camera.extras.date {
+            Text(Darkroom.stampText(Date()))
+                .font(.system(size: 17, weight: .bold, design: .monospaced))
+                .foregroundStyle(Color(Darkroom.stampColour))
+                .shadow(color: Color(Darkroom.stampColour).opacity(0.8), radius: 5)
+                .padding(.trailing, 16).padding(.bottom, camera.extras.frame ? 70 : 64)
+                .allowsHitTesting(false)
         }
     }
 
@@ -191,20 +325,21 @@ struct CameraView: View {
     }
 
     private func zoomChips(_ camera: CameraModel) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             ForEach(camera.zooms, id: \.self) { zoom in
-                let on = zoom == camera.zoom
+                let on = zoom == camera.zoom && !camera.macro
                 Button { camera.setZoom(zoom) } label: {
                     Text(Self.zoomLabel(zoom, on: on))
-                        .font(.system(size: on ? 13 : 12, weight: .bold))
-                        .foregroundStyle(on ? Color.black : .white)
-                        .frame(width: on ? 40 : 34, height: on ? 40 : 34)
-                        .background(on ? Color.white : .black.opacity(0.45), in: Circle())
+                        .font(.system(size: on ? 13 : 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(on ? Color.yellow : .white)
+                        .frame(width: on ? 38 : 30, height: on ? 38 : 30)
+                        .background(.black.opacity(on ? 0.6 : 0.35), in: Circle())
                 }
                 .accessibilityLabel("\(Self.zoomLabel(zoom, on: true)) zoom")
             }
         }
-        .padding(.bottom, 14)
+        .padding(4)
+        .background(.black.opacity(0.25), in: Capsule())
         .animation(Motion.spring, value: camera.zoom)
         .opacity(camera.zooms.count > 1 ? 1 : 0)
     }
@@ -233,18 +368,135 @@ struct CameraView: View {
         .padding(30)
     }
 
-    // MARK: The looks
+    // MARK: Shutter
 
-    private func strip(_ camera: CameraModel) -> some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
+    private func shutterRow(_ camera: CameraModel) -> some View {
+        HStack {
+            round(camera.macro ? "camera.macro.circle.fill" : "camera.macro", on: camera.macro, size: 50) {
+                camera.setMacro(!camera.macro)
+            }
+            .opacity(camera.macroAvailable && !camera.front ? 1 : 0)
+            .disabled(!camera.macroAvailable || camera.front)
+            .accessibilityLabel(camera.macro ? "Macro on" : "Macro off")
+            .frame(maxWidth: .infinity)
+
+            Button { camera.shutter(model) } label: {
+                ZStack {
+                    Circle().strokeBorder(.white, lineWidth: 4).frame(width: 80, height: 80)
+                    if camera.countdown != nil {
+                        RoundedRectangle(cornerRadius: 8).fill(Color.red).frame(width: 30, height: 30)
+                    } else {
+                        Circle().fill(.white).frame(width: 66, height: 66)
+                    }
+                }
+                .animation(Motion.spring, value: camera.countdown == nil)
+            }
+            .buttonStyle(PressStyle())
+            .disabled(camera.status != .running)
+            .accessibilityLabel(camera.countdown != nil ? "Stop the timer" : "Take a photo")
+
+            round("ellipsis", on: false, size: 50) {
+                showingOptions = true
+            }
+            .accessibilityLabel("Camera options")
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func round(_ symbol: String, on: Bool, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            Haptics.select()
+        } label: {
+            Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(on ? Color.yellow : .white)
+                .frame(width: size, height: size)
+                .background(.white.opacity(0.1), in: Circle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+    }
+
+    // MARK: Modes
+
+    private func modeRow(_ camera: CameraModel) -> some View {
+        HStack {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [K.purple, Color.pink.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                if let last = camera.lastShot {
+                    Image(uiImage: last).resizable().scaledToFill()
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                if camera.developing > 0 {
+                    ProgressView().tint(.white)
+                }
+            }
+            .frame(width: 50, height: 50)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.2), lineWidth: 1))
+            .accessibilityLabel(camera.developing > 0 ? "Developing" : "Last shot")
+            .frame(maxWidth: .infinity)
+
+            HStack(spacing: 2) {
+                ForEach(CameraModel.Mode.allCases, id: \.self) { mode in
+                    let on = camera.mode == mode
+                    Button { withAnimation(Motion.spring) { camera.setMode(mode) } } label: {
+                        Text(mode == .portrait ? "PORTRAIT" : "PHOTO")
+                            .font(.system(size: 13, weight: .semibold)).tracking(1)
+                            .foregroundStyle(on ? Color.yellow : .white.opacity(0.75))
+                            .padding(.horizontal, 14).frame(height: 38)
+                            .background { if on { Capsule().fill(.white.opacity(0.14)) } }
+                    }
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(4)
+            .background(.white.opacity(0.07), in: Capsule())
+            .fixedSize()
+            .gesture(DragGesture(minimumDistance: 20).onEnded { value in
+                withAnimation(Motion.spring) { camera.setMode(value.translation.width < 0 ? .photo : .portrait) }
+            })
+
+            round("arrow.triangle.2.circlepath", on: false, size: 50) { camera.flip() }
+                .opacity(camera.frontAvailable ? 1 : 0.3)
+                .disabled(!camera.frontAvailable)
+                .accessibilityLabel(camera.front ? "Use the back camera" : "Use the front camera")
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 8)
+    }
+}
+
+// MARK: Panels
+
+/// Every look, live, four to a row: tap to use one, hold and drag to reorder
+/// (the first is the one the camera opens with), or add one from Lightroom.
+private struct LooksPanel: View {
+    let addLook: () -> Void
+    private var camera: CameraModel { CameraModel.shared }
+
+    var body: some View {
+        let camera = camera
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Looks").font(K.sans(20, bold: true))
+                    Text("Hold and drag to reorder · first opens the camera")
+                        .font(K.mono(10)).foregroundStyle(.white.opacity(0.5))
+                }
+                Spacer()
+                Button(action: addLook) {
+                    Label("Add", systemImage: "plus").font(K.sans(13, bold: true)).foregroundStyle(.black)
+                        .padding(.horizontal, 14).frame(height: 32).background(.white, in: Capsule())
+                }
+                .accessibilityLabel("Add a Lightroom look")
+            }
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
                     ForEach(camera.looks) { look in
                         LookChip(look: look, engine: camera.engine, on: look.id == camera.lookID) {
                             camera.choose(look)
                         }
-                        .id(look.id)
-                        // Hold and drag a look to move it; the first is the one the camera opens with.
                         .draggable(look.id) {
                             Text(look.name).font(K.sans(13, bold: true)).foregroundStyle(.white)
                                 .padding(.horizontal, 12).padding(.vertical, 8).background(.black, in: Capsule())
@@ -255,81 +507,152 @@ struct CameraView: View {
                             return true
                         }
                     }
-                    Button { addingLook = true } label: {
-                        VStack(spacing: 7) {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
-                                .frame(width: 60, height: 60)
-                                .overlay(Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white))
-                            Text("Add look").font(K.sans(11)).foregroundStyle(.white.opacity(0.6))
-                        }
-                    }
-                    .accessibilityLabel("Add a Lightroom look")
                 }
-                .padding(.horizontal, 16)
+                .padding(.bottom, 20)
             }
-            // A lazy row takes all the height it's offered; the strip is only as tall as a chip.
-            .frame(height: 92)
-            .onChange(of: camera.lookID) { _, id in
-                withAnimation(Motion.spring) { reader.scrollTo(id, anchor: .center) }
-            }
+            .scrollIndicators(.hidden)
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 24)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// The ⋯ panel: every switch the iPhone keeps there, as round buttons.
+private struct OptionsPanel: View {
+    let openSettings: () -> Void
+    private var camera: CameraModel { CameraModel.shared }
+
+    var body: some View {
+        let camera = camera
+        VStack(spacing: 20) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 18) {
+                option("FLASH", camera.flash ? "bolt.fill" : "bolt.slash.fill", on: camera.flash, enabled: camera.flashAvailable) {
+                    camera.flash.toggle()
+                }
+                option(camera.timer == 0 ? "TIMER" : "\(camera.timer)S", camera.timer == 0 ? "timer" : "timer.circle.fill",
+                       on: camera.timer > 0) {
+                    camera.setTimer(camera.timer == 0 ? 3 : camera.timer == 3 ? 10 : 0)
+                }
+                option(camera.aspect.rawValue, "aspectratio", on: camera.aspect != .standard) {
+                    camera.setAspect(camera.aspect.next)
+                }
+                option("GRID", "grid", on: camera.grid) { camera.setGrid(!camera.grid) }
+                option("GRAIN", "circle.dotted", on: camera.extras.grain) { camera.setExtras { $0.grain.toggle() } }
+                option("DATE", "calendar", on: camera.extras.date) { camera.setExtras { $0.date.toggle() } }
+                option("FRAME", "square.dashed", on: camera.extras.frame) { camera.setExtras { $0.frame.toggle() } }
+                option("RAW", camera.raw ? "r.square.fill" : "r.square", on: camera.raw, enabled: camera.rawAvailable) {
+                    camera.setRaw(!camera.raw)
+                }
+                option("PHOTOS", camera.keepInPhotos ? "photo.on.rectangle.angled" : "photo", on: camera.keepInPhotos) {
+                    camera.setKeepInPhotos(!camera.keepInPhotos)
+                }
+                option("LOOKS", "slider.horizontal.3", on: false, action: openSettings)
+            }
+            Text("Every shot lands on the Mac in Pictures › Pocket Camera")
+                .font(K.mono(10)).foregroundStyle(.white.opacity(0.45))
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 34)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
     }
 
-    // MARK: Bottom
-
-    private func controls(_ camera: CameraModel) -> some View {
-        HStack {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(LinearGradient(colors: [K.purple, Color.pink.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                if let last = camera.lastShot {
-                    Image(uiImage: last).resizable().scaledToFill()
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                if camera.developing > 0 {
-                    ProgressView().tint(.white)
-                }
+    private func option(_ title: String, _ symbol: String, on: Bool, enabled: Bool = true,
+                        action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            Haptics.select()
+        } label: {
+            VStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(on ? Color.yellow : .white)
+                    .frame(width: 62, height: 62)
+                    .background(.white.opacity(on ? 0.18 : 0.09), in: Circle())
+                    .contentTransition(.symbolEffect(.replace))
+                Text(title).font(.system(size: 10, weight: .semibold)).tracking(0.8)
+                    .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
             }
-            .frame(width: 50, height: 50)
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel(camera.developing > 0 ? "Developing" : "Last shot")
-
-            Button { camera.shoot(model) } label: {
-                ZStack {
-                    Circle().strokeBorder(.white, lineWidth: 4).frame(width: 78, height: 78)
-                    Circle().fill(.white).frame(width: 64, height: 64)
-                }
-            }
-            .buttonStyle(PressStyle())
-            .disabled(camera.status != .running)
-            .accessibilityLabel("Take a photo")
-
-            HStack(spacing: 10) {
-                extra("grid", "grid", on: camera.grid) { camera.setGrid(!camera.grid) }
-                extra("circle.dotted", "grain", on: camera.extras.grain) { camera.setExtras { $0.grain.toggle() } }
-                extra("calendar", "date", on: camera.extras.date) { camera.setExtras { $0.date.toggle() } }
-                extra("square.dashed", "frame", on: camera.extras.frame) { camera.setExtras { $0.frame.toggle() } }
-            }
-            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 8)
-    }
-
-    private func extra(_ symbol: String, _ title: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
-                Text(title).font(K.mono(9.5)).lineLimit(1).fixedSize()
-            }
-            .foregroundStyle(on ? Color.white : .white.opacity(0.35))
-        }
+        .buttonStyle(PressStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(title)
         .accessibilityValue(on ? "On" : "Off")
     }
 }
 
-/// One look in the strip: the live view through it, its name, LR when it came from Lightroom.
+/// A ruler that slides under the finger: exposure in tenths of a stop, or
+/// f-numbers; the value under the yellow mark is the one in use.
+private struct CameraRuler: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    /// Even steps, or nil to walk `stops` instead.
+    let step: Double?
+    let label: (Double) -> String
+    var stops: [Double] = []
+    let change: (Double) -> Void
+    @State private var start: Double?
+
+    private var marks: [Double] {
+        if let step { return Array(stride(from: range.lowerBound, through: range.upperBound + step / 2, by: step)) }
+        return stops
+    }
+    private let spacing: CGFloat = 9
+
+    private func index(of value: Double) -> Double {
+        let marks = self.marks
+        guard let nearest = marks.indices.min(by: { abs(marks[$0] - value) < abs(marks[$1] - value) }) else { return 0 }
+        return Double(nearest)
+    }
+
+    var body: some View {
+        let marks = self.marks
+        let current = index(of: value)
+        let tickGap = step == nil ? spacing * 4 : spacing
+        VStack(spacing: 6) {
+            Text(label(value)).font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(Color.yellow)
+            ZStack {
+                HStack(spacing: tickGap - 1.5) {
+                    ForEach(marks.indices, id: \.self) { i in
+                        let major = step == nil || i % 5 == 0
+                        Capsule().fill(.white.opacity(major ? 0.9 : 0.45)).frame(width: 1.5, height: major ? 16 : 9)
+                    }
+                }
+                .offset(x: (Double(marks.count - 1) / 2 - current) * tickGap)
+                .animation(.interactiveSpring, value: current)
+                Capsule().fill(Color.yellow).frame(width: 2.5, height: 24)
+            }
+            .frame(height: 26)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing))
+        }
+        .padding(.vertical, 8)
+        .background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 14)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { drag in
+                let from = start ?? current
+                if start == nil { start = current }
+                let moved = (from - drag.translation.width / tickGap).rounded()
+                let i = Int(min(Double(marks.count - 1), max(0, moved)))
+                change(marks[i])
+            }
+            .onEnded { _ in start = nil })
+        .accessibilityElement()
+        .accessibilityLabel(label(value))
+        .accessibilityAdjustableAction { direction in
+            let i = Int(current) + (direction == .increment ? 1 : -1)
+            if marks.indices.contains(i) { change(marks[i]) }
+        }
+    }
+}
+
+/// One look: the live view through it, its name, LR when it came from Lightroom.
 private struct LookChip: View {
     let look: PocketCameraLook
     let engine: CameraEngine
@@ -343,8 +666,8 @@ private struct LookChip: View {
                     CameraPreview(engine: engine, look: look, grain: false, framesPerSecond: 20)
                         .background(Color.white.opacity(0.08))
                         .allowsHitTesting(false)
-                        .frame(width: 60, height: 60)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .aspectRatio(1, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     if look.origin == .lightroom {
                         Text("LR").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
                             .padding(.horizontal, 4).padding(.vertical, 2)
@@ -353,11 +676,11 @@ private struct LookChip: View {
                     }
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(.white, lineWidth: on ? 2.5 : 0)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.yellow, lineWidth: on ? 2.5 : 0)
                 }
-                Text(look.name).font(K.sans(11, bold: on)).foregroundStyle(on ? .white : .white.opacity(0.6))
-                    .lineLimit(1).frame(maxWidth: 72)
+                Text(look.name).font(K.sans(11, bold: on)).foregroundStyle(on ? .yellow : .white.opacity(0.7))
+                    .lineLimit(1)
             }
         }
         .accessibilityLabel(look.name)

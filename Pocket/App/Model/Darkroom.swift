@@ -5,6 +5,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import PocketKit
 import UIKit
+import Vision
 
 /// Pocket Camera's darkroom: a look on an image (its colour table, made
 /// once per look, then clarity, vignette and grain), and for a finished
@@ -17,6 +18,79 @@ final class Darkroom: @unchecked Sendable {
         var grain: Bool
         var date: Bool
         var frame: Bool
+        var aspect: Aspect = .standard
+        /// Portrait: the background blurred as at this f-number; nil for a plain photo.
+        var aperture: Double?
+    }
+
+    /// The shape of the picture, as the long side over the short.
+    enum Aspect: String, CaseIterable, Sendable {
+        case standard = "4:3", square = "1:1", wide = "16:9"
+
+        /// Width over height, held upright.
+        var upright: CGFloat {
+            switch self {
+            case .standard: 3 / 4
+            case .square: 1
+            case .wide: 9 / 16
+            }
+        }
+
+        var next: Aspect { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % Self.allCases.count] }
+    }
+
+    // MARK: Portrait
+
+    /// How far the background blurs at `aperture`, for a picture whose short side is `short`.
+    static func blurRadius(aperture: Double, short: CGFloat) -> CGFloat {
+        short * 0.022 * CGFloat(1.4 / max(1.4, aperture))
+    }
+
+    /// The background (where `people` is dark) blurred, the people kept sharp.
+    func portrait(_ image: CIImage, people: CIImage, aperture: Double) -> CIImage {
+        let extent = image.extent
+        let short = min(extent.width, extent.height)
+        let radius = Self.blurRadius(aperture: aperture, short: short)
+        guard radius > 0.5 else { return image }
+        // The mask, its edge softened, white where the blur goes.
+        let background = people
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: short * 0.004])
+            .cropped(to: extent)
+            .applyingFilter("CIColorInvert")
+        return image.clampedToExtent()
+            .applyingFilter("CIMaskedVariableBlur", parameters: ["inputMask": background.clampedToExtent(),
+                                                                kCIInputRadiusKey: radius])
+            .cropped(to: extent)
+    }
+
+    /// The people in a finished shot, as a mask its size (best quality).
+    func people(in image: CIImage) -> CIImage? {
+        let request = VNGeneratePersonSegmentationRequest()
+        request.qualityLevel = .accurate
+        request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        let handler = VNImageRequestHandler(ciImage: image, options: [:])
+        guard (try? handler.perform([request])) != nil, let buffer = request.results?.first?.pixelBuffer else { return nil }
+        let mask = CIImage(cvPixelBuffer: buffer)
+        return mask.transformed(by: CGAffineTransform(scaleX: image.extent.width / mask.extent.width,
+                                                      y: image.extent.height / mask.extent.height))
+            .transformed(by: CGAffineTransform(translationX: image.extent.minX, y: image.extent.minY))
+    }
+
+    /// The middle of `image` in `aspect`, the long side kept (16:9 trims the short side, as the iPhone does).
+    func crop(_ image: CIImage, to aspect: Aspect) -> CIImage {
+        let extent = image.extent
+        guard aspect != .standard else { return image }
+        let long = max(extent.width, extent.height), short = min(extent.width, extent.height)
+        let size: CGSize
+        switch aspect {
+        case .square: size = CGSize(width: short, height: short)
+        case .wide:
+            let trimmed = long * 9 / 16
+            size = extent.width >= extent.height ? CGSize(width: long, height: trimmed) : CGSize(width: trimmed, height: long)
+        case .standard: size = extent.size
+        }
+        let rect = CGRect(x: extent.midX - size.width / 2, y: extent.midY - size.height / 2, width: size.width, height: size.height).integral
+        return image.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
     }
 
     let context = CIContext(options: [.cacheIntermediates: false])
@@ -107,6 +181,10 @@ final class Darkroom: @unchecked Sendable {
     func finish(_ data: Data, look: PocketCameraLook, extras: Extras, at date: Date) -> Data? {
         guard var image = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
         image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+        image = crop(image, to: extras.aspect)
+        if let aperture = extras.aperture, let people = people(in: image) {
+            image = portrait(image, people: people, aperture: aperture)
+        }
         image = develop(image, look: look, grain: extras.grain, seed: Int(date.timeIntervalSince1970))
         if extras.date, let stamp = stamp(date, short: min(image.extent.width, image.extent.height)) {
             let margin = min(image.extent.width, image.extent.height) * 0.05
