@@ -308,6 +308,14 @@ enum PocketDemo {
             return .favorited(path: path, on: on)
         case .looks:
             return .looks(PocketLookShelf(presets: [], shots: home + "/Pictures/Pocket Camera"))
+        case .ask(let ask):
+            switch ask.kind {
+            case .shot:
+                return .answer(PocketAnswer(tip: "Step left so the window light falls across the face, and keep the horizon on the lower third.",
+                                            look: ask.looks.dropFirst().first, exposure: -1.0 / 3))
+            case .caption:
+                return .answer(PocketAnswer(title: "Morning light by the window", caption: "Soft light through the glass and a quiet start to the day."))
+            }
         case .download, .deliver, .cancel:
             return .failed("Not in the demo.")
         }

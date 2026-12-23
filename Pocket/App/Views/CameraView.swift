@@ -107,6 +107,15 @@ struct CameraView: View {
             .disabled(!camera.flashAvailable)
             .accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
             Spacer()
+            Button { camera.suggest(model) } label: {
+                Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(camera.suggestion == nil ? Color.white : Color.yellow)
+                    .frame(width: 36, height: 36)
+                    .symbolEffect(.pulse, isActive: camera.suggestion == .asking)
+            }
+            .disabled(camera.status != .running)
+            .accessibilityLabel("Ask GPT how to shoot this")
+            Spacer()
             Button { showingLooks = true; Haptics.select() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "square.stack.3d.down.right.fill").font(.system(size: 12, weight: .bold))
@@ -193,6 +202,15 @@ struct CameraView: View {
         }
         .overlay { centre(camera) }
         .overlay(alignment: .bottom) { bottomControls(camera) }
+        .overlay(alignment: .top) {
+            if let suggestion = camera.suggestion {
+                SuggestionCard(suggestion: suggestion, use: camera.useSuggestion, close: camera.dismissSuggestion)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 46)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.spring, value: camera.suggestion)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Viewfinder, \(camera.look.name)")
     }
@@ -1024,5 +1042,72 @@ private struct VolumeShutter: UIViewRepresentable {
     @MainActor
     final class Coordinator {
         var action: @MainActor () -> Void = {}
+    }
+}
+
+// MARK: - GPT's read of the scene
+
+/// The answer to the sparkle: a tip, and a button that takes the look and
+/// exposure GPT picked. Asked through the Mac, on that tap only.
+struct SuggestionCard: View {
+    let suggestion: CameraModel.Suggestion
+    let use: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "sparkles").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.yellow)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 10) {
+                switch suggestion {
+                case .asking:
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).tint(.white)
+                        Text("Looking at the scene…").font(K.sans(14)).foregroundStyle(.white.opacity(0.8))
+                    }
+                case .tip(let answer):
+                    if let tip = answer.tip {
+                        Text(tip).font(K.sans(14)).foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let label = Self.useLabel(answer) {
+                        Button(action: use) {
+                            Text(label).font(K.sans(13, bold: true)).foregroundStyle(.black)
+                                .padding(.horizontal, 12).frame(height: 30)
+                                .background(Color.yellow, in: Capsule())
+                        }
+                        .accessibilityLabel(label)
+                    }
+                case .failed(let line):
+                    Text(line).font(K.sans(13)).foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 26, height: 26).background(.white.opacity(0.12), in: Circle())
+            }
+            .accessibilityLabel("Close the tip")
+        }
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// "Use Classic Chrome · −⅓ EV", from what GPT picked; nil when it picked nothing to change.
+    static func useLabel(_ answer: PocketAnswer) -> String? {
+        var parts: [String] = []
+        if let look = answer.look { parts.append(look) }
+        if let stops = answer.exposure, stops != 0 { parts.append(Self.stops(stops) + " EV") }
+        return parts.isEmpty ? nil : "Use " + parts.joined(separator: " · ")
+    }
+
+    static func stops(_ value: Double) -> String {
+        let thirds = Int((value * 3).rounded())
+        let sign = thirds < 0 ? "\u{2212}" : "+"
+        let whole = abs(thirds) / 3, rest = abs(thirds) % 3
+        let fraction = rest == 0 ? "" : rest == 1 ? "\u{2153}" : "\u{2154}"
+        return sign + (whole == 0 && !fraction.isEmpty ? "" : "\(whole)") + fraction
     }
 }

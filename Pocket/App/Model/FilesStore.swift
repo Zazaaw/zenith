@@ -76,7 +76,8 @@ final class FilesStore {
 
     /// Sends a Files request and waits for its first answer; nil on timeout
     /// or when Pocket isn't connected.
-    func ask(_ request: PocketFilesRequest, model: PocketModel) async -> PocketFilesReply.Body? {
+    func ask(_ request: PocketFilesRequest, model: PocketModel,
+             timeout: TimeInterval = answerTimeout) async -> PocketFilesReply.Body? {
         if PocketDemo.isOn { return await PocketDemo.answer(request) }
         guard let link = model.pocketLink, model.link == .live else {
             problem = "Pocket isn't connected to your Mac right now."
@@ -91,7 +92,7 @@ final class FilesStore {
         return await withCheckedContinuation { continuation in
             waiting[id] = continuation
             Task {
-                try? await Task.sleep(for: .seconds(Self.answerTimeout))
+                try? await Task.sleep(for: .seconds(timeout))
                 if let pending = waiting.removeValue(forKey: id) {
                     problem = PocketPresentation.noAnswer
                     pending.resume(returning: nil)

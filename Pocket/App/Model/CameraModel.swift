@@ -3,6 +3,7 @@
 
 @preconcurrency import AVFoundation
 import CoreImage
+import ImageIO
 import Observation
 import Photos
 import PocketKit
@@ -81,6 +82,15 @@ final class CameraModel {
     private(set) var shotsFolder: String?
     private(set) var askingMac = false
 
+    /// GPT's read of the live frame, asked through the Mac on a tap.
+    enum Suggestion: Equatable {
+        case asking
+        case tip(PocketAnswer)
+        case failed(String)
+    }
+    private(set) var suggestion: Suggestion?
+    @ObservationIgnored private var suggestionTask: Task<Void, Never>?
+
     private let defaults = UserDefaults.standard
     private var sceneWatch: (any NSObjectProtocol)?
 
@@ -148,6 +158,7 @@ final class CameraModel {
     func stop() {
         histogramTask?.cancel()
         histogramTask = nil
+        dismissSuggestion()
         cancelCountdown()
         macro = false
         if let sceneWatch { NotificationCenter.default.removeObserver(sceneWatch) }
@@ -395,6 +406,69 @@ final class CameraModel {
     func setKeepInPhotos(_ on: Bool) {
         keepInPhotos = on
         defaults.set(on, forKey: Keys.photos)
+    }
+
+    // MARK: Asking GPT
+
+    /// GPT waits on the Mac and then on OpenAI, so this waits longer than Files.
+    static let gptTimeout: TimeInterval = 60
+
+    /// Sends the live frame, small, to the Mac to put to GPT: a tip for
+    /// this scene, one of the camera's looks, and an exposure. Only on a tap.
+    func suggest(_ model: PocketModel) {
+        if suggestion == .asking { return }
+        guard let frame = engine.frame else { return }
+        Haptics.select()
+        suggestion = .asking
+        let names = looks.map(\.name)
+        suggestionTask?.cancel()
+        suggestionTask = Task { [weak self] in
+            let jpeg = await Task.detached(priority: .userInitiated) { Self.askable(frame) }.value
+            guard let self, !Task.isCancelled else { return }
+            guard let jpeg else { self.suggestion = .failed("Pocket couldn't read the frame."); return }
+            let body = await FilesStore.shared.ask(.ask(PocketAsk(kind: .shot, jpeg: jpeg, looks: names)),
+                                                   model: model, timeout: Self.gptTimeout)
+            guard !Task.isCancelled, self.suggestion == .asking else { return }
+            switch body {
+            case .answer(let answer)?:
+                self.suggestion = .tip(answer)
+                Haptics.success()
+            case .failed(let line)?:
+                self.suggestion = .failed(line)
+            default:
+                self.suggestion = .failed(FilesStore.shared.problem ?? PocketPresentation.noAnswer)
+            }
+        }
+    }
+
+    /// Takes the suggested look and exposure.
+    func useSuggestion() {
+        guard case .tip(let answer) = suggestion else { return }
+        if let name = answer.look, let look = looks.first(where: { $0.name == name }) { choose(look) }
+        if let stops = answer.exposure { setBias(Float(stops)) }
+        suggestion = nil
+    }
+
+    func dismissSuggestion() {
+        suggestionTask?.cancel()
+        suggestion = nil
+    }
+
+    /// A picture small enough to ask about: the long edge at
+    /// `PocketAsk.pixels`, a JPEG under `PocketAsk.maxBytes`.
+    nonisolated static func askable(_ image: CIImage) -> Data? {
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0, extent.width.isFinite else { return nil }
+        let scale = min(1, PocketAsk.pixels / max(extent.width, extent.height))
+        let small = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        for quality in [0.7, 0.55, 0.4, 0.3] {
+            let options = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): quality]
+            if let data = Darkroom.shared.context.jpegRepresentation(of: small, colorSpace: space, options: options),
+               data.count <= PocketAsk.maxBytes { return data }
+        }
+        return nil
     }
 
     // MARK: Looks from Lightroom
