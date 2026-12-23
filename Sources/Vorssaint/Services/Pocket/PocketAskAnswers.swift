@@ -14,8 +14,8 @@ enum PocketAskAnswers {
         }
         let looks = Array(ask.looks.prefix(60))
         let language = ZenithGPTSupport.Language.current()
-        let instructions = PocketAskFormat.instructions(ask.kind, looks: looks, language: language.name)
-        let text = ask.kind == .shot ? "The live frame." : "The photo."
+        let instructions = PocketAskFormat.instructions(ask.kind, looks: looks, language: language.name, aspect: ask.aspect)
+        let text = ask.kind == .shot ? "The viewfinder now." : "The photo."
         ZenithGPT.ask(instructions: instructions, text: text, jpeg: ask.jpeg, json: true) { result in
             switch result {
             case .success(let reply):

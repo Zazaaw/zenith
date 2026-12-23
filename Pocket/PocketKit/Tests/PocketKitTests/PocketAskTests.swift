@@ -48,10 +48,20 @@ struct PocketAskTests {
         #expect(PocketAskFormat.fileName(String(repeating: "a", count: 90)).count == 60)
     }
 
-    @Test func instructionsNameTheLooksAndLanguage() {
-        let text = PocketAskFormat.instructions(.shot, looks: looks, language: "Indonesian")
-        #expect(text.contains("\"Velvia\""))
-        #expect(text.contains("Indonesian"))
+    @Test func instructionsNameTheLooksShapeAndLanguage() {
+        let shot = PocketAskFormat.instructions(.shot, looks: looks, language: "Indonesian", aspect: 0.75)
+        #expect(shot.contains("\"Velvia\""))
+        #expect(shot.contains("0.750"))
+        #expect(PocketAskFormat.instructions(.caption, looks: [], language: "Indonesian").contains("Indonesian"))
+    }
+
+    @Test func readsTheCrop() {
+        let answer = PocketAskFormat.parse(#"{"crop": [0.1, 0.2, 0.6, 0.6], "look": "Velvia", "exposure": 0}"#,
+                                           kind: .shot, looks: looks)
+        #expect(answer?.crop == PocketBox(CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.6)))
+        let percent = PocketAskFormat.parse(#"{"crop": {"x": 10, "y": 0, "width": 95, "height": 50}}"#, kind: .shot, looks: [])
+        #expect(percent?.crop?.width == 0.9) // kept inside the image
+        #expect(PocketAskFormat.parse(#"{"crop": [0, 0, 0.01, 1]}"#, kind: .shot, looks: []) == nil)
     }
 
     @Test func roundTripsThroughTheRequest() throws {

@@ -21,9 +21,11 @@ public struct PocketAsk: Codable, Hashable, Sendable {
     public var jpeg: Data
     /// The camera's looks by name, so a suggestion picks one it has.
     public var looks: [String]
+    /// `.shot`: the viewfinder's shape (width / height); the JPEG is exactly what it shows.
+    public var aspect: Double?
 
-    public init(kind: Kind, jpeg: Data, looks: [String] = []) {
-        self.kind = kind; self.jpeg = jpeg; self.looks = looks
+    public init(kind: Kind, jpeg: Data, looks: [String] = [], aspect: Double? = nil) {
+        self.kind = kind; self.jpeg = jpeg; self.looks = looks; self.aspect = aspect
     }
 
     /// The picture stays under this: it rides inside a sealed relay message.
@@ -34,8 +36,10 @@ public struct PocketAsk: Codable, Hashable, Sendable {
 
 /// What GPT said, in the fields the phone shows.
 public struct PocketAnswer: Codable, Hashable, Sendable {
-    /// `.shot`: one or two sentences on composition and light.
+    /// `.shot`: one or two sentences on composition and light (older Macs).
     public var tip: String?
+    /// `.shot`: the best picture inside the view, normalized from the top left.
+    public var crop: PocketBox?
     /// `.shot`: one of the asked looks, by name as the phone sent it.
     public var look: String?
     /// `.shot`: exposure compensation in stops, -2…2.
@@ -45,13 +49,15 @@ public struct PocketAnswer: Codable, Hashable, Sendable {
     /// `.caption`: one sentence about the photo.
     public var caption: String?
 
-    public init(tip: String? = nil, look: String? = nil, exposure: Double? = nil,
+    public init(tip: String? = nil, crop: PocketBox? = nil, look: String? = nil, exposure: Double? = nil,
                 title: String? = nil, caption: String? = nil) {
-        self.tip = tip; self.look = look; self.exposure = exposure
+        self.tip = tip; self.crop = crop; self.look = look; self.exposure = exposure
         self.title = title; self.caption = caption
     }
 
-    public var isEmpty: Bool { tip == nil && look == nil && exposure == nil && title == nil && caption == nil }
+    public var isEmpty: Bool {
+        tip == nil && crop == nil && look == nil && exposure == nil && title == nil && caption == nil
+    }
 }
 
 // MARK: Prompts and replies
@@ -59,18 +65,21 @@ public struct PocketAnswer: Codable, Hashable, Sendable {
 public enum PocketAskFormat {
     /// The instructions for one kind, answering in `language` (an English
     /// name such as "Indonesian").
-    public static func instructions(_ kind: PocketAsk.Kind, looks: [String], language: String) -> String {
+    public static func instructions(_ kind: PocketAsk.Kind, looks: [String], language: String,
+                                    aspect: Double? = nil) -> String {
         switch kind {
         case .shot:
             let names = looks.isEmpty ? "(none)" : looks.map { "\"\($0)\"" }.joined(separator: ", ")
+            let shape = aspect.map { String(format: "%.3f", $0) } ?? "the image's"
             return """
-            You coach photography. The image is the live frame of an iPhone camera, before the shot. \
-            Reply with JSON only, no prose: {"tip": string, "look": string, "exposure": number}.
-            tip: at most two short sentences about this exact scene, concrete and doable now: where to step, \
-            what to put on a third, what to wait for, where the light is. No greetings, no praise.
+            You compose photographs. The image is exactly what an iPhone camera's viewfinder shows now, before the shot. \
+            Reply with JSON only, no prose: {"crop": [x, y, width, height], "look": string, "exposure": number}.
+            crop: the best picture inside this view, as fractions of the image from its top left corner (0 to 1). \
+            The same shape as the image (width / height of the crop in pixels = \(shape)); width and height from 0.4 to 1. \
+            Use the rule of thirds, headroom and lead room, clean edges, and leave out distractions at the borders. \
+            Use [0, 0, 1, 1] when the whole view is already the best picture.
             look: exactly one name from this list, the one that suits the scene: \(names). Empty string if the list is empty.
             exposure: exposure compensation in stops from -2 to 2, 0 when the exposure is fine.
-            Write tip in \(language).
             """
         case .caption:
             return """
@@ -100,6 +109,7 @@ public enum PocketAskFormat {
         switch kind {
         case .shot:
             answer.tip = text("tip", limit: 280)
+            answer.crop = box(object["crop"])
             answer.look = text("look", limit: 80).flatMap { match($0, in: looks) }
             if let number = (object["exposure"] as? NSNumber)?.doubleValue ?? (object["exposure"] as? String).flatMap(Double.init),
                number.isFinite {
@@ -111,6 +121,26 @@ public enum PocketAskFormat {
             answer.caption = text("caption", limit: 200)
         }
         return answer.isEmpty ? nil : answer
+    }
+
+    /// `[x, y, width, height]` (or an object with those keys) as fractions,
+    /// kept inside the image; nil when it isn't four numbers or is tiny.
+    static func box(_ value: Any?) -> PocketBox? {
+        var numbers: [Double]
+        if let list = value as? [Any] {
+            numbers = list.compactMap { ($0 as? NSNumber)?.doubleValue }
+        } else if let object = value as? [String: Any] {
+            numbers = ["x", "y", "width", "height"].compactMap { (object[$0] as? NSNumber)?.doubleValue }
+        } else {
+            return nil
+        }
+        guard numbers.count == 4, numbers.allSatisfy(\.isFinite) else { return nil }
+        // Some answers come in percent.
+        if numbers.contains(where: { $0 > 1.5 }) { numbers = numbers.map { $0 / 100 } }
+        let x = min(max(numbers[0], 0), 1), y = min(max(numbers[1], 0), 1)
+        let width = min(max(numbers[2], 0), 1 - x), height = min(max(numbers[3], 0), 1 - y)
+        guard width >= 0.1, height >= 0.1 else { return nil }
+        return PocketBox(CGRect(x: x, y: y, width: width, height: height))
     }
 
     /// A look's name as the phone has it: exact first, then ignoring case
