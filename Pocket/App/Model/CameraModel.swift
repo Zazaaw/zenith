@@ -40,6 +40,15 @@ final class CameraModel {
     private(set) var countdown: Int?
     private(set) var macro = false
     private(set) var front = false
+    /// How strongly each look is laid on (0…2), by look id; 1 when not set.
+    private(set) var strengths: [String: Double]
+    /// The live histogram (brightness, 64 steps, the tallest 1), while it's on.
+    private(set) var showHistogram: Bool
+    private(set) var histogram: [Float] = []
+    private var histogramTask: Task<Void, Never>?
+    /// Counts shots as they land in the gallery (the thumbnail flies in), and the last one's name for the Mac.
+    private(set) var shotCount = 0
+    private(set) var landing: String?
     private var countdownTask: Task<Void, Never>?
 
     private(set) var looks: [PocketCameraLook]
@@ -77,9 +86,12 @@ final class CameraModel {
         aperture = defaults.object(forKey: Keys.aperture) as? Double ?? 2.8
         aspect = Darkroom.Aspect(rawValue: defaults.string(forKey: Keys.aspect) ?? "") ?? .standard
         timer = defaults.integer(forKey: Keys.timer)
+        strengths = defaults.dictionary(forKey: Keys.strengths) as? [String: Double] ?? [:]
+        showHistogram = defaults.bool(forKey: Keys.histogram)
         lookID = defaults.string(forKey: Keys.look) ?? PocketCameraLook.natural.id
         extras = Darkroom.Extras(grain: defaults.object(forKey: Keys.grain) as? Bool ?? true,
-                                 date: defaults.bool(forKey: Keys.date), frame: defaults.bool(forKey: Keys.frame))
+                                 date: defaults.bool(forKey: Keys.date), frame: defaults.bool(forKey: Keys.frame),
+                                 info: defaults.bool(forKey: Keys.info))
         raw = defaults.bool(forKey: Keys.raw)
         keepInPhotos = defaults.object(forKey: Keys.photos) as? Bool ?? true
         if !looks.contains(where: { $0.id == lookID }) { lookID = PocketCameraLook.natural.id }
@@ -91,6 +103,7 @@ final class CameraModel {
         static let look = "camera.look", grain = "camera.grain", date = "camera.date", frame = "camera.frame"
         static let raw = "camera.raw", photos = "camera.photos", grid = "camera.grid", order = "camera.order"
         static let mode = "camera.mode", aperture = "camera.aperture", aspect = "camera.aspect", timer = "camera.timer"
+        static let strengths = "camera.strengths", histogram = "camera.histogram", info = "camera.info"
     }
 
     var look: PocketCameraLook { looks.first { $0.id == lookID } ?? .natural }
@@ -109,6 +122,8 @@ final class CameraModel {
         bias = 0
         focusPoint = nil
         engine.findPeople(mode == .portrait)
+        if showHistogram { watchHistogram() }
+        if let last = ShotLibrary.shared.shots.first { lastShot = ShotLibrary.shared.thumbnail(last) }
         engine.start { result in
             Task { @MainActor in CameraModel.shared.started(result) }
         }
@@ -121,6 +136,8 @@ final class CameraModel {
     }
 
     func stop() {
+        histogramTask?.cancel()
+        histogramTask = nil
         cancelCountdown()
         macro = false
         if let sceneWatch { NotificationCenter.default.removeObserver(sceneWatch) }
@@ -208,6 +225,40 @@ final class CameraModel {
         Haptics.select()
     }
 
+    /// How strongly the look in use is laid on.
+    var strength: Double { strengths[lookID] ?? 1 }
+
+    func setStrength(_ value: Double) {
+        let stepped = (min(2, max(0, value)) * 20).rounded() / 20
+        guard stepped != strength else { return }
+        if stepped == 1 || stepped == 0 || stepped == 2 { Haptics.select() }
+        strengths[lookID] = stepped == 1 ? nil : stepped
+        defaults.set(strengths, forKey: Keys.strengths)
+    }
+
+    func setHistogram(_ on: Bool) {
+        showHistogram = on
+        defaults.set(on, forKey: Keys.histogram)
+        if on { watchHistogram() } else { histogramTask?.cancel(); histogramTask = nil; histogram = [] }
+        Haptics.select()
+    }
+
+    /// Four times a second, how bright the picture is, step by step.
+    private func watchHistogram() {
+        histogramTask?.cancel()
+        histogramTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, let frame = self.engine.frame else { continue }
+                let look = self.look, strength = self.strength
+                let bins = await Task.detached(priority: .utility) {
+                    Darkroom.shared.histogram(frame, look: look, strength: strength)
+                }.value
+                if !Task.isCancelled { self.histogram = bins }
+            }
+        }
+    }
+
     func setTimer(_ seconds: Int) {
         timer = seconds
         defaults.set(seconds, forKey: Keys.timer)
@@ -293,6 +344,7 @@ final class CameraModel {
         defaults.set(extras.grain, forKey: Keys.grain)
         defaults.set(extras.date, forKey: Keys.date)
         defaults.set(extras.frame, forKey: Keys.frame)
+        defaults.set(extras.info, forKey: Keys.info)
         Haptics.select()
     }
 
@@ -411,6 +463,7 @@ final class CameraModel {
         var chosen = self.extras
         chosen.aspect = aspect
         chosen.aperture = mode == .portrait ? aperture : nil
+        chosen.strength = strength
         let look = self.look, extras = chosen, raw = self.raw && rawAvailable
         engine.capture(flash: flash && flashAvailable, raw: raw, angle: angle) { captured in
             Task { @MainActor in await CameraModel.shared.develop(captured, look: look, extras: extras, model: model) }
@@ -422,21 +475,58 @@ final class CameraModel {
         defer { developing -= 1 }
         guard let captured else { return model.show("The camera couldn't take that one. Try again.", ok: false) }
         let date = Date()
+        let info = ShotInfo(photo: captured.processed)
         let jpeg = await Task.detached(priority: .userInitiated) {
-            Darkroom.shared.finish(captured.processed, look: look, extras: extras, at: date)
+            Darkroom.shared.finish(captured.processed, look: look, extras: extras, at: date, info: info)
         }.value
         guard let jpeg else { return model.show("Pocket couldn't develop that shot.", ok: false) }
-        lastShot = UIImage(data: jpeg).flatMap { $0.preparingThumbnail(of: CGSize(width: 160, height: 160)) }
         let name = Self.name(date)
+        let shot = ShotLibrary.Shot(id: name, date: date, look: look, extras: extras, info: info, hasRaw: captured.raw != nil)
+        await ShotLibrary.shared.add(shot, original: captured.processed, photo: jpeg)
+        lastShot = ShotLibrary.shared.thumbnail(shot)
+        shotCount += 1
+        landing = PocketFiles.safeName(name + ".jpg")
         let kept = keepInPhotos ? await Self.saveToPhotos(jpeg) : false
         if shotsFolder == nil { await askMac(model) }
-        // In Photos already: the copy here is only for the trip. Otherwise it stays in Files › Pocket › Shots.
+        // The gallery keeps it; this copy is only for the trip.
+        _ = kept
         if let file = Self.write(jpeg, name: name + ".jpg") {
-            FilesStore.shared.upload(file, name: name + ".jpg", to: shotsFolder, temporary: kept, model: model)
+            FilesStore.shared.upload(file, name: name + ".jpg", to: shotsFolder, temporary: true, model: model)
         }
         if let rawData = captured.raw, let file = Self.write(rawData, name: name + ".dng") {
             FilesStore.shared.upload(file, name: name + ".dng", to: shotsFolder, temporary: false, model: model)
         }
+    }
+
+    /// A shot from the gallery, developed again (another look, an edit) and sent to the Mac again.
+    func redevelop(_ shot: ShotLibrary.Shot, look: PocketCameraLook, extras: Darkroom.Extras, model: PocketModel) async -> Bool {
+        guard let original = ShotLibrary.shared.originalData(shot) else { return false }
+        let jpeg = await Task.detached(priority: .userInitiated) {
+            Darkroom.shared.finish(original, look: look, extras: extras, at: shot.date, info: shot.info)
+        }.value
+        guard let jpeg else { return false }
+        var updated = shot
+        updated.look = look
+        updated.extras = extras
+        await ShotLibrary.shared.replace(updated, photo: jpeg)
+        if shot.id == ShotLibrary.shared.shots.first?.id { lastShot = ShotLibrary.shared.thumbnail(updated) }
+        if keepInPhotos { _ = await Self.saveToPhotos(jpeg) }
+        if shotsFolder == nil { await askMac(model) }
+        if let file = Self.write(jpeg, name: shot.id + ".jpg") {
+            FilesStore.shared.upload(file, name: shot.id + ".jpg", to: shotsFolder, temporary: true, model: model)
+        }
+        return true
+    }
+
+    /// Edits kept as a look of their own, next to the Lightroom ones.
+    func saveAsLook(_ look: PocketCameraLook, name: String) {
+        var made = look
+        made.id = "made-" + UUID().uuidString
+        made.name = name
+        made.origin = .lightroom
+        imported.append(made)
+        saveImported()
+        Haptics.success()
     }
 
     private static func name(_ date: Date) -> String {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Satu Visual
 
+import AVKit
 import CoreMotion
 import PocketKit
 import SwiftUI
@@ -25,6 +26,11 @@ struct CameraView: View {
     @State private var dragStartBias: Float = 0
     /// The look's name, big for a moment after it changes.
     @State private var lookToast = false
+    @State private var showingGallery = false
+    /// The last shot reached the Mac (true) or couldn't (false), for a moment.
+    @State private var landedBadge: Bool?
+    /// Held on the viewfinder: the picture without the look, to compare.
+    @GestureState private var comparing = false
     private var camera: CameraModel { CameraModel.shared }
 
     enum Ruler { case exposure, aperture }
@@ -42,8 +48,11 @@ struct CameraView: View {
                 .padding(.bottom, 6)
         }
         .background(Color.black.ignoresSafeArea())
+        // The volume buttons take the photo, as in the iPhone's camera.
+        .background(VolumeShutter { if camera.status == .running, !showingGallery { camera.shutter(model) } })
         .environment(\.colorScheme, .dark)
         .statusBarHidden(false)
+        .fullScreenCover(isPresented: $showingGallery) { GalleryView().environment(model) }
         .onAppear { camera.start() }
         .onDisappear { camera.stop() }
         .onChange(of: phase) { _, phase in
@@ -68,7 +77,7 @@ struct CameraView: View {
         }
         .sheet(isPresented: $showingOptions) {
             OptionsPanel(openSettings: { showingOptions = false; settings = true })
-                .presentationDetents([.height(440)])
+                .presentationDetents([.height(530)])
                 .presentationBackground(.ultraThinMaterial)
                 .presentationCornerRadius(34)
         }
@@ -152,8 +161,10 @@ struct CameraView: View {
             case .unavailable:
                 note("This iPhone has no camera Pocket can use.", action: nil, perform: {})
             default:
-                CameraPreview(engine: camera.engine, look: camera.look, grain: camera.extras.grain,
-                              aperture: camera.mode == .portrait ? camera.aperture : nil)
+                CameraPreview(engine: camera.engine, look: comparing ? .natural : camera.look,
+                              grain: camera.extras.grain && !comparing,
+                              aperture: camera.mode == .portrait ? camera.aperture : nil,
+                              strength: camera.strength)
                     .overlay { touches(camera) }
                     .overlay { if camera.grid { GridGuide() } }
                     .overlay { FocusMark(point: camera.focusPoint, count: camera.focusCount, bias: camera.bias) }
@@ -168,6 +179,16 @@ struct CameraView: View {
         .aspectRatio(3 / 4, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(alignment: .top) { topBadges(camera) }
+        .overlay(alignment: .topLeading) {
+            if camera.showHistogram, !camera.histogram.isEmpty {
+                Histogram(values: camera.histogram)
+                    .frame(width: 84, height: 40)
+                    .padding(8)
+                    .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(10)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay { centre(camera) }
         .overlay(alignment: .bottom) { bottomControls(camera) }
         .accessibilityElement(children: .contain)
@@ -195,6 +216,11 @@ struct CameraView: View {
                         }
                         dragAxis = nil
                     })
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.35)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .updating($comparing) { value, state, _ in
+                        if case .second(true, _) = value { state = true }
+                    })
                 .simultaneousGesture(SpatialTapGesture().onEnded { value in
                     guard geometry.size.width > 0, geometry.size.height > 0 else { return }
                     if ruler != nil { withAnimation(Motion.spring) { ruler = nil } }
@@ -207,6 +233,11 @@ struct CameraView: View {
     /// Portrait's label, macro, the timer: small and yellow along the top, as the iPhone does.
     private func topBadges(_ camera: CameraModel) -> some View {
         HStack(spacing: 8) {
+            if comparing {
+                badge("ORIGINAL", symbol: "eye")
+            } else if let landedBadge {
+                badge(landedBadge ? "ON YOUR MAC" : "NOT SENT", symbol: landedBadge ? "checkmark" : "exclamationmark.triangle.fill")
+            }
             if camera.mode == .portrait {
                 badge("PORTRAIT", symbol: "person.crop.circle")
             }
@@ -221,7 +252,28 @@ struct CameraView: View {
         .animation(Motion.spring, value: camera.mode)
         .animation(Motion.spring, value: camera.macro)
         .animation(Motion.spring, value: camera.timer)
+        .animation(Motion.spring, value: comparing)
+        .animation(Motion.spring, value: landedBadge)
         .allowsHitTesting(false)
+        .onChange(of: landed(camera)?.ok) { _, ok in
+            if let ok { landedBadge = ok }
+        }
+        .task(id: landedBadge) {
+            guard landedBadge != nil else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            landedBadge = nil
+        }
+    }
+
+    /// The last shot's trip to the Mac, for a few seconds after it ends.
+    private func landed(_ camera: CameraModel) -> (ok: Bool, at: Date)? {
+        guard let name = camera.landing,
+              let transfer = FilesStore.shared.transfers.first(where: { $0.name == name && $0.direction == .toMac }) else { return nil }
+        switch transfer.phase {
+        case .done: return (true, .now)
+        case .failed: return (false, .now)
+        default: return nil
+        }
     }
 
     private func badge(_ title: String, symbol: String) -> some View {
@@ -421,20 +473,31 @@ struct CameraView: View {
 
     private func modeRow(_ camera: CameraModel) -> some View {
         HStack {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LinearGradient(colors: [K.purple, Color.pink.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                if let last = camera.lastShot {
-                    Image(uiImage: last).resizable().scaledToFill()
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Button { showingGallery = true } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.08))
+                    if let last = camera.lastShot {
+                        // Each new shot flies down into the corner.
+                        Image(uiImage: last).resizable().scaledToFill()
+                            .frame(width: 50, height: 50)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .id(camera.shotCount)
+                            .transition(.asymmetric(insertion: .offset(x: 110, y: -330).combined(with: .scale(scale: 4)),
+                                                    removal: .opacity))
+                    } else {
+                        Image(systemName: "photo.stack").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                    }
+                    if camera.developing > 0 {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.35))
+                        ProgressView().tint(.white)
+                    }
                 }
-                if camera.developing > 0 {
-                    ProgressView().tint(.white)
-                }
+                .frame(width: 50, height: 50)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.2), lineWidth: 1))
+                .animation(.spring(response: 0.55, dampingFraction: 0.8), value: camera.shotCount)
             }
-            .frame(width: 50, height: 50)
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.2), lineWidth: 1))
-            .accessibilityLabel(camera.developing > 0 ? "Developing" : "Last shot")
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(camera.developing > 0 ? "Developing" : "Gallery")
             .frame(maxWidth: .infinity)
 
             HStack(spacing: 2) {
@@ -491,10 +554,23 @@ private struct LooksPanel: View {
                 }
                 .accessibilityLabel("Add a Lightroom look")
             }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("STRENGTH").font(.system(size: 10, weight: .heavy)).tracking(1).foregroundStyle(.white.opacity(0.5))
+                    Spacer()
+                    if camera.strength != 1 {
+                        Button("Reset") { camera.setStrength(1) }.font(K.sans(11, bold: true)).foregroundStyle(Color.yellow)
+                    }
+                }
+                CameraRuler(value: camera.strength * 100, range: 0...200, step: 5, label: { "\(camera.look.name) · \(Int($0))%" }) {
+                    camera.setStrength($0 / 100)
+                }
+            }
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
                     ForEach(camera.looks) { look in
-                        LookChip(look: look, engine: camera.engine, on: look.id == camera.lookID) {
+                        LookChip(look: look, engine: camera.engine, strength: camera.strengths[look.id] ?? 1,
+                                 on: look.id == camera.lookID) {
                             camera.choose(look)
                         }
                         .draggable(look.id) {
@@ -545,6 +621,8 @@ private struct OptionsPanel: View {
                 option("RAW", camera.raw ? "r.square.fill" : "r.square", on: camera.raw, enabled: camera.rawAvailable) {
                     camera.setRaw(!camera.raw)
                 }
+                option("INFO", "text.below.photo", on: camera.extras.info) { camera.setExtras { $0.info.toggle() } }
+                option("HISTO", "chart.bar.xaxis", on: camera.showHistogram) { camera.setHistogram(!camera.showHistogram) }
                 option("PHOTOS", camera.keepInPhotos ? "photo.on.rectangle.angled" : "photo", on: camera.keepInPhotos) {
                     camera.setKeepInPhotos(!camera.keepInPhotos)
                 }
@@ -656,6 +734,7 @@ private struct CameraRuler: View {
 private struct LookChip: View {
     let look: PocketCameraLook
     let engine: CameraEngine
+    var strength = 1.0
     let on: Bool
     let action: () -> Void
 
@@ -663,7 +742,7 @@ private struct LookChip: View {
         Button(action: action) {
             VStack(spacing: 7) {
                 ZStack(alignment: .bottomTrailing) {
-                    CameraPreview(engine: engine, look: look, grain: false, framesPerSecond: 20)
+                    CameraPreview(engine: engine, look: look, grain: false, framesPerSecond: 20, strength: strength)
                         .background(Color.white.opacity(0.08))
                         .allowsHitTesting(false)
                         .aspectRatio(1, contentMode: .fit)
@@ -794,5 +873,51 @@ private struct FocusMark: View {
             try? await Task.sleep(for: .seconds(2))
             withAnimation(.easeOut(duration: 0.4)) { dim = true }
         }
+    }
+}
+
+/// Brightness, step by step, as a soft white hill.
+private struct Histogram: View {
+    let values: [Float]
+
+    var body: some View {
+        Canvas { context, size in
+            guard values.count > 1 else { return }
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: size.height))
+            for (i, value) in values.enumerated() {
+                let x = size.width * CGFloat(i) / CGFloat(values.count - 1)
+                path.addLine(to: CGPoint(x: x, y: size.height * (1 - CGFloat(min(1, value)))))
+            }
+            path.addLine(to: CGPoint(x: size.width, y: size.height))
+            path.closeSubpath()
+            context.fill(path, with: .color(.white.opacity(0.75)))
+        }
+        .animation(.easeOut(duration: 0.2), value: values)
+    }
+}
+
+/// Takes the photo when a volume button (or the Camera Control) is pressed, while the camera is on screen.
+private struct VolumeShutter: UIViewRepresentable {
+    let action: @MainActor () -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = true
+        let interaction = AVCaptureEventInteraction { event in
+            if event.phase == .ended { context.coordinator.action() }
+        }
+        view.addInteraction(interaction)
+        context.coordinator.action = action
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { context.coordinator.action = action }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor
+    final class Coordinator {
+        var action: @MainActor () -> Void = {}
     }
 }

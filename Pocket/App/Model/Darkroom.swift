@@ -14,17 +14,21 @@ import Vision
 final class Darkroom: @unchecked Sendable {
     static let shared = Darkroom()
 
-    struct Extras: Sendable, Equatable {
+    struct Extras: Codable, Sendable, Hashable {
         var grain: Bool
         var date: Bool
         var frame: Bool
         var aspect: Aspect = .standard
         /// Portrait: the background blurred as at this f-number; nil for a plain photo.
         var aperture: Double?
+        /// The info bar: phone, lens, aperture, shutter, ISO, date and look under the photo.
+        var info = false
+        /// How strongly the look is laid on, 0…2.
+        var strength = 1.0
     }
 
     /// The shape of the picture, as the long side over the short.
-    enum Aspect: String, CaseIterable, Sendable {
+    enum Aspect: String, CaseIterable, Codable, Sendable {
         case standard = "4:3", square = "1:1", wide = "16:9"
 
         /// Width over height, held upright.
@@ -100,10 +104,13 @@ final class Darkroom: @unchecked Sendable {
     private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
     private let noise: CIImage = CIFilter.randomGenerator().outputImage ?? CIImage.empty()
 
-    private func cube(for look: PocketCameraLook) -> Data {
-        let key = look.hashValue
+    private func cube(for look: PocketCameraLook, strength: Double) -> Data {
+        var hasher = Hasher()
+        hasher.combine(look)
+        hasher.combine(strength)
+        let key = hasher.finalize()
         if let cached = lock.withLock({ cubes[key] }) { return cached }
-        let data = look.cube(size: Self.cubeSize).withUnsafeBufferPointer { Data(buffer: $0) }
+        let data = look.cube(size: Self.cubeSize, strength: strength).withUnsafeBufferPointer { Data(buffer: $0) }
         lock.withLock {
             if cubes.count > 64 { cubes.removeAll() }
             cubes[key] = data
@@ -114,16 +121,16 @@ final class Darkroom: @unchecked Sendable {
     /// The look on `image`. Grain and clarity scale with the image's short
     /// side, so a small preview and the full shot look alike. `seed` moves
     /// the grain from frame to frame.
-    func develop(_ image: CIImage, look: PocketCameraLook, grain: Bool, seed: Int = 0) -> CIImage {
+    func develop(_ image: CIImage, look: PocketCameraLook, grain: Bool, strength: Double = 1, seed: Int = 0) -> CIImage {
         let extent = image.extent
         guard !extent.isInfinite, extent.width > 1 else { return image }
         let short = min(extent.width, extent.height)
         var out = image
-        if look.hasAdjustments {
+        if look.hasAdjustments, strength > 0 {
             let table = CIFilter.colorCubeWithColorSpace()
             table.inputImage = out
             table.cubeDimension = Float(Self.cubeSize)
-            table.cubeData = cube(for: look)
+            table.cubeData = cube(for: look, strength: strength)
             table.colorSpace = Self.sRGB
             out = table.outputImage ?? out
         }
@@ -145,7 +152,7 @@ final class Darkroom: @unchecked Sendable {
             out = vignette.outputImage ?? out
         }
         if grain {
-            out = addGrain(to: out, amount: max(look.grain, 22), size: look.grainSize, short: short, seed: seed)
+            out = addGrain(to: out, amount: look.grain > 0 ? look.grain : 22, size: look.grainSize, short: short, seed: seed)
         }
         return out.cropped(to: extent)
     }
@@ -177,24 +184,42 @@ final class Darkroom: @unchecked Sendable {
     // MARK: A finished shot
 
     /// The photo the camera took, upright, through the look, with the date
-    /// stamp and frame when on; a JPEG, or nil if it can't be read.
-    func finish(_ data: Data, look: PocketCameraLook, extras: Extras, at date: Date) -> Data? {
-        guard var image = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
-        image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
-        image = crop(image, to: extras.aspect)
-        if let aperture = extras.aperture, let people = people(in: image) {
+    /// stamp, frame and info bar when on; a JPEG, or nil if it can't be read.
+    func finish(_ data: Data, look: PocketCameraLook, extras: Extras, at date: Date, info: ShotInfo? = nil) -> Data? {
+        guard let image = upright(data) else { return nil }
+        let out = finish(crop(image, to: extras.aspect), look: look, extras: extras, at: date, info: info)
+        return context.jpegRepresentation(of: out, colorSpace: Self.sRGB,
+                                          options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.92])
+    }
+
+    /// A photo's data as an image the right way up, from (0, 0).
+    func upright(_ data: Data) -> CIImage? {
+        guard let image = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
+        return image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+    }
+
+    /// Everything after the crop, on an image of any size (the editor's
+    /// preview is small): portrait (with `people` if already found), the
+    /// look, the date, frame and info bar.
+    func finish(_ cropped: CIImage, look: PocketCameraLook, extras: Extras, at date: Date, info: ShotInfo?,
+                people known: CIImage? = nil) -> CIImage {
+        var image = cropped
+        if let aperture = extras.aperture, let people = known ?? people(in: image) {
             image = portrait(image, people: people, aperture: aperture)
         }
-        image = develop(image, look: look, grain: extras.grain, seed: Int(date.timeIntervalSince1970))
+        image = develop(image, look: look, grain: extras.grain, strength: extras.strength, seed: Int(date.timeIntervalSince1970))
         if extras.date, let stamp = stamp(date, short: min(image.extent.width, image.extent.height)) {
             let margin = min(image.extent.width, image.extent.height) * 0.05
             let placed = stamp.transformed(by: CGAffineTransform(translationX: image.extent.maxX - stamp.extent.width - margin,
                                                                  y: margin))
             image = placed.composited(over: image)
         }
-        if extras.frame { image = framed(image) }
-        return context.jpegRepresentation(of: image, colorSpace: Self.sRGB,
-                                          options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.92])
+        if extras.info {
+            image = withInfo(image, info: info, look: look.name, date: date, inFrame: extras.frame)
+        } else if extras.frame {
+            image = framed(image)
+        }
+        return image
     }
 
     /// The orange date a film camera burns into the corner: '26 12 23.
@@ -223,6 +248,59 @@ final class Darkroom: @unchecked Sendable {
         return picture.cgImage.map { CIImage(cgImage: $0) }
     }
 
+    // MARK: The info bar
+
+    static let paper = UIColor(red: 0.97, green: 0.96, blue: 0.94, alpha: 1)
+
+    /// The photo with what took it written underneath: in the frame's wide
+    /// bottom when the frame is on, otherwise on a bar of paper of its own.
+    private func withInfo(_ image: CIImage, info: ShotInfo?, look: String, date: Date, inFrame: Bool) -> CIImage {
+        let short = min(image.extent.width, image.extent.height)
+        let side = inFrame ? short * 0.045 : 0
+        let height = inFrame ? short * 0.16 : short * 0.12
+        let canvas = CGRect(x: 0, y: 0, width: image.extent.width + side * 2, height: image.extent.height + side + height)
+        let paper = CIImage(color: CIColor(color: Self.paper)).cropped(to: canvas)
+        var out = image.transformed(by: CGAffineTransform(translationX: side, y: height)).composited(over: paper)
+        let width = image.extent.width
+        if let bar = Self.infoBar(size: CGSize(width: width, height: height), info: info, look: look, date: date) {
+            out = bar.transformed(by: CGAffineTransform(translationX: side, y: 0)).composited(over: out)
+        }
+        return out
+    }
+
+    /// The bar's text: the phone and the look on the left; lens settings and the date on the right.
+    static func infoBar(size: CGSize, info: ShotInfo?, look: String, date: Date) -> CIImage? {
+        let unit = min(size.height, size.width * 0.12)
+        let pad = size.height * 0.34
+        let ink = UIColor(white: 0.1, alpha: 1), soft = UIColor(white: 0.45, alpha: 1)
+        let big = UIFont.systemFont(ofSize: unit * 0.24, weight: .bold)
+        let small = UIFont.systemFont(ofSize: unit * 0.17, weight: .medium)
+        let settings = UIFont.monospacedDigitSystemFont(ofSize: unit * 0.2, weight: .semibold)
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy.MM.dd  HH:mm"
+        let left = [(info?.camera ?? "iPhone", big, ink), ([look, info?.lensName].compactMap { $0 }.joined(separator: " · "), small, soft)]
+        let right = [(info?.settings ?? "", settings, ink), (format.string(from: date), small, soft)]
+        let renderer = UIGraphicsImageRendererFormat()
+        renderer.scale = 1
+        renderer.opaque = false
+        let picture = UIGraphicsImageRenderer(size: size, format: renderer).image { _ in
+            func column(_ lines: [(String, UIFont, UIColor)], trailing: Bool) {
+                let sizes = lines.map { ($0.0 as NSString).size(withAttributes: [.font: $0.1]) }
+                let gap = unit * 0.06
+                var y = (size.height - sizes.reduce(0) { $0 + $1.height } - gap) / 2
+                for (line, measured) in zip(lines, sizes) {
+                    let x = trailing ? size.width - pad - measured.width : pad
+                    (line.0 as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: line.1, .foregroundColor: line.2])
+                    y += measured.height + gap
+                }
+            }
+            column(left, trailing: false)
+            column(right, trailing: true)
+        }
+        return picture.cgImage.map { CIImage(cgImage: $0) }
+    }
+
     /// A white border, wider at the bottom, like an instant print.
     private func framed(_ image: CIImage) -> CIImage {
         let short = min(image.extent.width, image.extent.height)
@@ -230,6 +308,30 @@ final class Darkroom: @unchecked Sendable {
         let canvas = CGRect(x: 0, y: 0, width: image.extent.width + side * 2, height: image.extent.height + side + bottom)
         let paper = CIImage(color: CIColor(red: 0.97, green: 0.96, blue: 0.94)).cropped(to: canvas)
         return image.transformed(by: CGAffineTransform(translationX: side, y: bottom)).composited(over: paper)
+    }
+
+    // MARK: Histogram
+
+    /// How bright `image` is through the look: 64 steps from black to white, the tallest 1.
+    func histogram(_ image: CIImage, look: PocketCameraLook, strength: Double) -> [Float] {
+        let extent = image.extent
+        guard extent.width > 1 else { return [] }
+        let scale = 160 / max(extent.width, extent.height)
+        var small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        small = develop(small, look: look, grain: false, strength: strength)
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
+        let bins = 64
+        let histogram = small.applyingFilter("CIAreaHistogram", parameters: [
+            kCIInputExtentKey: CIVector(cgRect: small.extent), "inputCount": bins, kCIInputScaleKey: 1,
+        ])
+        var values = [Float](repeating: 0, count: bins * 4)
+        values.withUnsafeMutableBytes { raw in
+            context.render(histogram, toBitmap: raw.baseAddress!, rowBytes: bins * 16,
+                           bounds: CGRect(x: 0, y: 0, width: bins, height: 1), format: .RGBAf, colorSpace: nil)
+        }
+        let grey = stride(from: 0, to: values.count, by: 4).map { values[$0] }
+        let top = grey.max() ?? 0
+        return top > 0 ? grey.map { $0 / top } : grey
     }
 
     // MARK: Small pictures

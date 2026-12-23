@@ -17,12 +17,14 @@ struct CameraPreview: UIViewRepresentable {
     var framesPerSecond = 30
     /// Portrait: blur what isn't people, as at this f-number.
     var aperture: Double?
+    var strength = 1.0
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView(engine: engine, framesPerSecond: framesPerSecond)
         view.look = look
         view.grain = grain
         view.aperture = aperture
+        view.strength = strength
         return view
     }
 
@@ -30,6 +32,7 @@ struct CameraPreview: UIViewRepresentable {
         view.look = look
         view.grain = grain
         view.aperture = aperture
+        view.strength = strength
     }
 
     static func dismantleUIView(_ view: PreviewView, coordinator: ()) {
@@ -50,6 +53,7 @@ final class PreviewView: MTKView, MTKViewDelegate {
     var look = PocketCameraLook.natural
     var grain = false
     var aperture: Double?
+    var strength = 1.0
     private var tick = 0
 
     init(engine: CameraEngine, framesPerSecond: Int = 30) {
@@ -86,7 +90,7 @@ final class PreviewView: MTKView, MTKViewDelegate {
             image = Darkroom.shared.portrait(image, people: mask.transformed(by: place).cropped(to: bounds), aperture: aperture)
         }
         tick += 1
-        image = Darkroom.shared.develop(image, look: look, grain: grain, seed: tick / 2)
+        image = Darkroom.shared.develop(image, look: look, grain: grain, strength: strength, seed: tick / 2)
         context.render(image, to: drawable.texture, commandBuffer: buffer, bounds: CGRect(origin: .zero, size: size),
                        colorSpace: Self.sRGB)
         buffer.present(drawable)
