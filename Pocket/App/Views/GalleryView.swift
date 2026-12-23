@@ -90,6 +90,9 @@ private struct ShotViewer: View {
     @State private var editing: ShotLibrary.Shot?
     @State private var confirmingDelete = false
     @State private var chrome = true
+    /// The shot GPT is naming now, and the last line that went wrong.
+    @State private var captioning: String?
+    @State private var captionProblem: String?
     private var library: ShotLibrary { ShotLibrary.shared }
 
     init(start: String) { _current = State(initialValue: start) }
@@ -113,6 +116,11 @@ private struct ShotViewer: View {
                 VStack {
                     topBar
                     Spacer()
+                    if let shot, shot.caption != nil || captioning == shot.id || captionProblem != nil {
+                        CaptionCard(shot: shot, asking: captioning == shot.id, problem: captionProblem)
+                            .padding(.horizontal, 14)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                     if showingInfo, let shot { InfoCard(shot: shot).padding(.horizontal, 14).transition(.move(edge: .bottom).combined(with: .opacity)) }
                     bottomBar
                 }
@@ -122,6 +130,9 @@ private struct ShotViewer: View {
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .animation(Motion.spring, value: showingInfo)
+        .animation(Motion.spring, value: captioning)
+        .animation(Motion.spring, value: shot?.caption)
+        .onChange(of: current) { _, _ in captionProblem = nil }
         .fullScreenCover(item: $editing) { shot in
             EditorView(shot: shot).environment(model)
         }
@@ -159,7 +170,11 @@ private struct ShotViewer: View {
     private var bottomBar: some View {
         HStack(spacing: 0) {
             if let shot {
-                ShareLink(item: ShotLibrary.photo(shot.id)) { barIcon("square.and.arrow.up", "Share") }
+                ShareLink(item: library.shareURL(shot)) { barIcon("square.and.arrow.up", "Share") }
+                Button { caption(shot) } label: {
+                    barIcon("sparkles", shot.caption == nil ? "Caption" : "Again")
+                }
+                .disabled(captioning != nil)
                 Button { showingInfo.toggle(); Haptics.select() } label: {
                     barIcon(showingInfo ? "info.circle.fill" : "info.circle", "Info")
                 }
@@ -183,12 +198,96 @@ private struct ShotViewer: View {
         .contentShape(Rectangle())
     }
 
+    /// Asks GPT, through the Mac, for a name and a line about this shot.
+    private func caption(_ shot: ShotLibrary.Shot) {
+        Haptics.select()
+        captioning = shot.id
+        captionProblem = nil
+        let url = ShotLibrary.photo(shot.id)
+        Task {
+            defer { captioning = nil }
+            let jpeg = await Task.detached(priority: .userInitiated) { () -> Data? in
+                guard let image = UIImage(contentsOfFile: url.path)?
+                    .preparingThumbnail(of: CGSize(width: PocketAsk.pixels, height: PocketAsk.pixels)) else { return nil }
+                return [0.7, 0.55, 0.4].lazy.compactMap { image.jpegData(compressionQuality: $0) }
+                    .first { $0.count <= PocketAsk.maxBytes }
+            }.value
+            guard let jpeg else { captionProblem = "Pocket couldn't read this photo."; return }
+            let body = await FilesStore.shared.ask(.ask(PocketAsk(kind: .caption, jpeg: jpeg)), model: model,
+                                                   timeout: CameraModel.gptTimeout)
+            switch body {
+            case .answer(let answer)?:
+                await library.describe(shot, title: answer.title, caption: answer.caption)
+                Haptics.success()
+            case .failed(let line)?:
+                captionProblem = line
+            default:
+                captionProblem = FilesStore.shared.problem ?? PocketPresentation.noAnswer
+            }
+        }
+    }
+
     private func delete() {
         guard let shot, let index = library.shots.firstIndex(of: shot) else { return }
         let next = library.shots.indices.contains(index + 1) ? library.shots[index + 1] : (index > 0 ? library.shots[index - 1] : nil)
         if let next { current = next.id }
         library.delete(shot)
         Haptics.success()
+    }
+}
+
+/// GPT's name and line for a shot, with Copy; asked from the bar's Caption.
+private struct CaptionCard: View {
+    let shot: ShotLibrary.Shot
+    let asking: Bool
+    let problem: String?
+    @State private var copied = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "sparkles").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.yellow)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                if asking {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).tint(.white)
+                        Text("Writing a caption…").font(K.sans(14)).foregroundStyle(.white.opacity(0.8))
+                    }
+                } else if let problem {
+                    Text(problem).font(K.sans(13)).foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if let title = shot.title {
+                        Text(title).font(K.sans(15, bold: true))
+                    }
+                    if let caption = shot.caption {
+                        Text(caption).font(K.sans(14)).foregroundStyle(.white.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            if !asking, problem == nil, let caption = shot.caption {
+                Button {
+                    UIPasteboard.general.string = caption
+                    copied = true
+                    Haptics.success()
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 12, weight: .bold))
+                        .frame(width: 30, height: 30).background(.white.opacity(0.12), in: Circle())
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .accessibilityLabel(copied ? "Copied" : "Copy the caption")
+                .task(id: copied) {
+                    guard copied else { return }
+                    try? await Task.sleep(for: .seconds(1.6))
+                    copied = false
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 

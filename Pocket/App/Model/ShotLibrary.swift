@@ -25,6 +25,10 @@ final class ShotLibrary {
         var info: ShotInfo?
         var hasRaw: Bool
         var edited = false
+        /// GPT's name for it, asked from the gallery: also the shared file's name.
+        var title: String?
+        /// GPT's line about it.
+        var caption: String?
     }
 
     private(set) var shots: [Shot] = []
@@ -52,6 +56,39 @@ final class ShotLibrary {
     nonisolated static func photo(_ id: String) -> URL { folder(id).appendingPathComponent("photo.jpg") }
     nonisolated private static func thumb(_ id: String) -> URL { folder(id).appendingPathComponent("thumb.jpg") }
     nonisolated private static func meta(_ id: String) -> URL { folder(id).appendingPathComponent("shot.json") }
+    /// A copy of the photo under its title, so a share carries that name.
+    nonisolated private static func named(_ shot: Shot) -> URL? {
+        guard let title = shot.title, !title.isEmpty else { return nil }
+        return folder(shot.id).appendingPathComponent("named", isDirectory: true).appendingPathComponent(title + ".jpg")
+    }
+
+    /// What Share sends: the photo under its title when it has one.
+    func shareURL(_ shot: Shot) -> URL {
+        if let named = Self.named(shot), FileManager.default.fileExists(atPath: named.path) { return named }
+        return Self.photo(shot.id)
+    }
+
+    nonisolated private static func writeNamed(_ shot: Shot) {
+        let fm = FileManager.default
+        let folder = folder(shot.id).appendingPathComponent("named", isDirectory: true)
+        try? fm.removeItem(at: folder)
+        guard let named = named(shot) else { return }
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? fm.copyItem(at: photo(shot.id), to: named)
+    }
+
+    /// Keeps GPT's title and caption for a shot.
+    func describe(_ shot: Shot, title: String?, caption: String?) async {
+        guard var updated = shots.first(where: { $0.id == shot.id }) else { return }
+        updated.title = title
+        updated.caption = caption
+        let saved = updated
+        await Task.detached(priority: .userInitiated) {
+            try? JSONEncoder().encode(saved).write(to: Self.meta(saved.id), options: .atomic)
+            Self.writeNamed(saved)
+        }.value
+        if let index = shots.firstIndex(where: { $0.id == saved.id }) { shots[index] = saved }
+    }
 
     /// Keeps a new shot; the original and the developed photo are written off the main thread.
     func add(_ shot: Shot, original: Data, photo: Data) async {
@@ -73,12 +110,18 @@ final class ShotLibrary {
     func replace(_ shot: Shot, photo: Data) async {
         var updated = shot
         updated.edited = true
+        // A caption asked while the editor was open stays.
+        if let current = shots.first(where: { $0.id == shot.id }) {
+            updated.title = current.title
+            updated.caption = current.caption
+        }
         let saved = updated
         let thumb = await Task.detached(priority: .userInitiated) { () -> Data? in
             try? photo.write(to: Self.photo(saved.id), options: .atomic)
             let small = UIImage(data: photo)?.preparingThumbnail(of: CGSize(width: 360, height: 360))?.jpegData(compressionQuality: 0.8)
             try? small?.write(to: Self.thumb(saved.id), options: .atomic)
             try? JSONEncoder().encode(saved).write(to: Self.meta(saved.id), options: .atomic)
+            Self.writeNamed(saved)
             return small
         }.value
         if let thumb, let image = UIImage(data: thumb) { thumbnails[saved.id] = image }
