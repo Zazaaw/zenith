@@ -63,6 +63,12 @@ final class PocketFilesPart: PocketPart {
         case .cancel(let transfer):
             cancelled.insert(transfer)
             transfers.removeValue(forKey: transfer)?.cancel()
+        case .looks:
+            let home = self.home
+            queue.async { [weak self] in
+                let shelf = PocketCameraPresets.shelf(home: home)
+                DispatchQueue.main.async { self?.answer(id, .looks(shelf)) }
+            }
         }
         return true
     }
