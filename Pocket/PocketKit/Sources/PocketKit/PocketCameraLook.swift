@@ -99,8 +99,11 @@ public struct PocketCameraLook: Codable, Hashable, Sendable, Identifiable {
     public var vignetteMidpoint = 50.0
     public var vignetteFeather = 50.0
 
-    /// A Lightroom profile the camera can't load (Adobe Landscape, a film emulation …).
+    /// The Lightroom profile the preset asks for (Adobe Landscape, one made from a LUT …).
     public var profile: String?
+    /// The profile's colour table, when it came along (a .dng, a profile's
+    /// .xmp, a .cube): applied first, the sliders work on top of it.
+    public var table: Table?
     /// Masks and other local edits the camera leaves out.
     public var masks = 0
 
@@ -112,7 +115,7 @@ public struct PocketCameraLook: Codable, Hashable, Sendable, Identifiable {
 
     /// Whether the look changes anything at all.
     public var hasAdjustments: Bool {
-        hasLight || temperature != 0 || tint != 0 || vibrance != 0 || saturation != 0 || hasColour || monochrome
+        table != nil || hasLight || temperature != 0 || tint != 0 || vibrance != 0 || saturation != 0 || hasColour || monochrome
             || grain != 0 || vignette != 0 || clarity != 0 || texture != 0 || dehaze != 0
     }
 
@@ -156,7 +159,11 @@ extension PocketCameraLook {
         if monochrome { rows.append(Match(title: "Black & white", level: .close)) }
         if grain != 0 || vignette != 0 { rows.append(Match(title: "Grain + vignette", level: .close)) }
         if clarity != 0 || texture != 0 || dehaze != 0 { rows.append(Match(title: "Clarity, texture, dehaze", level: .rough)) }
-        if let profile { rows.append(Match(title: "Profile “\(profile)”", level: .rough)) }
+        if table != nil {
+            rows.append(Match(title: profile.map { "Profile “\($0)”" } ?? "Profile table", level: .close))
+        } else if let profile {
+            rows.append(Match(title: "Profile “\(profile)”", level: .rough))
+        }
         if masks > 0 { rows.append(Match(title: masks == 1 ? "1 mask" : "\(masks) masks", level: .skipped)) }
         return rows
     }
@@ -177,7 +184,16 @@ extension PocketCameraLook {
         _ = parser.parse()
         let v = reader.values
         guard v["PresetType"] != nil || v["ProcessVersion"] != nil || v.keys.contains(where: { $0.hasSuffix("2012") }) else { return nil }
-        return look(from: reader, fallbackName: fallbackName)
+        var look = look(from: reader, fallbackName: fallbackName)
+        // The profile's table: named in the preset, kept beside it.
+        if let digest = reader.lookTable ?? v["RGBTable"] {
+            let blob = (reader.tables[digest] ?? v["Table_" + digest]).flatMap(Table.base85) ?? Table.dngTables(data)[digest.uppercased()]
+            if let blob, var table = Table.adobe(blob: blob, digest: digest) {
+                table.amount = reader.lookAmount ?? 1
+                look.table = table
+            }
+        }
+        return look
     }
 
     /// The XMP packet: the whole file for a .xmp, or the one tucked into a .dng.
@@ -272,6 +288,11 @@ private final class XMPReader: NSObject, XMLParserDelegate {
     var values: [String: String] = [:]
     var lists: [String: [String]] = [:]
     var profile: String?
+    /// The profile's table digest and Amount, from its crs:Look.
+    var lookTable: String?
+    var lookAmount: Double?
+    /// Tables kept as text anywhere in the packet, by digest.
+    var tables: [String: String] = [:]
     var masks = 0
     private var stack: [String] = []
     private var text = ""
@@ -286,14 +307,20 @@ private final class XMPReader: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
                 qualifiedName qName: String?, attributes: [String: String] = [:]) {
         if !hadChild.isEmpty { hadChild[hadChild.count - 1] = true }
+        for (key, value) in attributes where key.hasPrefix("crs:Table_") { tables[String(key.dropFirst(10))] = value }
+        let inLook = stack.contains("crs:Look") && !stack.contains("crs:Preset")
+        if inLook, elementName == "crs:Parameters" || stack.last == "crs:Parameters", let digest = attributes["crs:RGBTable"] {
+            lookTable = digest
+        }
         if elementName == "rdf:Description" {
             if !nested {
                 for (key, value) in attributes where key.hasPrefix("crs:") {
                     let name = String(key.dropFirst(4))
                     if values[name] == nil { values[name] = value }
                 }
-            } else if stack.last == "crs:Look" {
+            } else if stack.last == "crs:Look", !stack.contains("crs:Preset") {
                 profile = attributes["crs:Name"]
+                lookAmount = attributes["crs:Amount"].flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             }
         }
         if elementName == "crs:Look", let name = attributes["crs:Name"] { profile = name }
@@ -332,13 +359,14 @@ extension PocketCameraLook {
     public func cube(size: Int = 33) -> [Float] {
         let tone = toneTable(count: 1024)
         let channels = [curveRed, curveGreen, curveBlue].map { Self.isLinear($0) ? nil : Self.spline($0) }
+        let base = table.map(Table.Sampler.init)
         var data = [Float](repeating: 0, count: size * size * size * 4)
         var index = 0
         let step = 1 / Double(size - 1)
         for b in 0..<size {
             for g in 0..<size {
                 for r in 0..<size {
-                    let out = color(Double(r) * step, Double(g) * step, Double(b) * step, tone: tone, channels: channels)
+                    let out = color(Double(r) * step, Double(g) * step, Double(b) * step, tone: tone, channels: channels, base: base)
                     data[index] = Float(out.0); data[index + 1] = Float(out.1); data[index + 2] = Float(out.2); data[index + 3] = 1
                     index += 4
                 }
@@ -350,13 +378,15 @@ extension PocketCameraLook {
     /// One colour through the look (sRGB in, sRGB out).
     public func apply(_ r: Double, _ g: Double, _ b: Double) -> (Double, Double, Double) {
         let channels = [curveRed, curveGreen, curveBlue].map { Self.isLinear($0) ? nil : Self.spline($0) }
-        return color(r, g, b, tone: toneTable(count: 1024), channels: channels)
+        return color(r, g, b, tone: toneTable(count: 1024), channels: channels, base: table.map(Table.Sampler.init))
     }
 
     private func color(_ r0: Double, _ g0: Double, _ b0: Double, tone: [Double],
-                       channels: [((Double) -> Double)?]) -> (Double, Double, Double) {
+                       channels: [((Double) -> Double)?], base: Table.Sampler?) -> (Double, Double, Double) {
+        // The profile first, as Lightroom starts from it.
+        let start = base?.apply(r0, g0, b0) ?? (r0, g0, b0)
         // White balance and exposure, in linear light.
-        var r = Self.linear(r0), g = Self.linear(g0), b = Self.linear(b0)
+        var r = Self.linear(start.0), g = Self.linear(start.1), b = Self.linear(start.2)
         let warm = temperature / 100, magenta = tint / 100
         r *= 1 + 0.3 * warm
         b *= 1 - 0.3 * warm
