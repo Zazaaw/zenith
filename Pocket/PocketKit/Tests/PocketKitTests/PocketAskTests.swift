@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import Foundation
+import Testing
+@testable import PocketKit
+
+/// GPT's replies to Pocket Camera, read into the fields the phone shows.
+struct PocketAskTests {
+    let looks = ["Natural", "Classic Chrome", "Velvia", "Acros"]
+
+    @Test func readsAShotSuggestion() {
+        let reply = #"{"tip": "Step left so the light falls on her face.", "look": "classic chrome", "exposure": -0.4}"#
+        let answer = PocketAskFormat.parse(reply, kind: .shot, looks: looks)
+        #expect(answer?.tip == "Step left so the light falls on her face.")
+        #expect(answer?.look == "Classic Chrome")
+        #expect(answer?.exposure == -1.0 / 3)
+    }
+
+    @Test func readsJSONInsideAFence() {
+        let reply = "Here you go:\n```json\n{\"title\": \"Sore di pantai\", \"caption\": \"Ombak pelan dan langit jingga.\"}\n```"
+        let answer = PocketAskFormat.parse(reply, kind: .caption, looks: [])
+        #expect(answer?.title == "Sore di pantai")
+        #expect(answer?.caption == "Ombak pelan dan langit jingga.")
+        #expect(answer?.tip == nil)
+    }
+
+    @Test func dropsALookTheCameraHasnt() {
+        let reply = #"{"tip": "Fine as it is.", "look": "Portra 400", "exposure": 0}"#
+        let answer = PocketAskFormat.parse(reply, kind: .shot, looks: looks)
+        #expect(answer?.look == nil)
+        #expect(answer?.exposure == 0)
+    }
+
+    @Test func clampsExposure() {
+        let answer = PocketAskFormat.parse(#"{"exposure": "5"}"#, kind: .shot, looks: looks)
+        #expect(answer?.exposure == 2)
+    }
+
+    @Test func noJSONIsNoAnswer() {
+        #expect(PocketAskFormat.parse("Sorry, I can't help.", kind: .shot, looks: looks) == nil)
+        #expect(PocketAskFormat.parse(#"{"tip": "  "}"#, kind: .shot, looks: looks) == nil)
+    }
+
+    @Test func titlesBecomeSafeFileNames() {
+        #expect(PocketAskFormat.fileName("Kopi: pagi/di \"teras\"") == "Kopi pagi di teras")
+        #expect(PocketAskFormat.fileName("  ..dots.. ") == "dots")
+        #expect(PocketAskFormat.fileName(String(repeating: "a", count: 90)).count == 60)
+    }
+
+    @Test func instructionsNameTheLooksAndLanguage() {
+        let text = PocketAskFormat.instructions(.shot, looks: looks, language: "Indonesian")
+        #expect(text.contains("\"Velvia\""))
+        #expect(text.contains("Indonesian"))
+    }
+
+    @Test func roundTripsThroughTheRequest() throws {
+        let request = PocketFilesRequest.ask(PocketAsk(kind: .caption, jpeg: Data([1, 2, 3]), looks: ["Natural"]))
+        let data = try JSONEncoder().encode(request)
+        #expect(try JSONDecoder().decode(PocketFilesRequest.self, from: data) == request)
+        let reply = PocketFilesReply.Body.answer(PocketAnswer(title: "A", caption: "B"))
+        #expect(try JSONDecoder().decode(PocketFilesReply.Body.self, from: JSONEncoder().encode(reply)) == reply)
+    }
+}

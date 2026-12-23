@@ -32,6 +32,8 @@ public enum PocketFilesRequest: Codable, Hashable, Sendable {
     case cancel(transfer: UUID)
     /// Pocket Camera: the Lightroom presets on the Mac, and where shots go.
     case looks
+    /// Pocket Camera: put a question about a picture to GPT, with the Mac's key.
+    case ask(PocketAsk)
 }
 
 // MARK: Replies (Mac → phone)
@@ -136,6 +138,8 @@ public struct PocketFilesReply: Codable, Hashable, Sendable {
         case saved(transfer: UUID, name: String, folder: String)
         case favorited(path: String, on: Bool)
         case looks(PocketLookShelf)
+        /// GPT's answer to `.ask`.
+        case answer(PocketAnswer)
         /// The request failed, in a line the phone shows.
         case failed(String)
     }
