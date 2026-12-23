@@ -21,6 +21,21 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         /// The ultra-wide is there to focus close (macro).
         var macro: Bool
         var front: Bool
+        /// What Pro can set by hand on this camera.
+        var iso: ClosedRange<Float>?
+        var shutter: ClosedRange<Double>?
+        var manualFocus: Bool
+        var manualWhite: Bool
+    }
+
+    /// Pro: whatever is set here is held by hand; nil leaves it to the camera.
+    struct Manual: Sendable, Equatable {
+        var iso: Float?
+        /// Seconds.
+        var shutter: Double?
+        var kelvin: Float?
+        /// 0 (nearest) … 1 (farthest).
+        var lens: Float?
     }
 
     struct Captured: Sendable {
@@ -159,8 +174,48 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         // With an ultra-wide, the device's 1 is 0.5× and the first switch-over is 1×.
         let base = wide ? (switches.first ?? 1) : 1
         let zooms = factors.map { ($0 / base * 10).rounded() / 10 }
+        let format = device.activeFormat
+        let custom = device.isExposureModeSupported(.custom)
         return Setup(zooms: zooms, factors: factors, raw: !photo.availableRawPhotoPixelFormatTypes.isEmpty,
-                     flash: device.hasFlash, macro: wide && !usingFront, front: Self.camera(front: true) != nil)
+                     flash: device.hasFlash, macro: wide && !usingFront, front: Self.camera(front: true) != nil,
+                     iso: custom ? format.minISO...format.maxISO : nil,
+                     shutter: custom ? format.minExposureDuration.seconds...min(1, format.maxExposureDuration.seconds) : nil,
+                     manualFocus: device.isLockingFocusWithCustomLensPositionSupported,
+                     manualWhite: device.isWhiteBalanceModeSupported(.locked))
+    }
+
+    /// Holds what Pro sets by hand, and gives the rest back to the camera.
+    func manual(_ settings: Manual) {
+        queue.async { [self] in
+            guard let device, (try? device.lockForConfiguration()) != nil else { return }
+            defer { device.unlockForConfiguration() }
+            let format = device.activeFormat
+            if (settings.iso != nil || settings.shutter != nil), device.isExposureModeSupported(.custom) {
+                let iso = settings.iso.map { min(format.maxISO, max(format.minISO, $0)) } ?? AVCaptureDevice.currentISO
+                let duration = settings.shutter.map {
+                    CMTime(seconds: min(format.maxExposureDuration.seconds, max(format.minExposureDuration.seconds, $0)),
+                           preferredTimescale: 1_000_000)
+                } ?? AVCaptureDevice.currentExposureDuration
+                device.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
+            } else if device.exposureMode == .custom, device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposureMode = .continuousAutoExposure
+            }
+            if let kelvin = settings.kelvin, device.isWhiteBalanceModeSupported(.locked) {
+                var gains = device.deviceWhiteBalanceGains(for: AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: kelvin, tint: 0))
+                let top = device.maxWhiteBalanceGain
+                gains.redGain = min(top, max(1, gains.redGain))
+                gains.greenGain = min(top, max(1, gains.greenGain))
+                gains.blueGain = min(top, max(1, gains.blueGain))
+                device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+            } else if device.whiteBalanceMode == .locked, device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                device.whiteBalanceMode = .continuousAutoWhiteBalance
+            }
+            if let lens = settings.lens, device.isLockingFocusWithCustomLensPositionSupported {
+                device.setFocusModeLocked(lensPosition: min(1, max(0, lens)), completionHandler: nil)
+            } else if device.focusMode == .locked, device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+        }
     }
 
     /// The other camera (back ⇄ front).

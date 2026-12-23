@@ -28,6 +28,13 @@ final class CameraModel {
     private(set) var flashAvailable = false
     private(set) var macroAvailable = false
     private(set) var frontAvailable = false
+    /// Pro: the controls shown, what can be set by hand here, and what is.
+    private(set) var pro: Bool
+    private(set) var isoRange: ClosedRange<Float>?
+    private(set) var shutterRange: ClosedRange<Double>?
+    private(set) var manualFocusAvailable = false
+    private(set) var manualWhiteAvailable = false
+    private(set) var manual = CameraEngine.Manual()
     var flash = false
 
     enum Mode: String, CaseIterable { case portrait, photo }
@@ -88,6 +95,7 @@ final class CameraModel {
         timer = defaults.integer(forKey: Keys.timer)
         strengths = defaults.dictionary(forKey: Keys.strengths) as? [String: Double] ?? [:]
         showHistogram = defaults.bool(forKey: Keys.histogram)
+        pro = defaults.bool(forKey: Keys.pro)
         lookID = defaults.string(forKey: Keys.look) ?? PocketCameraLook.natural.id
         extras = Darkroom.Extras(grain: defaults.object(forKey: Keys.grain) as? Bool ?? true,
                                  date: defaults.bool(forKey: Keys.date), frame: defaults.bool(forKey: Keys.frame),
@@ -103,7 +111,7 @@ final class CameraModel {
         static let look = "camera.look", grain = "camera.grain", date = "camera.date", frame = "camera.frame"
         static let raw = "camera.raw", photos = "camera.photos", grid = "camera.grid", order = "camera.order"
         static let mode = "camera.mode", aperture = "camera.aperture", aspect = "camera.aspect", timer = "camera.timer"
-        static let strengths = "camera.strengths", histogram = "camera.histogram", info = "camera.info"
+        static let strengths = "camera.strengths", histogram = "camera.histogram", info = "camera.info", pro = "camera.pro"
     }
 
     var look: PocketCameraLook { looks.first { $0.id == lookID } ?? .natural }
@@ -165,6 +173,12 @@ final class CameraModel {
         flashAvailable = setup.flash
         macroAvailable = setup.macro
         frontAvailable = setup.front
+        isoRange = setup.iso
+        shutterRange = setup.shutter
+        manualFocusAvailable = setup.manualFocus
+        manualWhiteAvailable = setup.manualWhite
+        // A new camera starts on automatic.
+        manual = CameraEngine.Manual()
         if !rawAvailable { raw = false }
     }
 
@@ -259,6 +273,25 @@ final class CameraModel {
         }
     }
 
+    func setPro(_ on: Bool) {
+        pro = on
+        defaults.set(on, forKey: Keys.pro)
+        if !on, manual != CameraEngine.Manual() {
+            manual = CameraEngine.Manual()
+            engine.manual(manual)
+        }
+        Haptics.select()
+    }
+
+    /// Changes one Pro setting (nil gives it back to the camera).
+    func setManual(_ change: (inout CameraEngine.Manual) -> Void) {
+        var next = manual
+        change(&next)
+        guard next != manual else { return }
+        manual = next
+        engine.manual(next)
+    }
+
     func setTimer(_ seconds: Int) {
         timer = seconds
         defaults.set(seconds, forKey: Keys.timer)
@@ -278,6 +311,8 @@ final class CameraModel {
         var frame = point
         if shown > whole { frame.y = 0.5 + (point.y - 0.5) * whole / shown } else { frame.x = 0.5 + (point.x - 0.5) * shown / whole }
         engine.focus(at: frame)
+        // What Pro holds by hand stays held.
+        if manual != CameraEngine.Manual() { engine.manual(manual) }
         Haptics.select()
     }
 

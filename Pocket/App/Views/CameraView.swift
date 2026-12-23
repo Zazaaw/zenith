@@ -33,7 +33,7 @@ struct CameraView: View {
     @GestureState private var comparing = false
     private var camera: CameraModel { CameraModel.shared }
 
-    enum Ruler { case exposure, aperture }
+    enum Ruler { case exposure, aperture, iso, shutter, white, focus }
 
     var body: some View {
         let camera = camera
@@ -164,7 +164,8 @@ struct CameraView: View {
                 CameraPreview(engine: camera.engine, look: comparing ? .natural : camera.look,
                               grain: camera.extras.grain && !comparing,
                               aperture: camera.mode == .portrait ? camera.aperture : nil,
-                              strength: camera.strength)
+                              strength: camera.strength,
+                              peaking: camera.pro && camera.manual.lens != nil)
                     .overlay { touches(camera) }
                     .overlay { if camera.grid { GridGuide() } }
                     .overlay { FocusMark(point: camera.focusPoint, count: camera.focusCount, bias: camera.bias) }
@@ -322,9 +323,13 @@ struct CameraView: View {
                 CameraRuler(value: camera.aperture, range: 1.4...16, step: nil, label: { "ƒ" + Self.fNumber($0) },
                             stops: [1.4, 2, 2.8, 4, 5.6, 8, 11, 16]) { camera.setAperture($0) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .iso, .shutter, .white, .focus:
+                proRuler(camera)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             case nil:
                 EmptyView()
             }
+            if camera.pro { proChips(camera).transition(.opacity) }
             HStack(spacing: 10) {
                 if camera.mode == .portrait {
                     Button {
@@ -344,6 +349,92 @@ struct CameraView: View {
         }
         .padding(.bottom, 12)
         .animation(Motion.spring, value: ruler)
+    }
+
+    // MARK: Pro
+
+    static let isoStops: [Double] = [25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250,
+                                     1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800]
+    static let shutterStops: [Double] = [8000, 6400, 5000, 4000, 3200, 2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320,
+                                         250, 200, 160, 125, 100, 80, 60, 50, 40, 30, 25, 20, 15, 13, 10, 8, 6, 5, 4, 3, 2.5, 2,
+                                         1.6, 1.3, 1].map { 1 / $0 }
+
+    static func shutterText(_ seconds: Double) -> String {
+        seconds >= 1 ? String(format: "%.0fs", seconds) : "1/\(Int((1 / seconds).rounded()))"
+    }
+
+    /// ISO, shutter, white balance and focus: each says AUTO until it's set by hand.
+    private func proChips(_ camera: CameraModel) -> some View {
+        HStack(spacing: 6) {
+            proChip("ISO", camera.manual.iso.map { "\(Int($0))" }, ruler: .iso, enabled: camera.isoRange != nil)
+            proChip("S", camera.manual.shutter.map(Self.shutterText), ruler: .shutter, enabled: camera.shutterRange != nil)
+            proChip("WB", camera.manual.kelvin.map { "\(Int($0))K" }, ruler: .white, enabled: camera.manualWhiteAvailable)
+            proChip("MF", camera.manual.lens.map { "\(Int(($0 * 100).rounded()))" }, ruler: .focus, enabled: camera.manualFocusAvailable)
+        }
+    }
+
+    private func proChip(_ title: String, _ value: String?, ruler which: Ruler, enabled: Bool) -> some View {
+        let open = ruler == which
+        return Button {
+            withAnimation(Motion.spring) { ruler = open ? nil : which }
+            Haptics.select()
+        } label: {
+            HStack(spacing: 4) {
+                Text(title).font(.system(size: 9, weight: .heavy)).opacity(0.7)
+                Text(value ?? "AUTO").font(.system(size: 11, weight: .bold, design: .monospaced))
+            }
+            .foregroundStyle(open ? Color.black : value != nil ? .yellow : .white)
+            .padding(.horizontal, 9).frame(height: 28)
+            .background(open ? Color.yellow : .black.opacity(0.5), in: Capsule())
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel("\(title) \(value ?? "auto")")
+    }
+
+    @ViewBuilder
+    private func proRuler(_ camera: CameraModel) -> some View {
+        VStack(spacing: 6) {
+            switch ruler {
+            case .iso:
+                let range = camera.isoRange ?? 50...3200
+                let stops = Self.isoStops.filter { range.contains(Float($0)) }
+                CameraRuler(value: Double(camera.manual.iso ?? 100), range: 0...1, step: nil, label: { "ISO \(Int($0))" },
+                            stops: stops) { value in camera.setManual { $0.iso = Float(value) } }
+            case .shutter:
+                let range = camera.shutterRange ?? (1.0 / 8000)...1
+                let stops = Self.shutterStops.filter { range.contains($0) }
+                CameraRuler(value: camera.manual.shutter ?? 1.0 / 125, range: 0...1, step: nil, label: Self.shutterText,
+                            stops: stops) { value in camera.setManual { $0.shutter = value } }
+            case .white:
+                CameraRuler(value: Double(camera.manual.kelvin ?? 5500), range: 2500...8000, step: 100, label: { "\(Int($0))K" }) { value in
+                    camera.setManual { $0.kelvin = Float(value) }
+                }
+            case .focus:
+                CameraRuler(value: Double(camera.manual.lens ?? 0.5), range: 0...1, step: 0.02,
+                            label: { "Focus \(Int(($0 * 100).rounded())) · near ← → far" }) { value in
+                    camera.setManual { $0.lens = Float(value) }
+                }
+            default:
+                EmptyView()
+            }
+            Button {
+                camera.setManual { manual in
+                    switch ruler {
+                    case .iso: manual.iso = nil
+                    case .shutter: manual.shutter = nil
+                    case .white: manual.kelvin = nil
+                    case .focus: manual.lens = nil
+                    default: break
+                    }
+                }
+                Haptics.select()
+            } label: {
+                Text("AUTO").font(.system(size: 10, weight: .heavy)).tracking(0.8)
+                    .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 24)
+                    .background(.black.opacity(0.5), in: Capsule())
+            }
+        }
     }
 
     static func fNumber(_ value: Double) -> String {
@@ -623,6 +714,7 @@ private struct OptionsPanel: View {
                 option("RAW", camera.raw ? "r.square.fill" : "r.square", on: camera.raw, enabled: camera.rawAvailable) {
                     camera.setRaw(!camera.raw)
                 }
+                option("PRO", "dial.medium", on: camera.pro) { camera.setPro(!camera.pro) }
                 option("INFO", "text.below.photo", on: camera.extras.info) { camera.setExtras { $0.info.toggle() } }
                 option("HISTO", "chart.bar.xaxis", on: camera.showHistogram) { camera.setHistogram(!camera.showHistogram) }
                 option("PHOTOS", camera.keepInPhotos ? "photo.on.rectangle.angled" : "photo", on: camera.keepInPhotos) {

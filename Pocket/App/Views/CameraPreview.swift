@@ -18,6 +18,8 @@ struct CameraPreview: UIViewRepresentable {
     /// Portrait: blur what isn't people, as at this f-number.
     var aperture: Double?
     var strength = 1.0
+    /// Manual focus: what's sharp edged in red.
+    var peaking = false
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView(engine: engine, framesPerSecond: framesPerSecond)
@@ -25,6 +27,7 @@ struct CameraPreview: UIViewRepresentable {
         view.grain = grain
         view.aperture = aperture
         view.strength = strength
+        view.peaking = peaking
         return view
     }
 
@@ -33,6 +36,7 @@ struct CameraPreview: UIViewRepresentable {
         view.grain = grain
         view.aperture = aperture
         view.strength = strength
+        view.peaking = peaking
     }
 
     static func dismantleUIView(_ view: PreviewView, coordinator: ()) {
@@ -54,6 +58,7 @@ final class PreviewView: MTKView, MTKViewDelegate {
     var grain = false
     var aperture: Double?
     var strength = 1.0
+    var peaking = false
     private var tick = 0
 
     init(engine: CameraEngine, framesPerSecond: Int = 30) {
@@ -90,7 +95,23 @@ final class PreviewView: MTKView, MTKViewDelegate {
             image = Darkroom.shared.portrait(image, people: mask.transformed(by: place).cropped(to: bounds), aperture: aperture)
         }
         tick += 1
+        let sharp = peaking ? image : nil
         image = Darkroom.shared.develop(image, look: look, grain: grain, strength: strength, seed: tick / 2)
+        if let sharp {
+            // Edges strong enough to be in focus, in red over the picture.
+            let edges = sharp
+                .applyingFilter("CIEdges", parameters: [kCIInputIntensityKey: 5])
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                    "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                    "inputAVector": CIVector(x: 2, y: 4, z: 1, w: 0),
+                    "inputBiasVector": CIVector(x: 1, y: 0.15, z: 0.2, w: -1.6),
+                ])
+                .applyingFilter("CIColorClamp")
+                .cropped(to: bounds)
+            image = edges.composited(over: image)
+        }
         context.render(image, to: drawable.texture, commandBuffer: buffer, bounds: CGRect(origin: .zero, size: size),
                        colorSpace: Self.sRGB)
         buffer.present(drawable)
