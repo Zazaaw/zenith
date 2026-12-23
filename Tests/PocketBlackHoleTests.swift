@@ -36,22 +36,33 @@ enum PocketBlackHoleTests {
         suite.expect(close(T.openness(held, now: 12 + T.close), 0), "closed after the close time")
         suite.expect(!T.isDone(held, now: 12.2) && T.isDone(held, now: 12 + T.close + 0.1), "done once closed")
 
-        // A landing: the hole closes shortly after, the card springs out and later sinks back.
+        // A landing: the hole closes shortly after, the card forms from a sliver and later goes back.
         var thrown = PocketBlackHoleClock(openedAt: 10)
         thrown.landedAt = 11
         thrown.landing = PocketLanding(kind: .text, title: "Hi", detail: "d")
         suite.expect(T.closing(thrown) == 11 + T.closeAfterLanding, "closes shortly after landing")
         suite.expect(T.card(thrown, now: 10.5) == nil, "no card before landing")
-        let early = T.card(thrown, now: 11.1), settled = T.card(thrown, now: 11 + T.cardIn * 1.6)
-        suite.expect((early?.out ?? 0) > 0 && (early?.out ?? 1) < 1, "the card is on its way out")
-        suite.expect(settled.map { close($0.out, 1) && $0.back == 0 } == true, "the card rests")
-        suite.expect(T.card(thrown, now: 11 + T.cardStays + T.cardOut).map { close($0.back, 1) } == true, "the card has sunk back")
-        suite.expect(!T.isDone(thrown, now: 13) && T.isDone(thrown, now: 11 + T.cardStays + T.cardOut + 0.2), "done after the card")
+        suite.expect(T.card(thrown, now: 11.05).map { $0.form == 0 } == true, "the light comes before the card")
+        let forming = T.card(thrown, now: 11 + T.cardDelay + T.cardIn / 2)
+        suite.expect((forming?.form ?? 0) > 0 && (forming?.form ?? 1) < 1, "the card is forming")
+        let settled = T.card(thrown, now: 11 + T.cardDelay + T.cardIn + 0.1)
+        suite.expect(settled.map { close($0.form, 1) && $0.back == 0 } == true, "the card rests")
+        suite.expect(T.card(thrown, now: 11 + T.cardStays + T.cardOut).map { close($0.back, 1) } == true, "the card has gone back")
+        suite.expect(T.openness(thrown, now: 11 + T.closeAfterLanding + T.close + 0.1) < 0.001, "the hole closes after the landing")
+        suite.expect(T.openness(thrown, now: 11 + T.cardStays + 0.2) > 0.4, "it opens again to take the card back")
+        suite.expect(T.label(thrown, now: 11 + T.cardStays) == 0, "the notch is quiet while the card rests")
+        suite.expect(close(T.label(thrown, now: 11 + T.cardStays + T.cardOut + 0.5), 1), "then it says what happened")
+        suite.expect(!T.isDone(thrown, now: 11 + T.cardStays + T.cardOut + 0.5)
+                     && T.isDone(thrown, now: 11 + T.cardStays + T.cardOut + T.label + 0.1), "done after the notch's word")
         suite.expect(!T.accepts(thrown, now: 11.5), "one landing per throw")
 
-        // The spring overshoots, then settles.
-        let peak = stride(from: 0.0, through: 1.6, by: 0.01).map(T.spring).max() ?? 0
-        suite.expect(peak > 1 && peak < 1.2 && T.spring(2) == 1 && T.spring(0) == 0, "a small overshoot")
+        // The charge builds with the phone's and holds once something lands; the hole swells with it.
+        let charging = PocketBlackHoleClock(openedAt: 10)
+        suite.expect(close(T.charged(charging, now: 10 + T.charge), 1) && T.charged(charging, now: 10) == 0, "charges over the phone's time")
+        suite.expect(close(T.charged(thrown, now: 20), T.charged(thrown, now: 11)), "the charge holds at the landing")
+        suite.expect(T.swell(charging, now: 10) == 1 && T.swell(charging, now: 10 + T.charge) > 1.1, "a charged hole is larger")
+        suite.expect(T.strength(charging, now: 10 + T.open) < T.strength(charging, now: 10 + T.charge), "and brighter")
+        suite.expect(T.strength(idle, now: 5) == 0, "no light when shut")
     }
 
     private static func shape(_ suite: TestSuite) {

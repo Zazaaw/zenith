@@ -86,8 +86,7 @@ final class PocketBlackHole: ObservableObject {
             notch = CGSize(width: 185, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY))
             centerX = screen.frame.midX
         }
-        let diameter = PocketBlackHoleGeometry.diameter(notch: notch)
-        let size = CGSize(width: max(560, diameter * 2.6), height: notch.height / 2 + diameter / 2 + 54 + 70)
+        let size = PocketBlackHoleScene.panelSize(notch: notch)
         let frame = CGRect(x: centerX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
         let panel = self.panel ?? makePanel()
         self.panel = panel
