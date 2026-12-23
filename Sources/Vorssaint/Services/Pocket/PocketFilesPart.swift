@@ -46,6 +46,11 @@ final class PocketFilesPart: PocketPart {
 
     func handle(_ command: PocketCommand, id: UUID) -> Bool {
         guard case .files(let request) = command else { return false }
+        // Zenith fork: a question for GPT needs the OpenAI key, not Files.
+        if case .ask(let ask) = request {
+            PocketAskAnswers.answer(ask) { [weak self] body in self?.answer(id, body) }
+            return true
+        }
         guard PocketFilesSettings.isEnabled() else {
             answer(id, .failed(PocketFilesText.off))
             return true
@@ -69,6 +74,8 @@ final class PocketFilesPart: PocketPart {
                 let shelf = PocketCameraPresets.shelf(home: home)
                 DispatchQueue.main.async { self?.answer(id, .looks(shelf)) }
             }
+        case .ask:
+            break // answered above
         }
         return true
     }
