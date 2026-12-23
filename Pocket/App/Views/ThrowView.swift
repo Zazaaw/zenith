@@ -510,27 +510,3 @@ enum ThrowHoleDrawing {
         context.stroke(photon, with: .color(.white.opacity(0.10 * o)), lineWidth: 1)
     }
 }
-
-/// The page bending towards the hole while it's open (BlackHole.metal).
-struct ThrowLens: ViewModifier {
-    @Environment(PocketModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        let stage = model.throwStage
-        TimelineView(.animation(paused: !stage.isActive || reduceMotion)) { _ in
-            let openness = reduceMotion ? 0 : stage.openness(ThrowStage.now)
-            let cutout = PhoneCutout.current()
-            let center = cutout.center
-            let radius = Float(cutout.hole(openness).rect.width / 2)
-            let strength = Float(0.55 * openness)
-            content.visualEffect { view, proxy in
-                let origin = proxy.frame(in: .global).origin
-                return view.layerEffect(
-                    ShaderLibrary.blackHoleLens(.float2(center.x - origin.x, center.y - origin.y), .float(radius), .float(strength)),
-                    maxSampleOffset: CGSize(width: 140, height: 140),
-                    isEnabled: strength > 0.001)
-            }
-        }
-    }
-}

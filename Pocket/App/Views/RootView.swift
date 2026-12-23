@@ -117,8 +117,6 @@ struct RootView: View {
                     }
                 }
                 .environment(\.firstOpen, shownFirst)
-                // Throw's hole bends the page (not the glass island) while it's open.
-                .modifier(ThrowLens())
                 .id(shownTab)
                 .transition(TabSlide(direction: direction))
             }
