@@ -20,6 +20,8 @@ struct CameraPreview: UIViewRepresentable {
     var strength = 1.0
     /// Manual focus: what's sharp edged in red.
     var peaking = false
+    var leak = false
+    var dust = false
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView(engine: engine, framesPerSecond: framesPerSecond)
@@ -28,6 +30,8 @@ struct CameraPreview: UIViewRepresentable {
         view.aperture = aperture
         view.strength = strength
         view.peaking = peaking
+        view.leak = leak
+        view.dust = dust
         return view
     }
 
@@ -37,6 +41,8 @@ struct CameraPreview: UIViewRepresentable {
         view.aperture = aperture
         view.strength = strength
         view.peaking = peaking
+        view.leak = leak
+        view.dust = dust
     }
 
     static func dismantleUIView(_ view: PreviewView, coordinator: ()) {
@@ -59,6 +65,8 @@ final class PreviewView: MTKView, MTKViewDelegate {
     var aperture: Double?
     var strength = 1.0
     var peaking = false
+    var leak = false
+    var dust = false
     private var tick = 0
 
     init(engine: CameraEngine, framesPerSecond: Int = 30) {
@@ -97,6 +105,8 @@ final class PreviewView: MTKView, MTKViewDelegate {
         tick += 1
         let sharp = peaking ? image : nil
         image = Darkroom.shared.develop(image, look: look, grain: grain, strength: strength, seed: tick / 2)
+        // The same leak while the camera's open, so it doesn't flicker; each shot gets its own.
+        image = Darkroom.shared.filmEffects(image, leak: leak, dust: dust, seed: 7)
         if let sharp {
             // Edges strong enough to be in focus, in red over the picture.
             let edges = sharp

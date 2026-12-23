@@ -99,7 +99,8 @@ final class CameraModel {
         lookID = defaults.string(forKey: Keys.look) ?? PocketCameraLook.natural.id
         extras = Darkroom.Extras(grain: defaults.object(forKey: Keys.grain) as? Bool ?? true,
                                  date: defaults.bool(forKey: Keys.date), frame: defaults.bool(forKey: Keys.frame),
-                                 info: defaults.bool(forKey: Keys.info))
+                                 info: defaults.bool(forKey: Keys.info), leak: defaults.bool(forKey: Keys.leak),
+                                 dust: defaults.bool(forKey: Keys.dust))
         raw = defaults.bool(forKey: Keys.raw)
         keepInPhotos = defaults.object(forKey: Keys.photos) as? Bool ?? true
         if !looks.contains(where: { $0.id == lookID }) { lookID = PocketCameraLook.natural.id }
@@ -112,6 +113,7 @@ final class CameraModel {
         static let raw = "camera.raw", photos = "camera.photos", grid = "camera.grid", order = "camera.order"
         static let mode = "camera.mode", aperture = "camera.aperture", aspect = "camera.aspect", timer = "camera.timer"
         static let strengths = "camera.strengths", histogram = "camera.histogram", info = "camera.info", pro = "camera.pro"
+        static let leak = "camera.leak", dust = "camera.dust"
     }
 
     var look: PocketCameraLook { looks.first { $0.id == lookID } ?? .natural }
@@ -380,6 +382,8 @@ final class CameraModel {
         defaults.set(extras.date, forKey: Keys.date)
         defaults.set(extras.frame, forKey: Keys.frame)
         defaults.set(extras.info, forKey: Keys.info)
+        defaults.set(extras.leak, forKey: Keys.leak)
+        defaults.set(extras.dust, forKey: Keys.dust)
         Haptics.select()
     }
 

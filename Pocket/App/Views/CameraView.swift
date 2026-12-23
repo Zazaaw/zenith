@@ -77,7 +77,7 @@ struct CameraView: View {
         }
         .sheet(isPresented: $showingOptions) {
             OptionsPanel(openSettings: { showingOptions = false; settings = true })
-                .presentationDetents([.height(530)])
+                .presentationDetents([.height(560)])
                 .presentationBackground(.ultraThinMaterial)
                 .presentationCornerRadius(34)
         }
@@ -165,7 +165,8 @@ struct CameraView: View {
                               grain: camera.extras.grain && !comparing,
                               aperture: camera.mode == .portrait ? camera.aperture : nil,
                               strength: camera.strength,
-                              peaking: camera.pro && camera.manual.lens != nil)
+                              peaking: camera.pro && camera.manual.lens != nil,
+                              leak: camera.extras.leak && !comparing, dust: camera.extras.dust && !comparing)
                     .overlay { touches(camera) }
                     .overlay { if camera.grid { GridGuide() } }
                     .overlay { FocusMark(point: camera.focusPoint, count: camera.focusCount, bias: camera.bias) }
@@ -715,6 +716,8 @@ private struct OptionsPanel: View {
                     camera.setRaw(!camera.raw)
                 }
                 option("PRO", "dial.medium", on: camera.pro) { camera.setPro(!camera.pro) }
+                option("LEAK", "sun.haze.fill", on: camera.extras.leak) { camera.setExtras { $0.leak.toggle() } }
+                option("DUST", "aqi.low", on: camera.extras.dust) { camera.setExtras { $0.dust.toggle() } }
                 option("INFO", "text.below.photo", on: camera.extras.info) { camera.setExtras { $0.info.toggle() } }
                 option("HISTO", "chart.bar.xaxis", on: camera.showHistogram) { camera.setHistogram(!camera.showHistogram) }
                 option("PHOTOS", camera.keepInPhotos ? "photo.on.rectangle.angled" : "photo", on: camera.keepInPhotos) {

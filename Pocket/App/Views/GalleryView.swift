@@ -622,6 +622,8 @@ struct EditorView: View {
             EditSlider(title: "Clarity", value: bind(\.clarity), range: -100...100)
             EditSlider(title: "Dehaze", value: bind(\.dehaze), range: -100...100)
             EditSlider(title: "Vignette", value: bind(\.vignette), range: -100...100)
+            Toggle(isOn: $extras.leak) { Text("Light leak").font(K.sans(13, bold: true)) }.tint(.yellow)
+            Toggle(isOn: $extras.dust) { Text("Dust").font(K.sans(13, bold: true)) }.tint(.yellow)
             Toggle(isOn: $extras.grain) { Text("Grain").font(K.sans(13, bold: true)) }.tint(.yellow)
             if extras.grain {
                 EditSlider(title: "Grain amount", value: bind(\.grain), range: 0...100, neutral: 0)

@@ -25,6 +25,9 @@ final class Darkroom: @unchecked Sendable {
         var info = false
         /// How strongly the look is laid on, 0…2.
         var strength = 1.0
+        /// Film's accidents: light leaking in at an edge, and dust on the negative.
+        var leak = false
+        var dust = false
     }
 
     /// The shape of the picture, as the long side over the short.
@@ -41,6 +44,101 @@ final class Darkroom: @unchecked Sendable {
         }
 
         var next: Aspect { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % Self.allCases.count] }
+    }
+
+    // MARK: Film's accidents
+
+    /// A light leak (warm light spilling in from one edge) and dust, both
+    /// different for each `seed`; sized to the picture so a preview and
+    /// the shot look alike.
+    func filmEffects(_ image: CIImage, leak: Bool, dust: Bool, seed: Int) -> CIImage {
+        let extent = image.extent
+        guard leak || dust, extent.width > 1 else { return image }
+        var random = Darkroom.Random(seed: UInt64(truncatingIfNeeded: seed &* 2_654_435_761 &+ 1))
+        let short = min(extent.width, extent.height), long = max(extent.width, extent.height)
+        var out = image
+        if leak {
+            // One edge (and where along it), a warm main glow and a redder heart.
+            let side = Int(random.next() * 4)
+            let along = 0.15 + random.next() * 0.7
+            let point: CGPoint
+            switch side {
+            case 0: point = CGPoint(x: extent.minX - short * 0.05, y: extent.minY + extent.height * along)
+            case 1: point = CGPoint(x: extent.maxX + short * 0.05, y: extent.minY + extent.height * along)
+            case 2: point = CGPoint(x: extent.minX + extent.width * along, y: extent.minY - short * 0.05)
+            default: point = CGPoint(x: extent.minX + extent.width * along, y: extent.maxY + short * 0.05)
+            }
+            // Screen light fades to black (not to clear), so nothing ends in an edge.
+            func light(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, strength: CGFloat, radius: CGFloat) -> CIImage? {
+                // A Gaussian falloff: a straight ramp in linear light reads as a disc with an edge.
+                CIFilter(name: "CIGaussianGradient", parameters: [
+                    "inputCenter": CIVector(cgPoint: point), "inputRadius": radius,
+                    "inputColor0": CIColor(red: red * strength, green: green * strength, blue: blue * strength),
+                    "inputColor1": CIColor(red: 0, green: 0, blue: 0),
+                ])?.outputImage
+            }
+            let glow = light(1, 0.42 + random.next() * 0.15, 0.08, strength: 0.7, radius: long * (0.7 + random.next() * 0.25))
+            let core = light(1, 0.18, 0.12 + random.next() * 0.2, strength: 0.6, radius: short * (0.45 + random.next() * 0.2))
+            for light in [glow, core].compactMap({ $0 }) {
+                out = light.cropped(to: extent).applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: out])
+            }
+        }
+        if dust, let specks = dustLayer(size: extent.size, seed: seed) {
+            out = specks.transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY)).composited(over: out)
+        }
+        return out.cropped(to: extent)
+    }
+
+    private var dustLayers: [String: CIImage] = [:]
+
+    /// Dust on the negative: pale specks and a few curled hairs, drawn once per size and seed.
+    private func dustLayer(size: CGSize, seed: Int) -> CIImage? {
+        let key = "\(Int(size.width))x\(Int(size.height))-\(seed)"
+        if let cached = lock.withLock({ dustLayers[key] }) { return cached }
+        let width = Int(size.width), height = Int(size.height)
+        guard width > 0, height > 0,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: Self.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        var random = Random(seed: UInt64(truncatingIfNeeded: seed &* 40_503 &+ 17))
+        let short = CGFloat(min(width, height))
+        for _ in 0..<(40 + Int(random.next() * 50)) {
+            let radius = short * (0.0006 + random.next() * random.next() * 0.003)
+            let x = random.next() * CGFloat(width), y = random.next() * CGFloat(height)
+            context.setFillColor(gray: 1, alpha: 0.35 + random.next() * 0.45)
+            context.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 1.6))
+        }
+        context.setLineCap(.round)
+        for _ in 0..<(2 + Int(random.next() * 4)) {
+            let start = CGPoint(x: random.next() * CGFloat(width), y: random.next() * CGFloat(height))
+            let length = short * (0.03 + random.next() * 0.08)
+            let angle = random.next() * .pi * 2
+            let end = CGPoint(x: start.x + cos(angle) * length, y: start.y + sin(angle) * length)
+            let bend = CGPoint(x: (start.x + end.x) / 2 + (random.next() - 0.5) * length * 0.8,
+                               y: (start.y + end.y) / 2 + (random.next() - 0.5) * length * 0.8)
+            context.setStrokeColor(gray: 1, alpha: 0.18 + random.next() * 0.22)
+            context.setLineWidth(max(1, short * 0.0008))
+            context.move(to: start)
+            context.addQuadCurve(to: end, control: bend)
+            context.strokePath()
+        }
+        guard let picture = context.makeImage() else { return nil }
+        let layer = CIImage(cgImage: picture)
+        lock.withLock {
+            if dustLayers.count > 6 { dustLayers.removeAll() }
+            dustLayers[key] = layer
+        }
+        return layer
+    }
+
+    /// A small seeded random source, so a shot's accidents can be made again the same.
+    struct Random {
+        private var state: UInt64
+        init(seed: UInt64) { state = seed == 0 ? 0x9E37_79B9_7F4A_7C15 : seed }
+        /// 0 ..< 1.
+        mutating func next() -> CGFloat {
+            state ^= state << 13; state ^= state >> 7; state ^= state << 17
+            return CGFloat(state % 1_000_000) / 1_000_000
+        }
     }
 
     // MARK: Portrait
@@ -208,6 +306,7 @@ final class Darkroom: @unchecked Sendable {
             image = portrait(image, people: people, aperture: aperture)
         }
         image = develop(image, look: look, grain: extras.grain, strength: extras.strength, seed: Int(date.timeIntervalSince1970))
+        image = filmEffects(image, leak: extras.leak, dust: extras.dust, seed: Int(date.timeIntervalSince1970))
         if extras.date, let stamp = stamp(date, short: min(image.extent.width, image.extent.height)) {
             let margin = min(image.extent.width, image.extent.height) * 0.05
             let placed = stamp.transformed(by: CGAffineTransform(translationX: image.extent.maxX - stamp.extent.width - margin,
@@ -349,5 +448,22 @@ final class Darkroom: @unchecked Sendable {
         let developed = develop(small, look: look, grain: false)
         guard let cg = context.createCGImage(developed, from: CGRect(x: 0, y: 0, width: side, height: side)) else { return nil }
         return UIImage(cgImage: cg)
+    }
+}
+
+extension Darkroom.Extras {
+    private enum Keys: String, CodingKey { case grain, date, frame, aspect, aperture, info, strength, leak, dust }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: Keys.self)
+        grain = try values.decodeIfPresent(Bool.self, forKey: .grain) ?? false
+        date = try values.decodeIfPresent(Bool.self, forKey: .date) ?? false
+        frame = try values.decodeIfPresent(Bool.self, forKey: .frame) ?? false
+        aspect = try values.decodeIfPresent(Darkroom.Aspect.self, forKey: .aspect) ?? .standard
+        aperture = try values.decodeIfPresent(Double.self, forKey: .aperture)
+        info = try values.decodeIfPresent(Bool.self, forKey: .info) ?? false
+        strength = try values.decodeIfPresent(Double.self, forKey: .strength) ?? 1
+        leak = try values.decodeIfPresent(Bool.self, forKey: .leak) ?? false
+        dust = try values.decodeIfPresent(Bool.self, forKey: .dust) ?? false
     }
 }
