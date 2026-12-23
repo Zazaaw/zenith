@@ -125,6 +125,53 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Focus and exposure on a point of the picture (0…1 across the
+    /// upright picture, from the top left), and the exposure bias back to 0.
+    func focus(at point: CGPoint) {
+        queue.async { [self] in
+            guard let device, (try? device.lockForConfiguration()) != nil else { return }
+            // The sensor lies on its side: its x runs down the upright picture.
+            let sensor = CGPoint(x: point.y, y: 1 - point.x)
+            if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
+                device.focusPointOfInterest = sensor
+                device.focusMode = .autoFocus
+            }
+            if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposurePointOfInterest = sensor
+                device.exposureMode = .continuousAutoExposure
+            }
+            device.isSubjectAreaChangeMonitoringEnabled = true
+            device.setExposureTargetBias(0)
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Back to watching the whole picture (when the scene changes).
+    func refocus() {
+        queue.async { [self] in
+            guard let device, (try? device.lockForConfiguration()) != nil else { return }
+            if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                device.focusMode = .continuousAutoFocus
+            }
+            if device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                device.exposureMode = .continuousAutoExposure
+            }
+            device.isSubjectAreaChangeMonitoringEnabled = false
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Brighter or darker than the camera would pick, in stops.
+    func bias(_ stops: Float) {
+        queue.async { [self] in
+            guard let device, (try? device.lockForConfiguration()) != nil else { return }
+            device.setExposureTargetBias(min(max(stops, device.minExposureTargetBias), device.maxExposureTargetBias))
+            device.unlockForConfiguration()
+        }
+    }
+
     // MARK: Shooting
 
     /// Takes a photo the way the phone is held; ProRAW alongside when `raw`.

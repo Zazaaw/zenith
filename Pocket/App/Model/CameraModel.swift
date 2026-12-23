@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Satu Visual
 
+@preconcurrency import AVFoundation
 import CoreImage
 import Observation
 import Photos
@@ -32,8 +33,13 @@ final class CameraModel {
     private(set) var extras: Darkroom.Extras
     private(set) var raw: Bool
     private(set) var keepInPhotos: Bool
-    /// Small pictures of the current view through each look, by look id.
-    private(set) var thumbnails: [String: UIImage] = [:]
+    /// The grid of thirds and the level over the viewfinder.
+    private(set) var grid: Bool
+    /// Brighter or darker than the camera would pick, in stops (−2…2).
+    private(set) var bias: Float = 0
+    /// Where focus was last put, 0…1 across the upright picture, and a count that moves each time.
+    private(set) var focusPoint: CGPoint?
+    private(set) var focusCount = 0
     private(set) var lastShot: UIImage?
     /// Shots on their way through the darkroom.
     private(set) var developing = 0
@@ -46,12 +52,13 @@ final class CameraModel {
     private(set) var askingMac = false
 
     private let defaults = UserDefaults.standard
-    private var thumbnailTask: Task<Void, Never>?
+    private var sceneWatch: (any NSObjectProtocol)?
 
     private init() {
         let saved = Self.loadImported()
         imported = saved
-        looks = PocketCameraLook.builtIn + saved
+        looks = Self.ordered(PocketCameraLook.builtIn + saved, by: defaults.stringArray(forKey: Keys.order) ?? [])
+        grid = defaults.bool(forKey: Keys.grid)
         lookID = defaults.string(forKey: Keys.look) ?? PocketCameraLook.natural.id
         extras = Darkroom.Extras(grain: defaults.object(forKey: Keys.grain) as? Bool ?? true,
                                  date: defaults.bool(forKey: Keys.date), frame: defaults.bool(forKey: Keys.frame))
@@ -64,7 +71,7 @@ final class CameraModel {
 
     private enum Keys {
         static let look = "camera.look", grain = "camera.grain", date = "camera.date", frame = "camera.frame"
-        static let raw = "camera.raw", photos = "camera.photos"
+        static let raw = "camera.raw", photos = "camera.photos", grid = "camera.grid", order = "camera.order"
     }
 
     var look: PocketCameraLook { looks.first { $0.id == lookID } ?? .natural }
@@ -75,21 +82,27 @@ final class CameraModel {
         guard status != .running, status != .starting else { return }
         status = .starting
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        // The first look in the strip is the one the camera opens with.
+        if let first = looks.first, first.id != lookID {
+            lookID = first.id
+            defaults.set(first.id, forKey: Keys.look)
+        }
+        bias = 0
+        focusPoint = nil
         engine.start { result in
             Task { @MainActor in CameraModel.shared.started(result) }
         }
-        thumbnailTask?.cancel()
-        thumbnailTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1.2))
-                await self?.refreshThumbnails()
+        if sceneWatch == nil {
+            sceneWatch = NotificationCenter.default.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification,
+                                                                object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { CameraModel.shared.sceneChanged() }
             }
         }
     }
 
     func stop() {
-        thumbnailTask?.cancel()
-        thumbnailTask = nil
+        if let sceneWatch { NotificationCenter.default.removeObserver(sceneWatch) }
+        sceneWatch = nil
         engine.stop()
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         if status == .running || status == .starting { status = .idle }
@@ -116,15 +129,39 @@ final class CameraModel {
         Haptics.select()
     }
 
-    private func refreshThumbnails() async {
-        guard status == .running, let frame = engine.frame else { return }
-        let looks = self.looks
-        let pictures = await Task.detached(priority: .utility) {
-            var made: [String: UIImage] = [:]
-            for look in looks { made[look.id] = Darkroom.shared.thumbnail(frame, look: look, side: 132) }
-            return made
-        }.value
-        thumbnails = pictures
+    // MARK: Focus and exposure
+
+    /// Focus and exposure on what was tapped; the bias starts again from 0.
+    func focus(at point: CGPoint) {
+        guard status == .running else { return }
+        focusPoint = point
+        focusCount += 1
+        bias = 0
+        engine.focus(at: point)
+        Haptics.select()
+    }
+
+    /// The bias, as the finger slides up (brighter) or down.
+    func setBias(_ stops: Float) {
+        let value = (min(2, max(-2, stops)) * 10).rounded() / 10
+        guard value != bias else { return }
+        if value == 0 || abs(value) == 2 { Haptics.select() }
+        bias = value
+        engine.bias(value)
+    }
+
+    /// The scene moved on from what was tapped: the whole picture again.
+    private func sceneChanged() {
+        guard focusPoint != nil else { return }
+        focusPoint = nil
+        engine.refocus()
+        engine.bias(bias)
+    }
+
+    func setGrid(_ on: Bool) {
+        grid = on
+        defaults.set(on, forKey: Keys.grid)
+        Haptics.select()
     }
 
     // MARK: Choosing
@@ -134,6 +171,24 @@ final class CameraModel {
         lookID = look.id
         defaults.set(look.id, forKey: Keys.look)
         Haptics.select()
+    }
+
+    /// `id` moved to sit where `target` is (the strip, dragged); the first is the one the camera opens with.
+    func move(_ id: String, to target: String) {
+        guard id != target, let from = looks.firstIndex(where: { $0.id == id }),
+              let to = looks.firstIndex(where: { $0.id == target }) else { return }
+        let look = looks.remove(at: from)
+        looks.insert(look, at: to)
+        defaults.set(looks.map(\.id), forKey: Keys.order)
+        Haptics.select()
+    }
+
+    private static func ordered(_ looks: [PocketCameraLook], by order: [String]) -> [PocketCameraLook] {
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return looks.enumerated().sorted { a, b in
+            let ra = rank[a.element.id] ?? order.count + a.offset, rb = rank[b.element.id] ?? order.count + b.offset
+            return ra < rb
+        }.map(\.element)
     }
 
     /// The next or previous look, for a swipe across the preview.
@@ -219,7 +274,7 @@ final class CameraModel {
     }
 
     private func saveImported() {
-        looks = PocketCameraLook.builtIn + imported
+        looks = Self.ordered(PocketCameraLook.builtIn + imported, by: defaults.stringArray(forKey: Keys.order) ?? looks.map(\.id))
         if let data = try? JSONEncoder().encode(imported) { try? data.write(to: Self.importedFile, options: .atomic) }
     }
 

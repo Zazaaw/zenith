@@ -31,7 +31,7 @@ final class Darkroom: @unchecked Sendable {
         if let cached = lock.withLock({ cubes[key] }) { return cached }
         let data = look.cube(size: Self.cubeSize).withUnsafeBufferPointer { Data(buffer: $0) }
         lock.withLock {
-            if cubes.count > 24 { cubes.removeAll() }
+            if cubes.count > 64 { cubes.removeAll() }
             cubes[key] = data
         }
         return data

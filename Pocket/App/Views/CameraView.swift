@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Satu Visual
 
+import CoreMotion
 import PocketKit
 import SwiftUI
 
@@ -14,6 +15,9 @@ struct CameraView: View {
     @Environment(\.scenePhase) private var phase
     @State private var addingLook = false
     @State private var settings = false
+    /// Which way the finger on the viewfinder is going: across changes the look, up and down the exposure.
+    @State private var dragAxis: Axis?
+    @State private var dragStartBias: Float = 0
     private var camera: CameraModel { CameraModel.shared }
 
     var body: some View {
@@ -97,7 +101,11 @@ struct CameraView: View {
                 note("This iPhone has no back camera Pocket can use.", action: nil, perform: {})
             default:
                 CameraPreview(engine: camera.engine, look: camera.look, grain: camera.extras.grain)
+                    .overlay { touches(camera) }
+                    .overlay { if camera.grid { GridGuide() } }
+                    .overlay { FocusMark(point: camera.focusPoint, count: camera.focusCount, bias: camera.bias) }
                     .overlay { frameGuide(camera.extras.frame) }
+                    .overlay(alignment: .top) { biasBadge(camera) }
                     .overlay(alignment: .bottom) { zoomChips(camera) }
                     .overlay(alignment: .bottomTrailing) {
                         if camera.extras.date {
@@ -117,13 +125,55 @@ struct CameraView: View {
         }
         .aspectRatio(3 / 4, contentMode: .fit)
         .clipped()
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 30).onEnded { value in
-            guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            camera.step(value.translation.width < 0 ? 1 : -1)
-        })
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Viewfinder, \(camera.look.name)")
+    }
+
+    /// Tap to focus there; slide up or down for exposure; swipe across for the next look.
+    private func touches(_ camera: CameraModel) -> some View {
+        GeometryReader { geometry in
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 10)
+                    .onChanged { value in
+                        if dragAxis == nil {
+                            dragAxis = abs(value.translation.width) > abs(value.translation.height) ? .horizontal : .vertical
+                            dragStartBias = camera.bias
+                        }
+                        if dragAxis == .vertical {
+                            camera.setBias(dragStartBias - Float(value.translation.height / (geometry.size.height * 0.45) * 2))
+                        }
+                    }
+                    .onEnded { value in
+                        if dragAxis == .horizontal, abs(value.translation.width) > 30 {
+                            camera.step(value.translation.width < 0 ? 1 : -1)
+                        }
+                        dragAxis = nil
+                    })
+                .simultaneousGesture(SpatialTapGesture().onEnded { value in
+                    guard geometry.size.width > 0, geometry.size.height > 0 else { return }
+                    camera.focus(at: CGPoint(x: value.location.x / geometry.size.width, y: value.location.y / geometry.size.height))
+                })
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func biasBadge(_ camera: CameraModel) -> some View {
+        if camera.bias != 0 {
+            Button { camera.setBias(0) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "sun.max.fill").font(.system(size: 11, weight: .bold))
+                    Text(String(format: "%+.1f", camera.bias)).font(.system(size: 12, weight: .bold, design: .monospaced))
+                }
+                .foregroundStyle(Color.yellow)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(.black.opacity(0.5), in: Capsule())
+            }
+            .padding(.top, 12)
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            .accessibilityLabel("Exposure \(String(format: "%+.1f", camera.bias)), tap to reset")
+        }
     }
 
     private func frameGuide(_ on: Bool) -> some View {
@@ -188,12 +238,22 @@ struct CameraView: View {
     private func strip(_ camera: CameraModel) -> some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                LazyHStack(spacing: 12) {
                     ForEach(camera.looks) { look in
-                        LookChip(look: look, picture: camera.thumbnails[look.id], on: look.id == camera.lookID) {
+                        LookChip(look: look, engine: camera.engine, on: look.id == camera.lookID) {
                             camera.choose(look)
                         }
                         .id(look.id)
+                        // Hold and drag a look to move it; the first is the one the camera opens with.
+                        .draggable(look.id) {
+                            Text(look.name).font(K.sans(13, bold: true)).foregroundStyle(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 8).background(.black, in: Capsule())
+                        }
+                        .dropDestination(for: String.self) { ids, _ in
+                            guard let id = ids.first else { return false }
+                            withAnimation(Motion.spring) { camera.move(id, to: look.id) }
+                            return true
+                        }
                     }
                     Button { addingLook = true } label: {
                         VStack(spacing: 7) {
@@ -243,7 +303,8 @@ struct CameraView: View {
             .disabled(camera.status != .running)
             .accessibilityLabel("Take a photo")
 
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
+                extra("grid", "grid", on: camera.grid) { camera.setGrid(!camera.grid) }
                 extra("circle.dotted", "grain", on: camera.extras.grain) { camera.setExtras { $0.grain.toggle() } }
                 extra("calendar", "date", on: camera.extras.date) { camera.setExtras { $0.date.toggle() } }
                 extra("square.dashed", "frame", on: camera.extras.frame) { camera.setExtras { $0.frame.toggle() } }
@@ -266,10 +327,10 @@ struct CameraView: View {
     }
 }
 
-/// One look in the strip: the view through it, its name, LR when it came from Lightroom.
+/// One look in the strip: the live view through it, its name, LR when it came from Lightroom.
 private struct LookChip: View {
     let look: PocketCameraLook
-    let picture: UIImage?
+    let engine: CameraEngine
     let on: Bool
     let action: () -> Void
 
@@ -277,14 +338,10 @@ private struct LookChip: View {
         Button(action: action) {
             VStack(spacing: 7) {
                 ZStack(alignment: .bottomTrailing) {
-                    Group {
-                        if let picture {
-                            Image(uiImage: picture).resizable().scaledToFill()
-                        } else {
-                            Color.white.opacity(0.08)
-                        }
-                    }
-                    .frame(width: 60, height: 60)
+                    CameraPreview(engine: engine, look: look, grain: false, framesPerSecond: 20)
+                        .background(Color.white.opacity(0.08))
+                        .allowsHitTesting(false)
+                        .frame(width: 60, height: 60)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     if look.origin == .lightroom {
                         Text("LR").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
@@ -318,5 +375,99 @@ private struct Blink: ViewModifier {
                 shown = true
                 withAnimation(.easeOut(duration: 0.25)) { shown = false }
             }
+    }
+}
+
+/// Thirds, and a level across the middle that turns yellow when the phone is straight.
+private struct GridGuide: View {
+    @State private var level = Level()
+
+    var body: some View {
+        GeometryReader { geometry in
+            let w = geometry.size.width, h = geometry.size.height
+            Path { path in
+                for i in 1...2 {
+                    path.move(to: CGPoint(x: w * CGFloat(i) / 3, y: 0)); path.addLine(to: CGPoint(x: w * CGFloat(i) / 3, y: h))
+                    path.move(to: CGPoint(x: 0, y: h * CGFloat(i) / 3)); path.addLine(to: CGPoint(x: w, y: h * CGFloat(i) / 3))
+                }
+            }
+            .stroke(.white.opacity(0.35), lineWidth: 0.6)
+            if let tilt = level.tilt {
+                let straight = abs(tilt) < 1
+                HStack(spacing: 0) {
+                    Rectangle().frame(width: 34, height: 1.4)
+                    Spacer().frame(width: 30)
+                    Rectangle().frame(width: 34, height: 1.4)
+                }
+                .foregroundStyle(straight ? Color.yellow : .white.opacity(0.85))
+                .rotationEffect(.degrees(straight ? 0 : -tilt))
+                .position(x: w / 2, y: h / 2)
+                .animation(.easeOut(duration: 0.12), value: tilt)
+                .sensoryFeedback(.selection, trigger: straight) { _, now in now }
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear { level.start() }
+        .onDisappear { level.stop() }
+    }
+}
+
+/// How far the phone leans from straight (upright or on its side), in
+/// degrees; nil while it points at the floor or the sky.
+@MainActor
+@Observable
+private final class Level {
+    private(set) var tilt: Double?
+    private let motion = CMMotionManager()
+
+    func start() {
+        guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
+        motion.deviceMotionUpdateInterval = 1 / 30
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let gravity = data?.gravity else { return }
+            MainActor.assumeIsolated {
+                guard abs(gravity.z) < 0.85 else { self?.tilt = nil; return }
+                let roll = atan2(gravity.x, -gravity.y) * 180 / .pi
+                let off = roll - (roll / 90).rounded() * 90
+                self?.tilt = (off * 10).rounded() / 10
+            }
+        }
+    }
+
+    func stop() { motion.stopDeviceMotionUpdates() }
+}
+
+/// Where focus was put: a square that dims after a moment, with the sun and the bias beside it.
+private struct FocusMark: View {
+    let point: CGPoint?
+    let count: Int
+    let bias: Float
+    @State private var dim = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            if let point {
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(Color.yellow, lineWidth: 1.2).frame(width: 72, height: 72)
+                    VStack(spacing: 3) {
+                        Image(systemName: "sun.max.fill").font(.system(size: 13, weight: .bold))
+                        if bias != 0 { Text(String(format: "%+.1f", bias)).font(.system(size: 9, weight: .bold, design: .monospaced)) }
+                    }
+                    .foregroundStyle(Color.yellow)
+                    .frame(width: 26)
+                }
+                .offset(x: 16)
+                .position(x: point.x * geometry.size.width, y: point.y * geometry.size.height)
+                .opacity(dim ? 0.45 : 1)
+                .transition(.scale(scale: 1.25).combined(with: .opacity))
+            }
+        }
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.2), value: count)
+        .task(id: "\(count) \(bias)") {
+            dim = false
+            try? await Task.sleep(for: .seconds(2))
+            withAnimation(.easeOut(duration: 0.4)) { dim = true }
+        }
     }
 }

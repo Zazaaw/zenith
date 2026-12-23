@@ -6,16 +6,18 @@ import MetalKit
 import PocketKit
 import SwiftUI
 
-/// The camera's live picture through the look in use, drawn with Metal at
-/// 30 frames a second: each frame is scaled to fill first, so the look only
-/// works on the pixels that show.
+/// The camera's live picture through a look, drawn with Metal: the
+/// viewfinder at 30 frames a second, each look in the strip as a small live
+/// square. Each frame is scaled to fill first, so the look only works on the
+/// pixels that show.
 struct CameraPreview: UIViewRepresentable {
     let engine: CameraEngine
     let look: PocketCameraLook
     let grain: Bool
+    var framesPerSecond = 30
 
     func makeUIView(context: Context) -> PreviewView {
-        let view = PreviewView(engine: engine)
+        let view = PreviewView(engine: engine, framesPerSecond: framesPerSecond)
         view.look = look
         view.grain = grain
         return view
@@ -32,22 +34,25 @@ struct CameraPreview: UIViewRepresentable {
 }
 
 final class PreviewView: MTKView, MTKViewDelegate {
+    /// One device, queue and Core Image context for every preview on screen.
+    private static let device = MTLCreateSystemDefaultDevice()
+    private static let queue = device?.makeCommandQueue()
+    private static let context = device.map { CIContext(mtlDevice: $0, options: [.cacheIntermediates: false]) }
+    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+
     private let engine: CameraEngine
-    private let queue: MTLCommandQueue?
-    private let context: CIContext?
+    private let queue = PreviewView.queue
+    private let context = PreviewView.context
     var look = PocketCameraLook.natural
     var grain = false
     private var tick = 0
 
-    init(engine: CameraEngine) {
+    init(engine: CameraEngine, framesPerSecond: Int = 30) {
         self.engine = engine
-        let device = MTLCreateSystemDefaultDevice()
-        queue = device?.makeCommandQueue()
-        context = device.map { CIContext(mtlDevice: $0, options: [.cacheIntermediates: false]) }
-        super.init(frame: .zero, device: device)
+        super.init(frame: .zero, device: Self.device)
         framebufferOnly = false
         colorPixelFormat = .bgra8Unorm
-        preferredFramesPerSecond = 30
+        preferredFramesPerSecond = framesPerSecond
         isOpaque = true
         backgroundColor = .black
         clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -74,7 +79,7 @@ final class PreviewView: MTKView, MTKViewDelegate {
         tick += 1
         image = Darkroom.shared.develop(image, look: look, grain: grain, seed: tick / 2)
         context.render(image, to: drawable.texture, commandBuffer: buffer, bounds: CGRect(origin: .zero, size: size),
-                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+                       colorSpace: Self.sRGB)
         buffer.present(drawable)
         buffer.commit()
     }
