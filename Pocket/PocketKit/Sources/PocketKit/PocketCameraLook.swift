@@ -631,7 +631,7 @@ extension PocketCameraLook {
         return look
     }()
 
-    public static let builtIn: [PocketCameraLook] = [natural, warm400, mono, tealNight]
+    public static let builtIn: [PocketCameraLook] = [natural] + fujifilm + [warm400, mono, tealNight]
 }
 
 // MARK: Presets on the Mac

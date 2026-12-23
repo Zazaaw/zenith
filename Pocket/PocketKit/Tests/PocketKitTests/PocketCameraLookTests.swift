@@ -165,7 +165,10 @@ struct PocketCameraLookTests {
     }
 
     @Test func builtInsRoundTrip() throws {
-        #expect(PocketCameraLook.builtIn.map(\.name) == ["Natural", "Warm 400", "Mono", "Teal Night"])
+        #expect(PocketCameraLook.builtIn.map(\.name) == ["Natural", "Provia", "Velvia", "Astia", "Classic Chrome", "Reala Ace",
+                                                        "Pro Neg Hi", "Classic Neg", "Nostalgic Neg", "Eterna", "Acros",
+                                                        "Warm 400", "Mono", "Teal Night"])
+        #expect(Set(PocketCameraLook.builtIn.map(\.id)).count == PocketCameraLook.builtIn.count)
         #expect(!PocketCameraLook.natural.hasAdjustments && PocketCameraLook.builtIn.dropFirst().allSatisfy(\.hasAdjustments))
         let again = try JSONDecoder().decode([PocketCameraLook].self, from: JSONEncoder().encode(PocketCameraLook.builtIn))
         #expect(again == PocketCameraLook.builtIn)
