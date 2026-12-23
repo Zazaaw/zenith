@@ -4,7 +4,8 @@
 import PocketKit
 import SwiftUI
 
-/// The paired Mac, the link, the names, Remote, the look, and unpairing.
+/// The Shelf's modules, the Zenith settings the Mac shares, the paired Mac,
+/// the link, the names, Remote, the look, and unpairing.
 struct SettingsSheet: View {
     @Environment(PocketModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -33,8 +34,12 @@ struct SettingsSheet: View {
                          sentence: PocketSentence(lead: "Paired with ", value: model.pairing?.macName ?? "no Mac", after: ".",
                                                   rest: "", tone: .plain))
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionLabel(text: "Mac")
+                        ModulesSettingsSection()
                             .blurFade(index: 2)
+                        MacSettingsSection()
+                            .padding(.top, 12)
+                            .blurFade(index: 3)
+                        SectionLabel(text: "Mac").padding(.top, 22)
                         Rows {
                             Row(symbol: "laptopcomputer", title: model.pairing?.macName ?? "Mac", meta: heardLine) { EmptyView() }
                             Row(symbol: "dot.radiowaves.left.and.right", title: "Relay", meta: linkLine, divider: false) { EmptyView() }

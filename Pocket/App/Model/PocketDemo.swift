@@ -52,9 +52,9 @@ enum PocketDemo {
         switch value(after: "-PocketDemoTab") {
         case "home": return .home
         case "mac": return .mac
-        case "remote": return .remote
         case "claude": return .claude
-        case "devices": return .devices
+        case "shelf": return .shelf
+        case let other?: return PocketModuleID(rawValue: other).map { .module($0) }
         default: return nil
         }
     }
@@ -129,6 +129,12 @@ enum PocketDemo {
             PocketMacState.Prayer(name: name, at: day.addingTimeInterval(TimeInterval(minutes * 60)))
         }
         if let asr = state.prayers?.first(where: { $0.at > now }) { state.nextPrayer = asr }
+        state.settings = PocketMacSettings(toggles: [
+            .init(id: "privacyBlur", title: "Privacy Blur", detail: "chats shown as they are", symbol: "eye.slash", tint: "purple", on: false),
+            .init(id: "mechakey", title: "Mechakey", detail: "keyboard sounds on", symbol: "keyboard", tint: "amber", on: true),
+            .init(id: "desktopWidgets", title: "Desktop Widgets", detail: "on the wallpaper", symbol: "rectangle.3.group", tint: "blue", on: true),
+            .init(id: "meetings", title: "Meetings", detail: "a heads-up before each call", symbol: "video", tint: "emerald", on: true),
+        ])
         return state
     }
 
@@ -191,6 +197,8 @@ enum PocketDemo {
             if action == .playPause { state.nowPlaying?.playing.toggle() }
         case .unlockMac:
             state.locked = false
+        case .setSetting(let id, let on):
+            if let index = state.settings?.toggles.firstIndex(where: { $0.id == id }) { state.settings?.toggles[index].on = on }
         case .answer(let id, _):
             state.questions.removeAll { $0.id == id }
             if let index = state.claude?.sessions.firstIndex(where: { $0.state == .asking }) {

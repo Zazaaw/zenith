@@ -4,9 +4,10 @@
 import PocketKit
 import SwiftUI
 
-/// The introduction and pairing until there is a Mac; then the five tabs,
-/// each in its own scroll view (Remote fills the screen instead, its
-/// trackpad wanting every finger), over the Liquid Glass island bar.
+/// The introduction and pairing until there is a Mac; then the tabs (Home,
+/// Claude, Mac, the modules and the Shelf), each in its own scroll view
+/// (Remote fills the screen instead, its trackpad wanting every finger),
+/// over the Liquid Glass island bar.
 struct RootView: View {
     @Environment(PocketModel.self) private var model
     @AppStorage("pocket.onboarded") private var onboarded = false
@@ -69,7 +70,7 @@ struct RootView: View {
             seenTabs = [model.tab]
         }
         .onChange(of: model.tab) { old, new in
-            direction = new.rawValue >= old.rawValue ? 1 : -1
+            direction = model.position(of: new) >= model.position(of: old) ? 1 : -1
             shownFirst = !seenTabs.contains(new)
             seenTabs.insert(new)
             withAnimation(Motion.spring) { shownTab = new }
@@ -80,6 +81,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $model.showingSettings) {
             SettingsSheet().environment(model)
+        }
+        .sheet(isPresented: $model.showingFiles) {
+            FilesSheet().environment(model)
         }
         // StandBy: charging on its side, or opened from Settings.
         .fullScreenCover(isPresented: Binding(get: { StandByWatch.shared.showing && model.pairing != nil },
@@ -141,8 +145,10 @@ struct RootView: View {
         case .home: HomeView(now: now)
         case .claude: ClaudeView(now: now)
         case .mac: MacView(now: now)
-        case .remote: RemoteView(now: now)
-        case .devices: DevicesView(now: now)
+        case .module(.remote): RemoteView(now: now)
+        case .module(.devices): DevicesView(now: now)
+        // Files opens as a sheet (`PocketModel.open`); never a page.
+        case .module(.files), .shelf: ShelfView(now: now)
         }
     }
 }

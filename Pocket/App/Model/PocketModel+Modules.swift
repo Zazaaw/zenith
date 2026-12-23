@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import Foundation
+import PocketKit
+import SwiftUI
+
+/// The Shelf: which modules are on, their order, the island bar's pins,
+/// and opening one. Kept on this iPhone (`PocketModulePrefs`).
+extension PocketModel {
+    static let modulesKey = "pocket.modules"
+
+    static func loadModules(_ defaults: UserDefaults = .standard) -> PocketModulePrefs {
+        guard let data = defaults.data(forKey: modulesKey),
+              let prefs = try? JSONDecoder().decode(PocketModulePrefs.self, from: data) else { return .standard }
+        return prefs
+    }
+
+    /// The island bar, left to right.
+    var barTabs: [Tab] {
+        [.home, .claude, .mac] + modules.pinned.map { .module($0) } + [.shelf]
+    }
+
+    /// Where a tab sits, for the way a page slides in: a module opened from
+    /// the Shelf comes in from beyond it.
+    func position(of tab: Tab) -> Int {
+        barTabs.firstIndex(of: tab) ?? barTabs.count
+    }
+
+    /// Opens a module: its page, or Pocket Files' sheet. One that is off
+    /// opens the Shelf instead, where it can be turned on.
+    func open(_ module: PocketModuleID) {
+        guard modules.isOn(module) else {
+            if tab == .shelf { show("\(module.title) is off. Hold it on the Shelf to turn it on.", ok: false) }
+            tab = .shelf
+            return
+        }
+        switch module.kind {
+        case .page: tab = .module(module)
+        case .sheet: showingFiles = true
+        }
+    }
+
+    func setModule(_ module: PocketModuleID, on: Bool) {
+        update { $0.setOn(module, on) }
+        if !on, tab == .module(module) { tab = .shelf }
+    }
+
+    /// Pins or unpins; says so when the bar is full.
+    func pin(_ module: PocketModuleID, _ pin: Bool) {
+        var next = modules
+        guard next.setPinned(module, pin) else {
+            show(modules.isOn(module) ? "The island holds \(PocketModulePrefs.maxPins). Unpin one first."
+                                       : "Turn \(module.title) on to pin it.", ok: false)
+            return
+        }
+        update { $0 = next }
+    }
+
+    func moveModule(_ module: PocketModuleID, to index: Int) {
+        update { $0.move(module, to: index) }
+    }
+
+    private func update(_ change: (inout PocketModulePrefs) -> Void) {
+        var next = modules
+        change(&next)
+        guard next != modules else { return }
+        setModules(next)
+        if let data = try? JSONEncoder().encode(next) { UserDefaults.standard.set(data, forKey: Self.modulesKey) }
+    }
+
+    /// One line under a module's name, from what the Mac last said.
+    func caption(_ module: PocketModuleID) -> String {
+        guard modules.isOn(module) else { return "off" }
+        switch module {
+        case .remote:
+            guard let offer = state?.remote else { return "off on the Mac" }
+            return offer.far != nil ? "Wi-Fi + internet" : "on the same Wi-Fi"
+        case .files:
+            return "browse and carry files"
+        case .devices:
+            let count = batteryItems.count
+            return count == 1 ? "1 battery" : "\(count) batteries"
+        }
+    }
+}
+
+extension PocketModuleID {
+    enum Kind { case page, sheet }
+
+    var kind: Kind { self == .files ? .sheet : .page }
+
+    var title: String {
+        switch self {
+        case .remote: "Remote"
+        case .files: "Files"
+        case .devices: "Devices"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .remote: "av.remote.fill"
+        case .files: "folder.fill"
+        case .devices: "battery.75percent"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .remote: K.amber
+        case .files: K.blue
+        case .devices: K.emerald
+        }
+    }
+}
+
+extension K {
+    /// A colour the Mac names (`PocketMacSettings.Toggle.tint`); grey when unknown.
+    static func named(_ name: String) -> Color {
+        switch name {
+        case "blue": blue
+        case "purple": purple
+        case "amber": amber
+        case "emerald": emerald
+        case "red": red
+        default: muted
+        }
+    }
+}

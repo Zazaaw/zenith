@@ -40,7 +40,7 @@ struct PocketApp: App {
             .onOpenURL { url in
                 if let tab = PocketModel.Tab(route: url) {
                     model.showingSettings = false
-                    model.tab = tab
+                    if case .module(let module) = tab { model.open(module) } else { model.tab = tab }
                 } else if !model.open(url) { model.show("That isn't a Zenith pairing code.", ok: false) }
             }
         }

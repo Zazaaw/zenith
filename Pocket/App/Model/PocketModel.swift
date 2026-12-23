@@ -23,21 +23,29 @@ final class PocketModel {
         let ok: Bool
     }
 
-    /// The tabs, in the island bar's order.
-    enum Tab: Int, CaseIterable, Identifiable {
-        case home, claude, mac, remote, devices
-        var id: Int { rawValue }
+    /// What the island bar opens: Home, Claude and Mac always, a module
+    /// (pinned there, or opened from the Shelf), and the Shelf itself.
+    enum Tab: Hashable, Identifiable {
+        case home, claude, mac, module(PocketModuleID), shelf
+        var id: String {
+            if case .module(let module) = self { return "module." + module.rawValue }
+            return String(describing: self)
+        }
 
-        /// A widget's link: `zenith-pocket://claude` and the like.
+        static let remote = Tab.module(.remote)
+        static let devices = Tab.module(.devices)
+
+        /// A widget's link: `zenith-pocket://claude`, `zenith-pocket://remote` and the like.
         init?(route url: URL) {
-            guard url.scheme == PocketPairing.urlScheme else { return nil }
-            switch url.host() {
+            guard url.scheme == PocketPairing.urlScheme, let host = url.host() else { return nil }
+            switch host {
             case "home": self = .home
             case "claude": self = .claude
             case "mac": self = .mac
-            case "remote": self = .remote
-            case "devices": self = .devices
-            default: return nil
+            case "shelf": self = .shelf
+            default:
+                guard let module = PocketModuleID(rawValue: host) else { return nil }
+                self = .module(module)
             }
         }
     }
@@ -91,6 +99,11 @@ final class PocketModel {
 
     var tab: Tab = .home
     var showingSettings = false
+    /// Pocket Files, opened from the Shelf or the island bar (the Mac tab
+    /// keeps its own card for it).
+    var showingFiles = false
+    /// The Shelf's modules: on or off, their order, and the island's pins.
+    private(set) var modules: PocketModulePrefs = PocketModel.loadModules()
     /// A code scanned (or opened) while already paired, waiting for a yes.
     var replacement: PocketPairing?
 
@@ -502,6 +515,21 @@ final class PocketModel {
         default:
             show(line, ok: result.ok)
         }
+    }
+
+    // MARK: Modules
+
+    /// The Shelf's one setter (PocketModel+Modules.swift saves it).
+    func setModules(_ next: PocketModulePrefs) { modules = next }
+
+    // MARK: Zenith's settings
+
+    /// Switches one of the settings the Mac shares. Shown switched at once;
+    /// the Mac's next state (or its refusal) has the last word.
+    func setSetting(_ id: String, on: Bool) {
+        guard let index = state?.settings?.toggles.firstIndex(where: { $0.id == id }) else { return }
+        guard send(.setSetting(id: id, on: on)) else { return }
+        state?.settings?.toggles[index].on = on
     }
 
     // MARK: Demo

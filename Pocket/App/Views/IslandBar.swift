@@ -4,10 +4,13 @@
 import PocketKit
 import SwiftUI
 
-/// The tab bar as Zenith's island, in Liquid Glass: the selected tab is a
+/// The tab bar as Zenith's island, in Liquid Glass: Home, Claude, Mac, the
+/// modules pinned from the Shelf, and the Shelf. The selected tab is a
 /// solid pill with its name (black in light, white in dark) that slides
 /// between tabs, with a dot where something needs a look (amber and pulsing
-/// on Claude while it waits or asks, red on Devices when a battery is low).
+/// on Claude while it waits or asks, red on Devices when a battery is low,
+/// or on the Shelf when Devices isn't pinned). A module opened from the
+/// Shelf takes the Shelf's place in the bar while it's open.
 ///
 /// When Claude asks for permission, or finishes a turn and waits, the same
 /// piece of glass morphs into a card that says so; folding it away morphs
@@ -21,11 +24,32 @@ struct IslandBar: View {
     /// Waiting turns folded away here, by session and turn.
     @State private var dismissedWaits: Set<String> = []
 
-    private static let items: [(PocketModel.Tab, String, String)] = [
-        (.home, "house.fill", "Home"), (.claude, "sparkles", "Claude"),
-        (.mac, "macbook", "Mac"), (.remote, "av.remote.fill", "Remote"),
-        (.devices, "battery.75percent", "Devices"),
-    ]
+    private struct Item: Identifiable {
+        let tab: PocketModel.Tab
+        let symbol: String
+        let title: String
+        var id: String { tab.id }
+    }
+
+    /// The module open from the Shelf (not pinned), shown in the Shelf's place.
+    private var visiting: PocketModuleID? {
+        guard case .module(let module) = model.tab, !model.modules.isPinned(module) else { return nil }
+        return module
+    }
+
+    private var items: [Item] {
+        model.barTabs.map { tab in
+            switch tab {
+            case .home: Item(tab: tab, symbol: "house.fill", title: "Home")
+            case .claude: Item(tab: tab, symbol: "sparkles", title: "Claude")
+            case .mac: Item(tab: tab, symbol: "macbook", title: "Mac")
+            case .module(let module): Item(tab: tab, symbol: module.symbol, title: module.title)
+            case .shelf:
+                if let module = visiting { Item(tab: tab, symbol: module.symbol, title: module.title) }
+                else { Item(tab: tab, symbol: "square.grid.2x2.fill", title: "Shelf") }
+            }
+        }
+    }
 
     /// What the island is open on, if anything. A question outranks a wait.
     private enum Open: Equatable {
@@ -86,25 +110,33 @@ struct IslandBar: View {
         let attention = PocketPresentation.attention(model.state, phone: model.phone, watch: model.watch)
         let asking = model.claude?.sessions.contains { $0.state == .asking } ?? false
         let claudeDot = attention.agents || asking || model.waitingSession() != nil
+        let items = items
+        let visiting = visiting
+        let devicesDot = attention.devices && model.modules.isOn(.devices)
+        // Six fit an iPhone's width when the idle ones sit a little closer.
+        let slot: CGFloat = items.count > 5 ? 44 : 52
         return HStack(spacing: 0) {
-            ForEach(Self.items, id: \.0) { tab, symbol, title in
-                let selected = model.tab == tab
+            ForEach(items) { item in
+                let tab = item.tab
+                let selected = model.tab == tab || (tab == .shelf && visiting != nil)
                 Button {
+                    if tab == .shelf, visiting != nil { Haptics.select(); model.tab = .shelf; return }
                     guard !selected else { return }
                     Haptics.select()
-                    model.tab = tab
+                    if case .module(let module) = tab { model.open(module) } else { model.tab = tab }
                 } label: {
                     HStack(spacing: 7) {
-                        Image(systemName: symbol)
+                        Image(systemName: item.symbol)
                             .font(.system(size: selected ? 16 : 17, weight: selected ? .semibold : .medium))
+                            .contentTransition(.symbolEffect(.replace))
                         if selected {
-                            Text(title).font(K.sans(14, bold: true)).fixedSize()
+                            Text(item.title).font(K.sans(14, bold: true)).fixedSize()
                                 .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
                         }
                     }
                     .foregroundStyle(selected ? K.inverse : K.muted)
                     .padding(.horizontal, selected ? 16 : 0)
-                    .frame(minWidth: 52, minHeight: 44)
+                    .frame(minWidth: slot, minHeight: 44)
                     .background {
                         if selected {
                             Capsule().fill(K.fg).matchedGeometryEffect(id: "pill", in: pill)
@@ -112,18 +144,20 @@ struct IslandBar: View {
                     }
                     .overlay(alignment: .topTrailing) {
                         if !selected && tab == .claude && claudeDot { dot(K.amber, pulsing: true) }
-                        if !selected && tab == .devices && attention.devices { dot(K.red) }
+                        if !selected && tab == .devices && devicesDot { dot(K.red) }
+                        if !selected && tab == .shelf && devicesDot && !model.modules.isPinned(.devices) { dot(K.red) }
                     }
                     .contentShape(Capsule())
                 }
                 .buttonStyle(PressStyle(haptic: false))
-                .accessibilityLabel(title)
+                .accessibilityLabel(item.title)
                 .accessibilityValue(!selected && tab == .claude && claudeDot ? "Claude is waiting for you" : "")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(6)
         .animation(Motion.respecting(reduceMotion, Motion.spring), value: model.tab)
+        .animation(Motion.respecting(reduceMotion, Motion.spring), value: model.modules)
     }
 
     private func dot(_ color: Color, pulsing: Bool = false) -> some View {
