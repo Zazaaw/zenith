@@ -14,25 +14,35 @@ extension PocketModel {
     /// A finger came down on the card. False (and a toast) when the Mac
     /// can't hear it, so nothing opens.
     @discardableResult
-    func beginThrowHold(from frame: CGRect) -> Bool {
+    func beginThrowHold(from frame: CGRect, finger: CGPoint? = nil) -> Bool {
         guard throwStage.payload != nil, !throwStage.isActive else { return false }
         guard PocketDemo.isOn || canControl() else {
             show(controlProblem() ?? PocketPresentation.unreachable, ok: false)
             return false
         }
-        throwStage.hold(from: frame)
+        throwStage.hold(from: frame, finger: finger)
         sendQuietly(.throwHold(true))
         return true
     }
 
-    /// Let go before the ring filled: both holes close, the card stays.
+    /// The finger came off: charged enough, the card is thrown; sooner, it stays.
+    func releaseThrowHold() {
+        guard throwStage.isHolding else { return }
+        if throwStage.isArmed(ThrowStage.now) {
+            throwCard(from: throwStage.cardFrame)
+        } else {
+            cancelThrowHold()
+        }
+    }
+
+    /// Let go before it charged (or the page went away): both holes close, the card stays.
     func cancelThrowHold() {
         guard throwStage.isHolding else { return }
         throwStage.letGo()
         sendQuietly(.throwHold(false))
     }
 
-    /// The ring filled: the card falls into the hole and its content goes
+    /// Thrown: the card goes into the hole and its content goes
     /// to the Mac, where it comes out of the notch.
     func throwCard(from frame: CGRect) {
         guard throwStage.isHolding, let payload = throwStage.payload else { return }
