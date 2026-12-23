@@ -77,7 +77,7 @@ extension PocketModel {
             guard let offer = state?.remote else { return "off on the Mac" }
             return offer.far != nil ? "Wi-Fi + internet" : "on the same Wi-Fi"
         case .files:
-            return "browse and carry files"
+            return "browse your Mac"
         case .devices:
             let count = batteryItems.count
             return count == 1 ? "1 battery" : "\(count) batteries"

@@ -317,7 +317,7 @@ struct StandBySettingsSection: View {
             SectionLabel(text: "StandBy").padding(.top, 22)
             Rows {
                 Row(symbol: "powerplug", title: "Open when charging on its side", meta: "while Pocket is open") {
-                    Toggle("Open when charging on its side", isOn: $auto).labelsHidden().tint(K.fg)
+                    Toggle("Open when charging on its side", isOn: $auto).labelsHidden().tint(K.emerald)
                 }
                 Row(symbol: "clock", title: "Open StandBy now", meta: "seven pages, full screen", divider: false) {
                     Button("Open") {

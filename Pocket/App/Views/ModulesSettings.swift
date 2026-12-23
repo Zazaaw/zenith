@@ -52,7 +52,7 @@ struct ModulesSettingsSection: View {
                 .opacity(on ? 1 : 0.4)
                 .accessibilityLabel(pinned ? "Unpin \(module.title) from the island" : "Pin \(module.title) to the island")
                 Toggle(module.title, isOn: Binding(get: { on }, set: { model.setModule(module, on: $0) }))
-                    .labelsHidden().tint(K.fg)
+                    .labelsHidden().tint(K.emerald)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
             .background(dragging == module ? K.wash : .clear)
@@ -125,7 +125,7 @@ struct MacSettingsSection: View {
                 }
                 Spacer(minLength: 8)
                 Toggle(toggle.title, isOn: Binding(get: { toggle.on }, set: { model.setSetting(toggle.id, on: $0) }))
-                    .labelsHidden().tint(K.fg)
+                    .labelsHidden().tint(K.emerald)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
             if divider { Rectangle().fill(K.border).frame(height: 1).padding(.leading, 58) }

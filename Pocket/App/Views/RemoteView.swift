@@ -392,13 +392,13 @@ struct RemoteSettingsSection: View {
             .surface(radius: 18)
             Rows {
                 Row(symbol: "arrow.up.and.down", title: "Natural scrolling", meta: "content moves with your fingers") {
-                    Toggle("Natural scrolling", isOn: $natural).labelsHidden().tint(K.fg)
+                    Toggle("Natural scrolling", isOn: $natural).labelsHidden().tint(K.emerald)
                 }
                 Row(symbol: "hand.tap", title: "Tap to click", meta: tapToClick ? "on the trackpad" : "click with its buttons") {
-                    Toggle("Tap to click", isOn: $tapToClick).labelsHidden().tint(K.fg)
+                    Toggle("Tap to click", isOn: $tapToClick).labelsHidden().tint(K.emerald)
                 }
                 Row(symbol: "keyboard", title: "Keyboard for text fields", meta: "rises when you click one on the Mac") {
-                    Toggle("Keyboard for text fields", isOn: $autoKeyboard).labelsHidden().tint(K.fg)
+                    Toggle("Keyboard for text fields", isOn: $autoKeyboard).labelsHidden().tint(K.emerald)
                 }
                 Row(symbol: "rectangle.on.rectangle", title: "Opens on", meta: "the Remote tab's first mode") {
                     Menu {
