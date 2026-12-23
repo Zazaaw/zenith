@@ -20,6 +20,7 @@ struct RecapPage: View {
     @ObservedObject private var vercel = VercelService.shared
     @ObservedObject private var github = GitHubService.shared
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var story = RecapStory.shared // Zenith fork: the day in words
 
     var body: some View {
         let language = l10n.language
@@ -31,7 +32,10 @@ struct RecapPage: View {
             .zenithMorph(on: cards.isEmpty)
             .environment(\.locale, locale)
             .onAppear { service.viewAppeared() }
-            .onDisappear { service.viewDisappeared() }
+            .onDisappear {
+                service.viewDisappeared()
+                story.hide()
+            }
     }
 
     @ViewBuilder
@@ -48,6 +52,9 @@ struct RecapPage: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if story.showing {
+            RecapStoryView(state: story.state)
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
         } else {
             RecapBento(cards: cards, size: size, locale: locale)
         }
@@ -209,6 +216,71 @@ struct RecapCountUp: View, Animatable {
     }
 }
 
+// MARK: - The day in words
+
+/// Zenith fork: GPT's few sentences about the day, in place of the cards.
+struct RecapStoryView: View {
+    let state: RecapStory.State
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 7) {
+                ZenithIslandGlyphTile(symbol: "sparkles", tint: ZenithIslandPalette.color(hex: RecapSource.agents.hex),
+                                      size: 18, cornerRadius: ZenithIsland.nestedRadius(padding: RecapCardView.inset))
+                Text("YOUR DAY")
+                    .font(ZenithType.mono(9.5, weight: .medium))
+                    .tracking(0.5)
+                    .foregroundStyle(ZenithIsland.label)
+                Spacer(minLength: 0)
+                if case .told = state {
+                    Button { RecapStory.shared.retell() } label: {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(ZenithIsland.secondary)
+                    .help("Write it again")
+                    .accessibilityLabel("Write it again")
+                }
+            }
+            content
+            Spacer(minLength: 0)
+            Text("Written by GPT from today's numbers")
+                .font(ZenithType.mono(9))
+                .foregroundStyle(ZenithIsland.meta)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .zenithIslandSoftCard()
+        .animation(reduceMotion ? nil : IslandMotion.reveal(0.4), value: state)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch state {
+        case .none, .asking:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Writing your day…")
+                    .font(.system(size: 13))
+                    .foregroundStyle(ZenithIsland.secondary)
+            }
+        case .told(let text):
+            Text(text)
+                .font(.system(size: 14.5))
+                .foregroundStyle(.white)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)))
+        case .failed(let line):
+            Label(line, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 12.5))
+                .foregroundStyle(ZenithStatus.error)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 // MARK: - The band's actions
 
 /// Copy as text and Save image, in the island's band above the page.
@@ -218,6 +290,7 @@ struct RecapPageActions: View {
     @ObservedObject private var vercel = VercelService.shared
     @ObservedObject private var github = GitHubService.shared
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var story = RecapStory.shared
     @State private var copied = false
     @State private var saved: Bool?
 
@@ -225,6 +298,11 @@ struct RecapPageActions: View {
         let text = ZenithStrings.recap(l10n.language)
         let empty = service.recap().isEmpty
         HStack(spacing: 2) {
+            // Zenith fork: the day in words, written by GPT on this tap only.
+            NotchIconButton(symbol: story.showing ? "square.grid.2x2" : "sparkles",
+                            title: story.showing ? "Show the cards" : "Tell my day", selected: story.showing) {
+                withAnimation(IslandMotion.reveal(0.35)) { story.toggle() }
+            }
             NotchIconButton(symbol: copied ? "checkmark" : "doc.on.doc", title: copied ? text.copied : text.copyText) {
                 service.copySummary { done in
                     guard done else { ZenithQuiet.beep(); return }
