@@ -48,12 +48,14 @@ final class PocketDropPart: PocketPart {
             board.declareVorssaintSource()
             return board.setString(text, forType: .string)
         }, then: { [weak self] copied in
+            if copied { Self.land(PocketLandingText.text(text)) }
             self?.context?.reply(id, copied, copied ? "On your Mac's clipboard." : "Your Mac's clipboard is busy. Try again.")
         })
     }
 
     private func open(_ url: URL, id: UUID) {
         let opened = NSWorkspace.shared.open(url)
+        if opened { Self.land(PocketLandingText.link(url)) }
         context?.reply(id, opened, opened ? "Opened on your Mac." : "Your Mac couldn't open that link.")
     }
 
@@ -94,6 +96,7 @@ final class PocketDropPart: PocketPart {
                 // Saved or not, the relay keeps nothing of it.
                 Self.scrub(box, relay: relay)
                 if let saved {
+                    Self.land(PocketLandingText.saved(saved, photo: drop.kind == .photo, in: Self.folder))
                     self?.finish(slot, id: id, ok: true, PocketDropRules.saved(saved))
                 } else {
                     self?.finish(slot, id: id, ok: false, PocketDropRules.couldNotSave)
@@ -112,8 +115,7 @@ final class PocketDropPart: PocketPart {
     /// Returns the name it got.
     private static func write(_ data: Data, named name: String) -> String? {
         let manager = FileManager.default
-        guard let downloads = manager.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return nil }
-        let folder = downloads.appendingPathComponent(PocketDropRules.folderName, isDirectory: true)
+        guard let folder else { return nil }
         do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
@@ -133,6 +135,17 @@ final class PocketDropPart: PocketPart {
             }
         }
         return nil
+    }
+
+    /// ~/Downloads/Pocket.
+    private static var folder: URL? {
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(PocketDropRules.folderName, isDirectory: true)
+    }
+
+    /// Through Throw's black hole, when a throw opened it (else nothing shows).
+    private static func land(_ landing: PocketLanding) {
+        MainActor.assumeIsolated { PocketBlackHole.shared.landed(landing) }
     }
 
     /// Random bytes over the slot, as unpairing does for the other boxes.
