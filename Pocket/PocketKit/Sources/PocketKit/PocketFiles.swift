@@ -30,6 +30,8 @@ public enum PocketFilesRequest: Codable, Hashable, Sendable {
     case favorite(path: String, on: Bool)
     /// Stop a transfer either way and drop its pieces.
     case cancel(transfer: UUID)
+    /// Pocket Camera: the Lightroom presets on the Mac, and where shots go.
+    case looks
 }
 
 // MARK: Replies (Mac → phone)
@@ -133,6 +135,7 @@ public struct PocketFilesReply: Codable, Hashable, Sendable {
         /// A file from the phone was saved, under this name in this folder.
         case saved(transfer: UUID, name: String, folder: String)
         case favorited(path: String, on: Bool)
+        case looks(PocketLookShelf)
         /// The request failed, in a line the phone shows.
         case failed(String)
     }

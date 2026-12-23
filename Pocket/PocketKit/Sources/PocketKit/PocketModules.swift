@@ -11,6 +11,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case remote, files, devices
     /// Throw: hold, and it falls through the notch onto the Mac.
     case throwing = "throw"
+    /// Camera: film-like looks (Lightroom presets too), and every shot lands on the Mac.
+    case camera
     public var id: String { rawValue }
 }
 
