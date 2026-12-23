@@ -54,6 +54,8 @@ struct RootView: View {
                     .transition(.blurReplace)
             }
         }
+        // Throw's black hole, over everything while it's open.
+        .overlay { ThrowHoleOverlay() }
         .overlay(alignment: .top) {
             if !network.online {
                 OfflineBanner()
@@ -115,6 +117,8 @@ struct RootView: View {
                     }
                 }
                 .environment(\.firstOpen, shownFirst)
+                // Throw's hole bends the page (not the glass island) while it's open.
+                .modifier(ThrowLens())
                 .id(shownTab)
                 .transition(TabSlide(direction: direction))
             }
@@ -147,6 +151,7 @@ struct RootView: View {
         case .mac: MacView(now: now)
         case .module(.remote): RemoteView(now: now)
         case .module(.devices): DevicesView(now: now)
+        case .module(.throwing): ThrowView(now: now)
         // Files opens as a sheet (`PocketModel.open`); never a page.
         case .module(.files), .shelf: ShelfView(now: now)
         }

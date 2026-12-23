@@ -81,6 +81,8 @@ extension PocketModel {
         case .devices:
             let count = batteryItems.count
             return count == 1 ? "1 battery" : "\(count) batteries"
+        case .throwing:
+            return "through the notch"
         }
     }
 }
@@ -95,6 +97,7 @@ extension PocketModuleID {
         case .remote: "Remote"
         case .files: "Files"
         case .devices: "Devices"
+        case .throwing: "Throw"
         }
     }
 
@@ -103,6 +106,7 @@ extension PocketModuleID {
         case .remote: "av.remote.fill"
         case .files: "folder.fill"
         case .devices: "battery.75percent"
+        case .throwing: "arrow.up.forward.circle.fill"
         }
     }
 
@@ -111,6 +115,7 @@ extension PocketModuleID {
         case .remote: K.amber
         case .files: K.blue
         case .devices: K.emerald
+        case .throwing: K.purple
         }
     }
 }
