@@ -268,6 +268,8 @@ struct CameraView: View {
                 }
                 .padding(.horizontal, 16)
             }
+            // A lazy row takes all the height it's offered; the strip is only as tall as a chip.
+            .frame(height: 92)
             .onChange(of: camera.lookID) { _, id in
                 withAnimation(Motion.spring) { reader.scrollTo(id, anchor: .center) }
             }
@@ -303,7 +305,7 @@ struct CameraView: View {
             .disabled(camera.status != .running)
             .accessibilityLabel("Take a photo")
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 extra("grid", "grid", on: camera.grid) { camera.setGrid(!camera.grid) }
                 extra("circle.dotted", "grain", on: camera.extras.grain) { camera.setExtras { $0.grain.toggle() } }
                 extra("calendar", "date", on: camera.extras.date) { camera.setExtras { $0.date.toggle() } }
@@ -318,7 +320,7 @@ struct CameraView: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
-                Text(title).font(K.mono(9.5))
+                Text(title).font(K.mono(9.5)).lineLimit(1).fixedSize()
             }
             .foregroundStyle(on ? Color.white : .white.opacity(0.35))
         }
