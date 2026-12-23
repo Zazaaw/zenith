@@ -205,7 +205,7 @@ enum PocketMacTests {
         suite.expect(clips[1].count == 300 && clips[1].hasSuffix("…"), "a long clip is shortened")
 
         let text = ZenithStrings.pocketMac(.enUS)
-        suite.expect(text.all.count == 4 && text.all.allSatisfy { !$0.isEmpty }, "every switch has text")
+        suite.expect(text.all.count == 6 && text.all.allSatisfy { !$0.isEmpty }, "every switch has text")
         suite.expect(AppLanguage.allCases.allSatisfy { ZenithStrings.pocketMac($0).allowQuit == text.allowQuit },
                      "English in every language")
     }

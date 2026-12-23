@@ -17,6 +17,7 @@ enum PocketParts {
             PocketRemotePart(),
             PocketIntruderPart(), // Zenith fork: the wrong-password photo
             PocketFilesPart(), // Zenith fork: Pocket Files
+            PocketSettingsPart(), // Zenith fork: Zenith's settings from the phone
         ]
         return parts
     }

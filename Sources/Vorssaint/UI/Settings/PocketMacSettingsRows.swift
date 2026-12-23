@@ -3,13 +3,15 @@
 
 import SwiftUI
 
-/// Zenith fork: the Mac tab's two switches, under More options in the iPhone &
-/// Watch page's Sharing section: sharing the clipboard, and letting the phone
-/// quit apps. Both off until the person turns them on. Two kit rows with the
-/// hairline between them, so the page adds them with a single line.
+/// Zenith fork: the Mac tab's switches, under More options in the iPhone &
+/// Watch page's Sharing section: sharing the clipboard and letting the phone
+/// quit apps (both off until the person turns them on), and letting Pocket's
+/// Settings change a few of Zenith's (on). Kit rows with hairlines between
+/// them, so the page adds them with a single line.
 struct PocketMacSettingsRows: View {
     @AppStorage(PocketDefaults.shareClipboard) private var shareClipboard = false
     @AppStorage(PocketDefaults.allowQuit) private var allowQuit = false
+    @AppStorage(PocketDefaults.phoneSettings) private var phoneSettings = true
 
     private let text = ZenithStrings.pocketMac(.enUS)
 
@@ -18,6 +20,8 @@ struct PocketMacSettingsRows: View {
             row(text.shareClipboard, caption: text.shareClipboardCaption, isOn: $shareClipboard)
             ZenithRowSeparator()
             row(text.allowQuit, caption: text.allowQuitCaption, isOn: $allowQuit)
+            ZenithRowSeparator()
+            row(text.phoneSettings, caption: text.phoneSettingsCaption, isOn: $phoneSettings)
         }
         .zenithFullBleed()
     }
