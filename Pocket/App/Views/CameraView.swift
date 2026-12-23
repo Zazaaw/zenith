@@ -694,20 +694,25 @@ private struct CameraRuler: View {
         let tickGap = step == nil ? spacing * 4 : spacing
         VStack(spacing: 6) {
             Text(label(value)).font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(Color.yellow)
-            ZStack {
-                HStack(spacing: tickGap - 1.5) {
-                    ForEach(marks.indices, id: \.self) { i in
-                        let major = step == nil || i % 5 == 0
-                        Capsule().fill(.white.opacity(major ? 0.9 : 0.45)).frame(width: 1.5, height: major ? 16 : 9)
+            // The ticks hang in an overlay, so however many there are they never widen what holds them.
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+                .overlay {
+                    ZStack {
+                        HStack(spacing: tickGap - 1.5) {
+                            ForEach(marks.indices, id: \.self) { i in
+                                let major = step == nil || i % 5 == 0
+                                Capsule().fill(.white.opacity(major ? 0.9 : 0.45)).frame(width: 1.5, height: major ? 16 : 9)
+                            }
+                        }
+                        .fixedSize()
+                        .offset(x: (Double(marks.count - 1) / 2 - current) * tickGap)
+                        .animation(.interactiveSpring, value: current)
+                        Capsule().fill(Color.yellow).frame(width: 2.5, height: 24)
                     }
                 }
-                .offset(x: (Double(marks.count - 1) / 2 - current) * tickGap)
-                .animation(.interactiveSpring, value: current)
-                Capsule().fill(Color.yellow).frame(width: 2.5, height: 24)
-            }
-            .frame(height: 26)
-            .frame(maxWidth: .infinity)
-            .clipped()
+                .clipped()
             .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing))
         }
         .padding(.vertical, 8)
