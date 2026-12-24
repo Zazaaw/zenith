@@ -195,3 +195,39 @@ import Testing
         #expect(data.flatMap { try? JSONDecoder().decode(PocketCommand.self, from: $0) } == .soundboard(open: true))
     }
 }
+
+@Suite struct PocketDeckPictureTests {
+    private func picture(_ size: Int, _ byte: UInt8 = 1) -> Data { Data(repeating: byte, count: size) }
+
+    @Test func boxesStayUnderTheLimitInNameOrder() {
+        var pictures: [String: Data] = [:]
+        for index in 0..<120 { pictures[String(format: "p-%03d", index)] = picture(4_000, UInt8(index % 250)) }
+        let boxes = PocketDeckPictures.split(pictures)
+        #expect(boxes.count == 4)
+        #expect(boxes.allSatisfy { $0.pictures.values.reduce(0) { $0 + $1.count } <= PocketDeckPictures.maxBytes })
+        #expect(boxes.reduce(0) { $0 + $1.pictures.count } == 120)
+        // The same pictures, the same boxes.
+        #expect(PocketDeckPictures.split(pictures).map(\.hash) == boxes.map(\.hash))
+        #expect(boxes[0].pictures.keys.sorted().first == "p-000")
+    }
+
+    @Test func tooBigOrTooManyAreLeftOut() {
+        #expect(PocketDeckPictures.split(["huge": picture(PocketDeckPictures.maxPictureBytes + 1)]).isEmpty)
+        var many: [String: Data] = [:]
+        for index in 0..<400 { many[String(format: "p-%03d", index)] = picture(20_000) }
+        #expect(PocketDeckPictures.split(many).count == PocketDeckPictures.maxBoxes)
+    }
+
+    @Test func picturesAreNamedAndRead() throws {
+        let deck = PocketDeck(keys: [
+            PocketDeckKey(id: "a", title: "HiHuu", icon: .picture("p-1"), action: .soundboard(.init(file: "HiHuu.mp3"))),
+            PocketDeckKey(id: "b", title: "Mute", icon: .symbol("mic"), action: .muteMic),
+        ], pictureSets: ["abc"])
+        #expect(deck.pictureNames == ["p-1"])
+        let back = try JSONDecoder().decode(PocketDeck.self, from: JSONEncoder().encode(deck))
+        #expect(back == deck)
+        // A deck from before pictures reads with none.
+        let old = try JSONDecoder().decode(PocketDeck.self, from: Data(#"{"keys":[],"icons":{}}"#.utf8))
+        #expect(old.pictureSets.isEmpty)
+    }
+}

@@ -18,18 +18,23 @@ public struct PocketDeck: Codable, Hashable, Sendable {
     public var keys: [PocketDeckKey]
     /// App icons (small HEIC or PNG) by bundle ID, for keys showing one.
     public var icons: [String: Data]
+    /// The keys' pictures travel in boxes of their own (`deckPicturesBoxID`),
+    /// too many for this one: each box's hash, in box order. A changed hash
+    /// is a box the phone fetches again.
+    public var pictureSets: [String]
 
-    public init(keys: [PocketDeckKey], icons: [String: Data] = [:]) {
-        self.keys = keys; self.icons = icons
+    public init(keys: [PocketDeckKey], icons: [String: Data] = [:], pictureSets: [String] = []) {
+        self.keys = keys; self.icons = icons; self.pictureSets = pictureSets
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         keys = try container.decodeIfPresent([PocketDeckKey].self, forKey: .keys) ?? []
         icons = try container.decodeIfPresent([String: Data].self, forKey: .icons) ?? [:]
+        pictureSets = try container.decodeIfPresent([String].self, forKey: .pictureSets) ?? []
     }
 
-    private enum CodingKeys: String, CodingKey { case keys, icons }
+    private enum CodingKeys: String, CodingKey { case keys, icons, pictureSets }
 
     /// The deck's sealed box stays under the relay's limit for one box.
     public static let maxBytes = 170_000
@@ -61,6 +66,11 @@ public struct PocketDeck: Codable, Hashable, Sendable {
     /// The bundle IDs whose icons the keys show.
     public var appIcons: Set<String> {
         Set(allKeys.compactMap { if case .app(let id) = $0.icon { id } else { nil } })
+    }
+
+    /// The pictures the keys show, by name.
+    public var pictureNames: Set<String> {
+        Set(allKeys.compactMap { if case .picture(let name) = $0.icon { name } else { nil } })
     }
 
     private static func find(_ id: String, in keys: [PocketDeckKey]) -> PocketDeckKey? {
@@ -103,6 +113,57 @@ public struct PocketDeckBox: Codable, Hashable, Sendable {
 extension PocketPairing {
     /// The deck's keys and icons.
     public var deckBoxID: String { derive("box/deck") }
+    /// The deck's pictures, `index` of `PocketDeckPictures.maxBoxes`.
+    public func deckPicturesBoxID(_ index: Int) -> String { derive("box/deck/pictures/\(index)") }
+}
+
+// MARK: Pictures
+
+/// One box of the keys' pictures (a meme on a Soundboard key …): small HEIC
+/// or PNG by name, as `PocketDeckIcon.picture` names them.
+public struct PocketDeckPictures: Codable, Hashable, Sendable {
+    public var pictures: [String: Data]
+
+    public init(pictures: [String: Data]) { self.pictures = pictures }
+
+    /// A box's pictures, under the relay's limit once sealed (as a drop's).
+    public static let maxBytes = 150_000
+    /// Boxes in all: what doesn't fit shows the key's symbol instead.
+    public static let maxBoxes = 8
+    /// One picture, at most.
+    public static let maxPictureBytes = 24_000
+
+    /// SHA-256 of the box's sorted JSON, hex: its entry in `pictureSets`.
+    public var hash: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dataEncodingStrategy = .base64
+        let data = (try? encoder.encode(self)) ?? Data()
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The pictures cut into boxes by name, each under `maxBytes`, so the
+    /// same pictures always fall in the same boxes and one new picture
+    /// changes as few as it can. Too big a picture, or one past the last
+    /// box, is left out.
+    public static func split(_ pictures: [String: Data]) -> [PocketDeckPictures] {
+        var boxes: [PocketDeckPictures] = []
+        var current: [String: Data] = [:]
+        var size = 0
+        for name in pictures.keys.sorted() {
+            guard let data = pictures[name], !data.isEmpty, data.count <= maxPictureBytes else { continue }
+            let cost = data.count + name.utf8.count + 8
+            if size + cost > maxBytes, !current.isEmpty {
+                boxes.append(PocketDeckPictures(pictures: current))
+                current = [:]; size = 0
+                if boxes.count == maxBoxes { return boxes }
+            }
+            current[name] = data
+            size += cost
+        }
+        if !current.isEmpty, boxes.count < maxBoxes { boxes.append(PocketDeckPictures(pictures: current)) }
+        return boxes
+    }
 }
 
 // MARK: A key
@@ -143,6 +204,8 @@ public enum PocketDeckIcon: Codable, Hashable, Sendable {
     /// The app's own icon, from `PocketDeck.icons`.
     case app(String)
     case emoji(String)
+    /// A picture by name, from the deck's picture boxes (`PocketDeckPictures`).
+    case picture(String)
 }
 
 /// One Soundboard sound: a file in Zenith's own sound folder on the Mac.
