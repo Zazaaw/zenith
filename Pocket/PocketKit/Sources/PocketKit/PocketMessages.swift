@@ -125,6 +125,9 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     /// The hash of Pocket Deck's keys in their box (`PocketDeckBox`), so the
     /// phone fetches them only when they changed; nil while Deck is off.
     public var deckHash: String? = nil
+    /// Pocket Deck's soundboard: what plays, and whether it's on the
+    /// microphone; nil while nothing plays and no soundboard is open.
+    public var soundboard: PocketSoundboardState? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],
@@ -228,6 +231,10 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// Pocket Deck: the key with this id was pressed. The Mac does what it
     /// itself has under that id (PocketDeck.swift), nothing the phone says.
     case deck(key: String)
+    /// A soundboard folder opened (true) or left (false) on the phone: the
+    /// Mac puts its sounds and the microphone on BlackHole and makes that
+    /// the Mac's input, then puts the input back.
+    case soundboard(open: Bool)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }

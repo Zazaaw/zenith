@@ -34,9 +34,9 @@ public struct PocketDeck: Codable, Hashable, Sendable {
     /// The deck's sealed box stays under the relay's limit for one box.
     public static let maxBytes = 170_000
     /// Keys in all, folders' included.
-    public static let maxKeys = 240
-    /// Keys in one folder.
-    public static let maxFolderKeys = 60
+    public static let maxKeys = 400
+    /// Keys in one folder (a soundboard holds many).
+    public static let maxFolderKeys = 240
 
     /// The key with `id`, in a folder or not.
     public func key(_ id: String) -> PocketDeckKey? {
@@ -47,6 +47,12 @@ public struct PocketDeck: Codable, Hashable, Sendable {
     public func folder(_ id: String) -> [PocketDeckKey]? {
         guard case .folder(let inside)? = key(id)?.action else { return nil }
         return inside
+    }
+
+    /// A folder holding Soundboard keys: opening it on the phone puts the
+    /// Mac's soundboard on the microphone.
+    public func isSoundboard(_ folderID: String) -> Bool {
+        folder(folderID)?.contains { if case .soundboard = $0.action { true } else { false } } ?? false
     }
 
     /// Every key, folders' too, depth first.
@@ -139,6 +145,41 @@ public enum PocketDeckIcon: Codable, Hashable, Sendable {
     case emoji(String)
 }
 
+/// One Soundboard sound: a file in Zenith's own sound folder on the Mac.
+public struct PocketDeckSound: Codable, Hashable, Sendable {
+    /// The file's name in that folder; nothing outside it plays.
+    public var file: String
+    /// 0…1.
+    public var volume: Double
+    /// Seconds, as Zenith read it, for the key's progress.
+    public var duration: Double?
+    public init(file: String, volume: Double = 1, duration: Double? = nil) {
+        self.file = file; self.volume = volume; self.duration = duration
+    }
+}
+
+/// What the Mac's soundboard is doing, in `PocketMacState.soundboard`.
+public struct PocketSoundboardState: Codable, Hashable, Sendable {
+    public struct Playing: Codable, Hashable, Sendable {
+        public var key: String
+        public var startedAt: Date
+        public var duration: Double
+        public init(key: String, startedAt: Date, duration: Double) {
+            self.key = key; self.startedAt = startedAt; self.duration = duration
+        }
+    }
+    /// Sounds go into the microphone (BlackHole is the Mac's input now).
+    public var onMic: Bool
+    /// The microphone mixed in with them, by name.
+    public var micName: String?
+    /// Why the sounds aren't on the microphone, when they aren't while open.
+    public var problem: String?
+    public var playing: [Playing]
+    public init(onMic: Bool, micName: String? = nil, problem: String? = nil, playing: [Playing] = []) {
+        self.onMic = onMic; self.micName = micName; self.problem = problem; self.playing = playing
+    }
+}
+
 /// What a key does. The phone only shows these; the Mac does them.
 public enum PocketDeckAction: Codable, Hashable, Sendable {
     /// What Remote's buttons do: media, volume, brightness, Mission Control,
@@ -168,6 +209,11 @@ public enum PocketDeckAction: Codable, Hashable, Sendable {
     case claude
     /// On the phone: a page of its own keys.
     case folder([PocketDeckKey])
+    /// Soundboard: a sound played on the Mac, and into the microphone while
+    /// its folder is open on the phone. Pressed while it plays, it stops.
+    case soundboard(PocketDeckSound)
+    /// Soundboard: every sound stops.
+    case stopSounds
     /// A key from a newer Zenith this build doesn't know.
     case unsupported
 
@@ -186,8 +232,23 @@ public enum PocketDeckAction: Codable, Hashable, Sendable {
 public enum PocketDeckLayout: String, Codable, Hashable, Sendable, CaseIterable {
     case upright, side
 
-    public var columns: Int { self == .upright ? 3 : 5 }
-    public var rows: Int { self == .upright ? 4 : 3 }
+    /// A soundboard upright: small pads, four across.
+    case pads
+
+    public var columns: Int {
+        switch self {
+        case .upright: 3
+        case .side: 5
+        case .pads: 4
+        }
+    }
+    public var rows: Int {
+        switch self {
+        case .upright: 4
+        case .side: 3
+        case .pads: 5
+        }
+    }
     public var perPage: Int { columns * rows }
 }
 
@@ -298,6 +359,15 @@ public enum PocketDeckPresentation {
             return PocketDeckFace(title: titled(":\(port)"), detail: up ? "up" : "down", on: up)
         case .folder(let inside):
             return PocketDeckFace(title: titled("Folder"), detail: inside.count == 1 ? "1 key" : "\(inside.count) keys")
+        case .soundboard(let sound):
+            if let playing = state?.soundboard?.playing.first(where: { $0.key == key.id }) {
+                let progress = playing.duration > 0 ? min(1, max(0, now.timeIntervalSince(playing.startedAt) / playing.duration)) : nil
+                return PocketDeckFace(title: own, detail: "playing", symbol: "stop.fill", on: true, progress: progress)
+            }
+            return PocketDeckFace(title: own, detail: sound.duration.map { String(format: "%.1fs", $0) })
+        case .stopSounds:
+            let count = state?.soundboard?.playing.count ?? 0
+            return PocketDeckFace(title: titled("Stop all"), detail: count > 0 ? "\(count) playing" : nil, alert: count > 0)
         case .unsupported:
             return PocketDeckFace(title: own, detail: "update Pocket")
         default:

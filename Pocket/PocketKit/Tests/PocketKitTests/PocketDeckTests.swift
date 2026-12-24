@@ -157,3 +157,41 @@ import Testing
         #expect(PocketDeckPresentation.keyCount(deck) == 2)
     }
 }
+
+@Suite struct PocketSoundboardTests {
+    private func key(_ id: String, _ action: PocketDeckAction) -> PocketDeckKey {
+        PocketDeckKey(id: id, title: id, icon: .symbol("waveform"), action: action)
+    }
+
+    @Test func aFolderWithSoundsIsASoundboard() {
+        let deck = PocketDeck(keys: [
+            key("board", .folder([key("stop", .stopSounds), key("hihuu", .soundboard(.init(file: "hihuu.mp3", duration: 0.8)))])),
+            key("dev", .folder([key("code", .keepAwake)])),
+        ])
+        #expect(deck.isSoundboard("board"))
+        #expect(!deck.isSoundboard("dev"))
+        #expect(!deck.isSoundboard("nothing"))
+    }
+
+    @Test func pads() {
+        let keys = (0..<45).map { key("s\($0)", .soundboard(.init(file: "\($0).mp3"))) }
+        let pages = PocketDeckPaging.pages(keys, layout: .pads, inFolder: true)
+        #expect(pages.map(\.count) == [20, 20, 8])
+    }
+
+    @Test func soundFaces() {
+        let now = Date(timeIntervalSince1970: 100)
+        var state = PocketMacState(macName: "Mac")
+        let sound = key("fah", .soundboard(.init(file: "fah.mp3", duration: 2)))
+        #expect(PocketDeckPresentation.face(sound, state: state, now: now).detail == "2.0s")
+        state.soundboard = PocketSoundboardState(onMic: true, playing: [.init(key: "fah", startedAt: now.addingTimeInterval(-1), duration: 2)])
+        let playing = PocketDeckPresentation.face(sound, state: state, now: now)
+        #expect(playing.progress == 0.5)
+        #expect(playing.symbol == "stop.fill")
+        let stop = PocketDeckPresentation.face(key("", .stopSounds), state: state, now: now)
+        #expect(stop.detail == "1 playing")
+        #expect(stop.alert)
+        let data = try? JSONEncoder().encode(PocketCommand.soundboard(open: true))
+        #expect(data.flatMap { try? JSONDecoder().decode(PocketCommand.self, from: $0) } == .soundboard(open: true))
+    }
+}
