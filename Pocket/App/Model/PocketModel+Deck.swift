@@ -35,13 +35,20 @@ extension PocketModel {
         guard open != soundboardOpen, !PocketDemo.isOn else { return }
         soundboardOpen = open
         if open, !deckOn { return }
-        send(.soundboard(open: open))
+        // Not sent (no connection): the state's check says it again later.
+        _ = send(.soundboard(open: open))
     }
 
     /// An app's icon from the deck, decoded once.
     func deckIcon(_ bundleID: String) -> UIImage? {
         guard let data = deck?.icons[bundleID] else { return nil }
         return DeckIcons.image(bundleID, data)
+    }
+
+    /// A key's picture from the deck's picture boxes, decoded once.
+    func deckPicture(_ name: String) -> UIImage? {
+        guard let data = deckPictures[name] else { return nil }
+        return DeckIcons.image("picture:" + name, data)
     }
 }
 
@@ -78,4 +85,46 @@ enum DeckCache {
     static func clear() {
         try? FileManager.default.removeItem(at: url)
     }
+}
+
+/// The deck's picture boxes on disk, one file each, so a box is downloaded
+/// again only when the deck names a new hash for it.
+enum DeckPictureCache {
+    struct Held: Codable, Sendable {
+        let hash: String
+        let pictures: [String: Data]
+    }
+
+    private static func url(_ index: Int) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("pocket-deck-pictures-\(index).json")
+    }
+
+    static func load(count: Int) -> [Int: Held] {
+        var out: [Int: Held] = [:]
+        for index in 0..<min(count, PocketDeckPictures.maxBoxes) {
+            guard let data = try? Data(contentsOf: url(index)),
+                  let held = try? JSONDecoder().decode(Held.self, from: data) else { continue }
+            out[index] = held
+        }
+        return out
+    }
+
+    static func save(_ held: Held, index: Int) {
+        guard let data = try? JSONEncoder().encode(held) else { return }
+        try? data.write(to: url(index), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func merged(_ boxes: [Int: Held]) -> [String: Data] {
+        boxes.keys.sorted().reduce(into: [:]) { out, index in
+            out.merge(boxes[index]?.pictures ?? [:]) { first, _ in first }
+        }
+    }
+
+    /// Box files from `index` on.
+    static func drop(from index: Int) {
+        for each in index..<PocketDeckPictures.maxBoxes { try? FileManager.default.removeItem(at: url(each)) }
+    }
+
+    static func clear() { drop(from: 0) }
 }

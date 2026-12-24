@@ -289,8 +289,11 @@ struct DeckPages: View {
     }
 
     private func imageFor(_ key: PocketDeckKey) -> UIImage? {
-        guard case .app(let bundleID) = key.icon else { return nil }
-        return model.deckIcon(bundleID)
+        switch key.icon {
+        case .app(let bundleID): model.deckIcon(bundleID)
+        case .picture(let name): model.deckPicture(name)
+        default: nil
+        }
     }
 }
 
@@ -373,9 +376,11 @@ struct DeckKeyView: View {
         let accent = face.alert ? K.red : tint
         let compact = size.height < 92
         let tiny = size.height < 76
+        // A picture key (a meme on a Soundboard pad) wears it whole, its title over it.
+        let picture: UIImage? = { if case .picture = icon { image } else { nil } }()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                if !tiny { iconView(compact: compact) }
+                if !tiny, picture == nil { iconView(compact: compact) }
                 Spacer(minLength: 0)
                 if face.alert {
                     Circle().fill(K.red).frame(width: 7, height: 7).shadow(color: K.red.opacity(0.8), radius: 4).padding(.top, 2)
@@ -404,17 +409,31 @@ struct DeckKeyView: View {
             }
             if !face.title.isEmpty {
                 Text(face.title).font(K.sans(tiny ? 11.5 : compact ? 12.5 : 13.5, bold: true)).foregroundStyle(K.fg)
-                    .lineLimit(tiny ? 2 : 1)
+                    .lineLimit(tiny || picture != nil ? 2 : 1)
                     .minimumScaleFactor(0.8)
+                    .shadow(color: .black.opacity(picture == nil ? 0 : 0.7), radius: 2, y: 1)
             }
             if let detail = face.detail, !tiny {
-                Text(detail).font(K.mono(10)).foregroundStyle(accent ?? K.faint).lineLimit(1).padding(.top, 1)
+                Text(detail).font(K.mono(10)).foregroundStyle(picture == nil ? (accent ?? K.faint) : .white.opacity(0.85))
+                    .lineLimit(1).padding(.top, 1)
+                    .shadow(color: .black.opacity(picture == nil ? 0 : 0.7), radius: 2, y: 1)
             }
         }
         .padding(tiny ? 9 : compact ? 11 : 13)
         .frame(width: size.width, height: size.height, alignment: .leading)
-        .background(shape.fill(tint.map { $0.opacity(0.13) } ?? K.card))
-        .overlay(shape.strokeBorder(face.alert ? K.red.opacity(0.55) : (tint.map { $0.opacity(0.32) } ?? K.border), lineWidth: 1))
+        .background {
+            if let picture {
+                Image(uiImage: picture).resizable().interpolation(.high).scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .overlay(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.15), .black.opacity(0.78)],
+                                            startPoint: .top, endPoint: .bottom))
+            } else {
+                shape.fill(tint.map { $0.opacity(0.13) } ?? K.card)
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(face.alert ? K.red.opacity(0.55) : (tint.map { $0.opacity(picture == nil ? 0.32 : 0.6) } ?? K.border),
+                                    lineWidth: picture == nil ? 1 : 1.5))
         .overlay(alignment: .topTrailing) {
             if let mark {
                 Image(systemName: mark.ok ? "checkmark" : "xmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(.black)
@@ -440,6 +459,10 @@ struct DeckKeyView: View {
             }
         case .emoji(let emoji):
             Text(emoji).font(.system(size: compact ? 20 : 22)).frame(height: 26)
+        case .picture:
+            // The picture hasn't come yet: the key's own symbol (a sound's waveform).
+            Image(systemName: face.symbol ?? "photo").font(.system(size: compact ? 18 : 20, weight: .semibold))
+                .foregroundStyle(tint ?? K.fg).frame(height: 26)
         case .symbol(let name):
             Image(systemName: face.symbol ?? name).font(.system(size: compact ? 18 : 20, weight: .semibold))
                 .foregroundStyle((face.alert ? K.red : tint) ?? K.fg).frame(height: 26)

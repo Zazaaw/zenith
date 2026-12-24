@@ -88,10 +88,17 @@ final class PocketModel {
     private(set) var deck: PocketDeck?
     private(set) var deckHash: String?
     @ObservationIgnored private var fetchingDeck: String?
+    /// The keys' pictures by name, from the deck's picture boxes (kept on disk).
+    private(set) var deckPictures: [String: Data] = [:]
+    /// The picture boxes held, by box: each one's hash and pictures.
+    @ObservationIgnored private var pictureBoxes: [Int: DeckPictureCache.Held] = [:]
+    /// When a picture box was last asked for, so a missing one isn't asked for at every state.
+    @ObservationIgnored private var pictureAsked: [Int: Date] = [:]
     /// A pressed key's answer, shown on it for a moment: ✓ or ✗, by key id.
     private(set) var deckMarks: [String: DeckMark] = [:]
     /// A soundboard folder is open here, so the Mac has its sounds on the microphone.
     @ObservationIgnored var soundboardOpen = false
+    @ObservationIgnored private var soundboardResent: Date?
     private(set) var phone: PocketDeviceReport.Device?
     /// The paired Apple Watch's battery, as the Watch app last sent it.
     private(set) var watch: PocketDeviceReport.Device? = WatchBridge.storedWatch()
@@ -144,6 +151,8 @@ final class PocketModel {
         if let cached = DeckCache.load() {
             deck = cached.deck
             deckHash = cached.hash
+            pictureBoxes = DeckPictureCache.load(count: cached.deck.pictureSets.count)
+            deckPictures = DeckPictureCache.merged(pictureBoxes)
         }
     }
 
@@ -319,6 +328,8 @@ final class PocketModel {
         WallpaperCache.clear()
         deck = nil; deckHash = nil; deckMarks = [:]
         DeckCache.clear()
+        deckPictures = [:]; pictureBoxes = [:]; pictureAsked = [:]
+        DeckPictureCache.clear()
         mac.clearHistory()
     }
 
@@ -402,6 +413,8 @@ final class PocketModel {
         }
         updateIsland(next.questions)
         if let hash = next.deckHash, hash != deckHash { fetchDeck(hash) }
+        syncDeckPictures()
+        resendSoundboard(next)
         if let hash = next.intruder?.photoHash, hash != intruderHash { fetchIntruder(hash) }
         if next.intruder == nil, intruderPhoto != nil { intruderPhoto = nil; intruderHash = nil }
     }
@@ -447,7 +460,50 @@ final class PocketModel {
             deck = box.deck
             deckHash = box.hash
             DeckCache.save(box)
+            syncDeckPictures()
         }
+    }
+
+    /// The deck's picture boxes whose hash changed, fetched; those it no
+    /// longer has, let go.
+    private func syncDeckPictures() {
+        guard let deck, let pocketLink, let pairing, !PocketDemo.isOn else { return }
+        let sets = deck.pictureSets
+        let gone = pictureBoxes.keys.filter { $0 >= sets.count }
+        if !gone.isEmpty {
+            gone.forEach { pictureBoxes[$0] = nil }
+            DeckPictureCache.drop(from: sets.count)
+            deckPictures = DeckPictureCache.merged(pictureBoxes)
+        }
+        let now = Date()
+        for (index, hash) in sets.enumerated() where pictureBoxes[index]?.hash != hash {
+            if let asked = pictureAsked[index], now.timeIntervalSince(asked) < 20 { continue }
+            pictureAsked[index] = now
+            let generation = self.generation
+            Task {
+                let envelope = try? await pocketLink.getBox(pairing.deckPicturesBoxID(index), as: PocketDeckPictures.self)
+                guard generation == self.generation, let pictures = envelope?.body,
+                      self.deck?.pictureSets.indices.contains(index) == true else { return }
+                // Kept under the hash it really has: an older box than the
+                // deck names is asked for again a little later.
+                let held = DeckPictureCache.Held(hash: pictures.hash, pictures: pictures.pictures)
+                pictureBoxes[index] = held
+                DeckPictureCache.save(held, index: index)
+                deckPictures = DeckPictureCache.merged(pictureBoxes)
+                if held.hash == self.deck?.pictureSets[index] { pictureAsked[index] = nil }
+            }
+        }
+    }
+
+    /// The phone has a soundboard open but the Mac's state shows none (it
+    /// restarted, or the opening didn't arrive): it's said again, now and
+    /// then, until the Mac has it.
+    private func resendSoundboard(_ next: PocketMacState) {
+        guard soundboardOpen, deckOn, next.soundboard == nil, !PocketDemo.isOn else { return }
+        let now = Date()
+        if let last = soundboardResent, now.timeIntervalSince(last) < 8 { return }
+        soundboardResent = now
+        send(.soundboard(open: true))
     }
 
     private func fetchWallpaper(_ hash: String) {
