@@ -50,6 +50,16 @@ struct ButtonsPanel: View {
             .padding(.bottom, 16)
         }
         .scrollIndicators(.hidden)
+        // Scrolled, the grid fades out under the mode picker instead of
+        // being cut off there; at rest the fade sits in the margin above it.
+        .contentMargins(.top, 12, for: .scrollContent)
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                Rectangle()
+            }
+        }
+        .padding(.top, -12)
         .sheet(isPresented: $editing) { RemoteButtonsEditor() }
     }
 
