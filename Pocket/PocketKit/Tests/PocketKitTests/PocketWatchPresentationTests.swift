@@ -177,6 +177,10 @@ private func mac(percent: Int = 47, charging: Bool = false, claude: PocketClaude
         #expect(items.map(\.role) == [.mac, .thisPhone, .accessory], "the Watch app's old reading gives way to Zenith's")
         #expect(PocketPresentation.ringItems(items).map(\.role) == [.mac, .thisPhone], "a last-known level is no ring")
         #expect(PocketPresentation.ringItems([items[2]]).count == 1, "with nothing fresh the old ones still show")
+        var nameOnly = state
+        nameOnly.accessories = [.init(id: "w", name: "Apple Watch", kind: "watch", percent: nil, charging: false)]
+        #expect(PocketPresentation.ringItems(PocketPresentation.batteryItems(nameOnly, phone: phone, now: now)).map(\.role)
+                == [.mac, .thisPhone], "a device without a level is no ring")
     }
 
     @Test func travelsFromTheWatchToTheIPhone() throws {

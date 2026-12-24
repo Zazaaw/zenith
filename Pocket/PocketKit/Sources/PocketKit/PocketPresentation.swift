@@ -369,10 +369,11 @@ public enum PocketPresentation {
     /// last-known level after a week: the Watch app hasn't run since.
     public static let watchForgottenAfter: TimeInterval = 7 * 86_400
 
-    /// The batteries shown as rings: up to four read just now, or the first
-    /// four when none is (a last-known level isn't one to watch).
+    /// The batteries shown as rings: up to four read just now with a level,
+    /// or the first four when none is (a last-known level, or none, isn't
+    /// one to watch).
     public static func ringItems(_ items: [PocketBatteryItem]) -> [PocketBatteryItem] {
-        let fresh = items.filter { $0.seenAt == nil }
+        let fresh = items.filter { $0.seenAt == nil && $0.percent != nil }
         return Array((fresh.isEmpty ? items : fresh).prefix(4))
     }
 
