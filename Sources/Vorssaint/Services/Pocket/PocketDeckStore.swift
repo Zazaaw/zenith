@@ -24,6 +24,12 @@ final class PocketDeckStore: ObservableObject {
         if let url, let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(PocketDeck.self, from: data) {
             deck = saved
         } else {
+            // A file this build can't read is kept aside, never written over.
+            if let url, FileManager.default.fileExists(atPath: url.path) {
+                let aside = url.deletingLastPathComponent()
+                    .appendingPathComponent("PocketDeck-unread-\(Int(Date().timeIntervalSince1970)).json")
+                try? FileManager.default.moveItem(at: url, to: aside)
+            }
             // Saved at once, so its ids (and the phone's copy) last.
             deck = PocketDeckSeed.deck
             save()
