@@ -39,7 +39,9 @@ struct ModulesSettingsSection: View {
                 ModuleIcon(module: module, size: 32, dimmed: !on)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(module.title).font(K.sans(15, bold: true)).lineLimit(1)
-                    Text(model.caption(module)).font(K.mono(11)).foregroundStyle(K.faint).lineLimit(1)
+                    // Two lines when it must: a caption cut mid-word says nothing.
+                    Text(model.caption(module)).font(K.mono(11)).foregroundStyle(K.faint).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 Button { model.pin(module, !pinned) } label: {

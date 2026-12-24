@@ -103,10 +103,12 @@ struct Row<Trailing: View>: View {
                     .background(K.wash, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay(Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(K.muted))
                     .frame(width: 32, height: 32)
+                // Two lines each when they must, never cut mid-word ("Open when charging o…").
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(K.sans(15, bold: true)).lineLimit(1)
-                    Text(meta).font(K.mono(11)).foregroundStyle(K.faint).lineLimit(1)
+                    Text(title).font(K.sans(15, bold: true)).lineLimit(2)
+                    Text(meta).font(K.mono(11)).foregroundStyle(K.faint).lineLimit(2)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 trailing
             }

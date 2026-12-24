@@ -121,7 +121,9 @@ struct CameraView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "square.stack.3d.down.right.fill").font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Color.yellow)
+                    // A long preset's name shrinks a little, then loses its middle, so its end still shows.
                     Text(camera.look.name).font(K.sans(14, bold: true)).lineLimit(1)
+                        .minimumScaleFactor(0.75).truncationMode(.middle)
                         .contentTransition(.opacity)
                         .animation(Motion.spring, value: camera.lookID)
                 }
