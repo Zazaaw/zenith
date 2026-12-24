@@ -560,20 +560,24 @@ final class CameraModel {
             return
         }
         let line = PocketFraming.guide(box)
-        if line.centred, !line.fills, !zoomByHand, autoZoomed.map({ Date().timeIntervalSince($0) > 1.2 }) ?? true {
+        // Close to a lens, its own zoom: a 2.5× box is taken at the telephoto's 3×, sharp.
+        let take = PocketFraming.lensZoom(lens.zoom * line.zoom, lenses: factors.map(Double.init))
+        let atTake = abs(lens.zoom - take) / take < 0.04
+        let fits = line.fills || atTake
+        if line.centred, !fits, !zoomByHand, autoZoomed.map({ Date().timeIntervalSince($0) > 1.2 }) ?? true {
             autoZoomed = Date()
             if macro { setMacro(false) }
-            engine.ramp(to: CGFloat(lens.zoom * line.zoom))
+            engine.ramp(to: CGFloat(take))
         }
         // The zoom shown follows the ramp: 1.6×.
         if autoZoomed != nil, !zoomByHand, let ratio = zooms.first.flatMap({ first in factors.first.map { first / $0 } }) {
             let shown = (CGFloat(lens.zoom) * ratio * 10).rounded() / 10
             if shown != zoom { zoom = shown }
         }
-        if !ready, line.lined {
+        if !ready, line.centred, fits {
             ready = true
             Haptics.success()
-        } else if ready, line.drifted {
+        } else if ready, hypot(line.offset.dx, line.offset.dy) > 0.09 || (!atTake && line.drifted) {
             ready = false
         }
     }

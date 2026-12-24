@@ -85,6 +85,17 @@ struct PocketFramingTests {
         #expect(!PocketFraming.guide(CGRect(x: 0.04, y: 0.04, width: 0.95, height: 0.95)).drifted)
     }
 
+    @Test func closeToALensTakesTheLens() {
+        // A 13 Pro: 0.5×, 1× and 3× are device factors 1, 2 and 6.
+        let lenses: [Double] = [1, 2, 6]
+        #expect(PocketFraming.lensZoom(5, lenses: lenses) == 6) // 2.5×: the telephoto, a little tighter
+        #expect(PocketFraming.lensZoom(5.8, lenses: lenses) == 6)
+        #expect(PocketFraming.lensZoom(6.5, lenses: lenses) == 6) // 3.25×: the telephoto, a little looser
+        #expect(PocketFraming.lensZoom(3.2, lenses: lenses) == 3.2) // 1.6×: no lens there
+        #expect(PocketFraming.lensZoom(8, lenses: lenses) == 8)
+        #expect(PocketFraming.lensZoom(1.9, lenses: lenses) == 2)
+    }
+
     @Test func shapingKeepsTheCentre() {
         let box = PocketFraming.shaped(CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.4), aspect: 1)
         #expect(close(box.width, box.height) && close(box.midX, 0.5) && close(box.midY, 0.4))

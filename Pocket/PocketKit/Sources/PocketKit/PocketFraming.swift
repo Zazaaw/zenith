@@ -128,6 +128,17 @@ public enum PocketFraming {
         public var drifted: Bool { hypot(offset.dx, offset.dy) > 0.09 || zoom > 1.25 || zoom < 0.8 }
     }
 
+    /// The zoom to take for `wanted` (device factors): a lens's own when it
+    /// is close, as sharp as that lens is: up to it from a sixth short (the
+    /// picture a little tighter than asked), down to it from a tenth past (a
+    /// little looser). Between lenses, as asked.
+    public static func lensZoom(_ wanted: Double, lenses: [Double]) -> Double {
+        for lens in lenses.sorted() where lens > 0 && wanted >= lens * 0.83 && wanted <= lens * 1.1 {
+            return lens
+        }
+        return wanted
+    }
+
     public static func guide(_ box: CGRect) -> Guide {
         let offset = CGVector(dx: box.midX - 0.5, dy: box.midY - 0.5)
         let zoom = 1 / Double(max(box.width, box.height, 0.01))
