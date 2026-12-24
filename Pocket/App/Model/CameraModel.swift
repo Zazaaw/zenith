@@ -3,10 +3,12 @@
 
 @preconcurrency import AVFoundation
 import CoreImage
+import CoreMotion
 import ImageIO
 import Observation
 import Photos
 import PocketKit
+import simd
 import UIKit
 
 /// Pocket Camera: the looks (its own and Lightroom's), the one in use,
@@ -55,16 +57,29 @@ final class CameraModel {
     private(set) var histogram: [Float] = []
     private var histogramTask: Task<Void, Never>?
 
-    /// The framing guide: a box where the best picture is, in the view's
-    /// normalized space; nil while there is no subject to frame.
-    private(set) var compose: Bool
+    /// ✦: hold still for a count, GPT finds the best picture in the view,
+    /// and it stays on the viewfinder as a box pinned to the scene.
+    enum Framing: Equatable {
+        case holding(Int)
+        case asking
+        case found(PocketAnswer)
+        case failed(String)
+    }
+    private(set) var framing: Framing?
+    /// The box on the viewfinder now (view space); nil while it's behind the phone.
     private(set) var guide: CGRect?
-    /// Whether the box is GPT's, riding on the subject, rather than the thirds'.
-    private(set) var guideFromGPT = false
-    @ObservationIgnored private var gptAnchor: PocketFraming.Anchor?
-    @ObservationIgnored private var gptBox: CGRect?
-    @ObservationIgnored private var guideTask: Task<Void, Never>?
-    @ObservationIgnored private var wasLined = false
+    /// Lined up: the box is the viewfinder.
+    private(set) var ready = false
+    @ObservationIgnored private var pin: PocketFraming.Pin?
+    @ObservationIgnored private var framingTask: Task<Void, Never>?
+    @ObservationIgnored private let motion = CMMotionManager()
+    /// The phone's turn, device to world, and which way Core Motion's matrix goes.
+    @ObservationIgnored private var attitude: simd_double3x3?
+    @ObservationIgnored private var attitudeIsTransposed: Bool?
+    @ObservationIgnored private var attitudeGuess = false
+    /// When the guide last zoomed, and whether a zoom chip was tapped since (then it leaves zoom alone).
+    @ObservationIgnored private var autoZoomed: Date?
+    @ObservationIgnored private var zoomByHand = false
     /// Counts shots as they land in the gallery (the thumbnail flies in), and the last one's name for the Mac.
     private(set) var shotCount = 0
     private(set) var landing: String?
@@ -93,15 +108,6 @@ final class CameraModel {
     private(set) var shotsFolder: String?
     private(set) var askingMac = false
 
-    /// GPT's read of the live frame, asked through the Mac on a tap.
-    enum Suggestion: Equatable {
-        case asking
-        case tip(PocketAnswer)
-        case failed(String)
-    }
-    private(set) var suggestion: Suggestion?
-    @ObservationIgnored private var suggestionTask: Task<Void, Never>?
-
     private let defaults = UserDefaults.standard
     private var sceneWatch: (any NSObjectProtocol)?
 
@@ -116,7 +122,6 @@ final class CameraModel {
         timer = defaults.integer(forKey: Keys.timer)
         strengths = defaults.dictionary(forKey: Keys.strengths) as? [String: Double] ?? [:]
         showHistogram = defaults.bool(forKey: Keys.histogram)
-        compose = defaults.object(forKey: Keys.compose) as? Bool ?? true
         pro = defaults.bool(forKey: Keys.pro)
         lookID = defaults.string(forKey: Keys.look) ?? PocketCameraLook.natural.id
         extras = Darkroom.Extras(grain: defaults.object(forKey: Keys.grain) as? Bool ?? true,
@@ -135,7 +140,7 @@ final class CameraModel {
         static let raw = "camera.raw", photos = "camera.photos", grid = "camera.grid", order = "camera.order"
         static let mode = "camera.mode", aperture = "camera.aperture", aspect = "camera.aspect", timer = "camera.timer"
         static let strengths = "camera.strengths", histogram = "camera.histogram", info = "camera.info", pro = "camera.pro"
-        static let leak = "camera.leak", dust = "camera.dust", compose = "camera.compose"
+        static let leak = "camera.leak", dust = "camera.dust"
     }
 
     var look: PocketCameraLook { looks.first { $0.id == lookID } ?? .natural }
@@ -155,7 +160,6 @@ final class CameraModel {
         focusPoint = nil
         engine.findPeople(mode == .portrait)
         if showHistogram { watchHistogram() }
-        if compose { watchGuide() }
         if let last = ShotLibrary.shared.shots.first { lastShot = ShotLibrary.shared.thumbnail(last) }
         engine.start { result in
             Task { @MainActor in CameraModel.shared.started(result) }
@@ -171,8 +175,7 @@ final class CameraModel {
     func stop() {
         histogramTask?.cancel()
         histogramTask = nil
-        dismissSuggestion()
-        stopGuide()
+        endFraming()
         cancelCountdown()
         macro = false
         if let sceneWatch { NotificationCenter.default.removeObserver(sceneWatch) }
@@ -213,6 +216,7 @@ final class CameraModel {
         guard let index = zooms.firstIndex(of: value) else { return }
         if macro { setMacro(false) }
         zoom = value
+        if framing != nil { zoomByHand = true }
         engine.zoom(to: factors[index])
         Haptics.select()
     }
@@ -224,7 +228,7 @@ final class CameraModel {
         macro = false
         focusPoint = nil
         bias = 0
-        if guideFromGPT { dismissSuggestion() }
+        endFraming()
         engine.flip { setup in
             Task { @MainActor in
                 guard let setup else { return }
@@ -264,9 +268,8 @@ final class CameraModel {
         aspect = next
         defaults.set(next.rawValue, forKey: Keys.aspect)
         focusPoint = nil
-        // GPT framed the old shape: back to the thirds, drawn afresh.
-        if guideFromGPT { dismissSuggestion() }
-        guide = nil
+        // GPT framed the old shape.
+        endFraming()
         Haptics.select()
     }
 
@@ -302,67 +305,6 @@ final class CameraModel {
                 if !Task.isCancelled { self.histogram = bins }
             }
         }
-    }
-
-    // MARK: Framing guide
-
-    func setCompose(_ on: Bool) {
-        compose = on
-        defaults.set(on, forKey: Keys.compose)
-        Haptics.select()
-        if on { watchGuide() } else { stopGuide(); dismissSuggestion() }
-    }
-
-    private func stopGuide() {
-        guideTask?.cancel()
-        guideTask = nil
-        engine.findSubject(false)
-        guide = nil
-        wasLined = false
-    }
-
-    /// The subject in the view's space, from the engine's newest find.
-    private func viewSubject() -> CGRect? {
-        guard let subject = engine.subject, let frame = engine.frame else { return nil }
-        return PocketFraming.toView(subject, frame: frame.extent.size, aspect: aspect.upright)
-    }
-
-    /// Eight times a second: where the box goes now, eased, and a tap of the
-    /// haptics as it lines up with the viewfinder.
-    private func watchGuide() {
-        guideTask?.cancel()
-        engine.findSubject(true)
-        guideTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(125))
-                guard let self, !Task.isCancelled else { return }
-                self.updateGuide()
-            }
-        }
-    }
-
-    private func updateGuide() {
-        let subject = viewSubject()
-        let target: CGRect?
-        if let gptAnchor, let subject {
-            target = PocketFraming.place(gptAnchor, on: subject, aspect: aspect.upright)
-        } else if let gptBox {
-            target = gptBox
-        } else if let subject {
-            target = PocketFraming.compose(subject: subject, aspect: aspect.upright, previous: guide)
-        } else {
-            target = nil
-        }
-        guard let target else {
-            if guide != nil { guide = nil }
-            wasLined = false
-            return
-        }
-        let next = PocketFraming.eased(guide, towards: target)
-        if next != guide { guide = next }
-        let lined = PocketFraming.guide(next).lined
-        if lined, !wasLined { Haptics.success() }
-        wasLined = lined
     }
 
     func setPro(_ on: Bool) {
@@ -492,65 +434,148 @@ final class CameraModel {
     /// GPT waits on the Mac and then on OpenAI, so this waits longer than Files.
     static let gptTimeout: TimeInterval = 60
 
-    /// Sends the live frame, small, to the Mac to put to GPT: a tip for
-    /// this scene, one of the camera's looks, and an exposure. Only on a tap.
-    func suggest(_ model: PocketModel) {
-        if suggestion == .asking { return }
-        guard let frame = engine.frame else { return }
+    /// ✦ (again: stop, or look afresh). A count to hold still, then the view
+    /// goes to GPT through the Mac; its best picture comes back as a box,
+    /// pinned to where the phone pointed when the frame went out.
+    func frame(_ model: PocketModel) {
+        if case .holding = framing { return endFraming() }
+        if framing == .asking { return endFraming() }
+        guard status == .running else { return }
+        endFraming()
+        watchMotion()
         Haptics.select()
-        if !compose { setCompose(true) }
-        suggestion = .asking
+        framingTask = Task { [weak self] in
+            for left in [3, 2, 1] {
+                self?.framing = .holding(left)
+                Haptics.select()
+                try? await Task.sleep(for: .milliseconds(550))
+                if Task.isCancelled { return }
+            }
+            await self?.ask(model)
+        }
+    }
+
+    private func ask(_ model: PocketModel) async {
+        // Core Motion's matrix one way or the other: settled now, before anything is pinned to it.
+        if attitudeIsTransposed == nil { attitudeIsTransposed = attitudeGuess }
+        guard let frame = engine.frame, let lens = engine.lens, let turned = attitude else {
+            framing = .failed("Pocket couldn't read the camera. Try again.")
+            return
+        }
+        let attitudeThen = attitudeIsTransposed == true ? turned.transpose : turned
+        framing = .asking
         let names = looks.map(\.name)
         let shape = aspect.upright
         // What the viewfinder shows, so GPT's box is in the view's space.
         let view = frame.cropped(to: PocketFraming.visible(frame: frame.extent.size, aspect: shape)
             .offsetBy(dx: frame.extent.minX, dy: frame.extent.minY))
-        let subjectThen = viewSubject()
-        suggestionTask?.cancel()
-        suggestionTask = Task { [weak self] in
-            let jpeg = await Task.detached(priority: .userInitiated) { Self.askable(view) }.value
-            guard let self, !Task.isCancelled else { return }
-            guard let jpeg else { self.suggestion = .failed("Pocket couldn't read the frame."); return }
-            let body = await FilesStore.shared.ask(.ask(PocketAsk(kind: .shot, jpeg: jpeg, looks: names, aspect: Double(shape))),
-                                                   model: model, timeout: Self.gptTimeout)
-            guard !Task.isCancelled, self.suggestion == .asking else { return }
-            switch body {
-            case .answer(let answer)?:
-                if let crop = answer.crop?.rect, shape == self.aspect.upright {
-                    let box = PocketFraming.shaped(crop, aspect: shape)
-                    // It rides on the subject as found when the frame went out.
-                    self.gptAnchor = subjectThen.flatMap { PocketFraming.anchor(box, to: $0, aspect: shape) }
-                    self.gptBox = self.gptAnchor == nil ? box : nil
-                    self.guideFromGPT = true
-                    self.guide = nil
-                }
-                self.suggestion = .tip(answer)
-                Haptics.success()
-            case .failed(let line)?:
-                self.suggestion = .failed(line)
-            default:
-                self.suggestion = .failed(FilesStore.shared.problem ?? PocketPresentation.noAnswer)
+        let jpeg = await Task.detached(priority: .userInitiated) { Self.askable(view) }.value
+        guard !Task.isCancelled else { return }
+        guard let jpeg else { framing = .failed("Pocket couldn't read the frame."); return }
+        let body = await FilesStore.shared.ask(.ask(PocketAsk(kind: .shot, jpeg: jpeg, looks: names, aspect: Double(shape))),
+                                               model: model, timeout: Self.gptTimeout)
+        guard !Task.isCancelled, framing == .asking else { return }
+        switch body {
+        case .answer(let answer)?:
+            let box = PocketFraming.shaped(answer.crop?.rect ?? CGRect(x: 0, y: 0, width: 1, height: 1), aspect: shape)
+            guard shape == aspect.upright,
+                  let pinned = PocketFraming.pin(box, aspect: shape, lens: lens, attitude: attitudeThen) else {
+                framing = .failed(PocketPresentation.noAnswer)
+                return
             }
+            pin = pinned
+            zoomByHand = false
+            autoZoomed = nil
+            ready = false
+            framing = .found(answer)
+            Haptics.success()
+            updateGuide()
+        case .failed(let line)?:
+            framing = .failed(line)
+        default:
+            framing = .failed(FilesStore.shared.problem ?? PocketPresentation.noAnswer)
         }
     }
 
-    /// Takes the suggested look and exposure.
+    /// Takes the look and exposure GPT picked; the box stays.
     func useSuggestion() {
-        guard case .tip(let answer) = suggestion else { return }
+        guard case .found(var answer) = framing else { return }
         if let name = answer.look, let look = looks.first(where: { $0.name == name }) { choose(look) }
         if let stops = answer.exposure { setBias(Float(stops)) }
-        // The box stays up; only the offer goes.
-        suggestion = .tip(PocketAnswer(crop: answer.crop))
+        answer.look = nil
+        answer.exposure = nil
+        framing = .found(answer)
     }
 
-    /// Closes GPT's answer; the guide goes back to the thirds.
-    func dismissSuggestion() {
-        suggestionTask?.cancel()
-        suggestion = nil
-        gptAnchor = nil
-        gptBox = nil
-        if guideFromGPT { guide = nil }
-        guideFromGPT = false
+    /// Closes the framing: no box, no count, no motion.
+    func endFraming() {
+        framingTask?.cancel()
+        framingTask = nil
+        framing = nil
+        pin = nil
+        guide = nil
+        ready = false
+        autoZoomed = nil
+        zoomByHand = false
+        motion.stopDeviceMotionUpdates()
+        attitude = nil
+    }
+
+    // MARK: The box, pinned
+
+    /// Sixty times a second while framing, which way the phone points.
+    private func watchMotion() {
+        guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
+        motion.deviceMotionUpdateInterval = 1.0 / 60
+        motion.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { data, _ in
+            guard let data else { return }
+            MainActor.assumeIsolated { CameraModel.shared.moved(data) }
+        }
+    }
+
+    private func moved(_ data: CMDeviceMotion) {
+        let m = data.attitude.rotationMatrix
+        let matrix = simd_double3x3(rows: [SIMD3(m.m11, m.m12, m.m13), SIMD3(m.m21, m.m22, m.m23), SIMD3(m.m31, m.m32, m.m33)])
+        if attitudeIsTransposed == nil {
+            // Gravity, in the device's own axes, says which way the matrix turns: world to device, it
+            // carries straight down onto gravity.
+            let gravity = SIMD3(data.gravity.x, data.gravity.y, data.gravity.z), down = SIMD3<Double>(0, 0, -1)
+            let worldToDevice = simd_length(matrix * down - gravity), deviceToWorld = simd_length(matrix.transpose * down - gravity)
+            attitudeGuess = worldToDevice < deviceToWorld
+            if abs(worldToDevice - deviceToWorld) > 0.3 { attitudeIsTransposed = attitudeGuess }
+        }
+        attitude = matrix
+        updateGuide()
+    }
+
+    /// The pinned box where the phone points now; zooms once it's centred;
+    /// a tap of the haptics as it lines up.
+    private func updateGuide() {
+        guard case .found = framing, let pin, let turned = attitude, let lens = engine.lens else { return }
+        let now = attitudeIsTransposed == true ? turned.transpose : turned
+        let box = PocketFraming.place(pin, aspect: aspect.upright, lens: lens, attitude: now)
+        if box != guide { guide = box }
+        guard let box else {
+            if ready { ready = false }
+            return
+        }
+        let line = PocketFraming.guide(box)
+        if line.centred, !line.fills, !zoomByHand, autoZoomed.map({ Date().timeIntervalSince($0) > 1.2 }) ?? true {
+            autoZoomed = Date()
+            if macro { setMacro(false) }
+            engine.ramp(to: CGFloat(lens.zoom * line.zoom))
+        }
+        // The zoom shown follows the ramp: 1.6×.
+        if autoZoomed != nil, !zoomByHand, let ratio = zooms.first.flatMap({ first in factors.first.map { first / $0 } }) {
+            let shown = (CGFloat(lens.zoom) * ratio * 10).rounded() / 10
+            if shown != zoom { zoom = shown }
+        }
+        if !ready, line.lined {
+            ready = true
+            Haptics.success()
+        } else if ready, line.drifted {
+            ready = false
+        }
     }
 
     /// A picture small enough to ask about: the long edge at

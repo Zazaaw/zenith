@@ -65,10 +65,11 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     private var newestMask: CIImage?
     private var wantsMask = false
     private var maskTick = 0
-    /// Where the eye goes in the newest frames (top-left normalized), while the framing guide asks.
-    private var newestSubject: CGRect?
-    private var wantsSubject = false
-    private let attention = VNGenerateAttentionBasedSaliencyImageRequest()
+    /// The camera as the newest frame was taken, for the framing guide; and
+    /// what doesn't change until the camera does (its widest view, which side).
+    private var newestLens: PocketFraming.Lens?
+    private var fieldOfView: Double = 0
+    private var lensIsFront = false
     private let people: VNGeneratePersonSegmentationRequest = {
         let request = VNGeneratePersonSegmentationRequest()
         request.qualityLevel = .balanced
@@ -90,17 +91,8 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     /// The people in the newest frame as a mask the frame's size, when portrait is on.
     var mask: CIImage? { lock.withLock { newestMask } }
 
-    /// The subject in the newest frames, normalized to the frame from its
-    /// top left, while the framing guide is on.
-    var subject: CGRect? { lock.withLock { newestSubject } }
-
-    /// The framing guide: find where the eye goes every few frames.
-    func findSubject(_ on: Bool) {
-        lock.withLock {
-            wantsSubject = on
-            if !on { newestSubject = nil }
-        }
-    }
+    /// The camera as the newest frame was taken: its view and zoom.
+    var lens: PocketFraming.Lens? { lock.withLock { newestLens } }
 
     /// Portrait: find the people in each few frames.
     func findPeople(_ on: Bool) {
@@ -155,6 +147,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         self.device = device
         self.input = input
         rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+        lensChanged(device)
         configured = true
         let setup = setup(for: device)
         zoom(to: setup.factors[setup.zooms.firstIndex(of: 1) ?? 0])
@@ -252,6 +245,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             finishConfiguring(device)
             session.commitConfiguration()
             self.device = device
+            lensChanged(device)
             input = next
             rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
             let setup = setup(for: device)
@@ -279,6 +273,29 @@ final class CameraEngine: NSObject, @unchecked Sendable {
                 device.videoZoomFactor = min(factor, device.maxAvailableVideoZoomFactor)
                 device.unlockForConfiguration()
             }
+        }
+    }
+
+    /// The camera's widest view, for the framing guide: zoom factor 1 is the
+    /// widest lens of a virtual camera. On `queue`.
+    private func lensChanged(_ device: AVCaptureDevice) {
+        let own = Double(device.activeFormat.videoFieldOfView)
+        let widest = device.constituentDevices.map { Double($0.activeFormat.videoFieldOfView) }.max() ?? 0
+        let front = usingFront
+        lock.withLock {
+            fieldOfView = max(own, widest)
+            lensIsFront = front
+            newestLens = nil
+        }
+    }
+
+    /// Zooms smoothly, as the framing guide closes in on its box.
+    func ramp(to factor: CGFloat) {
+        queue.async { [self] in
+            guard let device, (try? device.lockForConfiguration()) != nil else { return }
+            let target = min(max(factor, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+            device.ramp(toVideoZoomFactor: target, withRate: 2.5)
+            device.unlockForConfiguration()
         }
     }
 
@@ -373,21 +390,20 @@ extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let image = CIImage(cvPixelBuffer: buffer)
-        let (findPeople, findSubject) = lock.withLock { () -> (Bool, Bool) in
+        // The zoom as this frame was taken (it moves while a ramp runs).
+        let zoom = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device.videoZoomFactor
+        let findPeople = lock.withLock { () -> Bool in
             newest = image
             maskTick += 1
-            // Five times a second at 30 fps, between the portrait passes.
-            return (wantsMask && maskTick % 2 == 0, wantsSubject && maskTick % 6 == 1)
-        }
-        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up)
-        if findSubject {
-            let objects = (try? handler.perform([attention])) != nil
-                ? attention.results?.first?.salientObjects ?? [] : []
-            let box = objects.map(\.boundingBox).reduce(CGRect.null) { $0.union($1) }
-            let subject = box.isNull ? nil : PocketFraming.flipped(box)
-            lock.withLock { if wantsSubject { newestSubject = subject } }
+            if let zoom, fieldOfView > 0 {
+                newestLens = PocketFraming.Lens(fieldOfView: fieldOfView, zoom: Double(zoom), frame: image.extent.size,
+                                                front: lensIsFront)
+            }
+            // Portrait's people, every other frame.
+            return wantsMask && maskTick % 2 == 0
         }
         guard findPeople else { return }
+        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up)
         guard (try? handler.perform([people])) != nil, let result = people.results?.first?.pixelBuffer else { return }
         var mask = CIImage(cvPixelBuffer: result)
         mask = mask.transformed(by: CGAffineTransform(scaleX: image.extent.width / mask.extent.width,

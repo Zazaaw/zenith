@@ -311,7 +311,8 @@ enum PocketDemo {
         case .ask(let ask):
             switch ask.kind {
             case .shot:
-                return .answer(PocketAnswer(tip: "Step left so the window light falls across the face, and keep the horizon on the lower third.",
+                return .answer(PocketAnswer(subject: "window light", line: "Let the window light fall across the face.",
+                                            crop: PocketBox(CGRect(x: 0.45, y: 0.15, width: 0.45, height: 0.45)),
                                             look: ask.looks.dropFirst().first, exposure: -1.0 / 3))
             case .caption:
                 return .answer(PocketAnswer(title: "Morning light by the window", caption: "Soft light through the glass and a quiet start to the day."))

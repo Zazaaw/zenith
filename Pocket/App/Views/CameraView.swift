@@ -41,6 +41,7 @@ struct CameraView: View {
             top(camera)
             picture(camera)
                 .padding(.horizontal, 4)
+            framingLine(camera)
             Spacer(minLength: 6)
             shutterRow(camera)
             Spacer(minLength: 6)
@@ -107,14 +108,14 @@ struct CameraView: View {
             .disabled(!camera.flashAvailable)
             .accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
             Spacer()
-            Button { camera.suggest(model) } label: {
-                Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(camera.suggestion == nil ? Color.white : Color.yellow)
+            Button { camera.frame(model) } label: {
+                Image(systemName: Self.framingSymbol(camera.framing)).font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(camera.framing == nil ? Color.white : Color.yellow)
                     .frame(width: 36, height: 36)
-                    .symbolEffect(.pulse, isActive: camera.suggestion == .asking)
+                    .contentTransition(.symbolEffect(.replace))
             }
             .disabled(camera.status != .running)
-            .accessibilityLabel("Ask GPT to frame this")
+            .accessibilityLabel(camera.framing == nil ? "Find the best frame" : "Frame again")
             Spacer()
             Button { showingLooks = true; Haptics.select() } label: {
                 HStack(spacing: 6) {
@@ -179,8 +180,8 @@ struct CameraView: View {
                     .overlay { touches(camera) }
                     .overlay { if camera.grid { GridGuide() } }
                     .overlay {
-                        if camera.compose, !comparing, camera.countdown == nil, let box = camera.guide {
-                            ComposeGuide(box: box, fromGPT: camera.guideFromGPT).transition(.opacity)
+                        if case .found = camera.framing, !comparing, camera.countdown == nil {
+                            FrameGuide(box: camera.guide, ready: camera.ready).transition(.opacity)
                         }
                     }
                     .overlay { FocusMark(point: camera.focusPoint, count: camera.focusCount, bias: camera.bias) }
@@ -208,14 +209,17 @@ struct CameraView: View {
         .overlay { centre(camera) }
         .overlay(alignment: .bottom) { bottomControls(camera) }
         .overlay(alignment: .top) {
-            if let suggestion = camera.suggestion {
-                SuggestionCard(suggestion: suggestion, use: camera.useSuggestion, close: camera.dismissSuggestion)
+            if let framing = camera.framing, FramingChip.shows(framing) {
+                FramingChip(framing: framing, ready: camera.ready, current: camera.look.name,
+                            use: camera.useSuggestion, close: camera.endFraming)
                     .padding(.horizontal, 10)
+                    // Under the portrait, macro and timer badges.
                     .padding(.top, 44)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(Motion.spring, value: camera.suggestion)
+        .animation(Motion.spring, value: camera.framing)
+        .animation(Motion.spring, value: camera.ready)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Viewfinder, \(camera.look.name)")
     }
@@ -315,7 +319,15 @@ struct CameraView: View {
     /// The countdown, or the look's name for a moment after it changes.
     @ViewBuilder
     private func centre(_ camera: CameraModel) -> some View {
-        if let left = camera.countdown {
+        if case .holding(let left) = camera.framing {
+            Text("\(left)")
+                .font(.system(size: 84, weight: .thin, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.4), radius: 12)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(Motion.spring, value: left)
+                .allowsHitTesting(false)
+        } else if let left = camera.countdown {
             Text("\(left)")
                 .font(.system(size: 120, weight: .thin, design: .rounded))
                 .foregroundStyle(.white)
@@ -493,10 +505,11 @@ struct CameraView: View {
 
     private func zoomChips(_ camera: CameraModel) -> some View {
         HStack(spacing: 4) {
+            let current = camera.zooms.last { $0 <= camera.zoom + 0.01 } ?? camera.zooms.first
             ForEach(camera.zooms, id: \.self) { zoom in
-                let on = zoom == camera.zoom && !camera.macro
+                let on = zoom == current && !camera.macro
                 Button { camera.setZoom(zoom) } label: {
-                    Text(Self.zoomLabel(zoom, on: on))
+                    Text(Self.zoomLabel(on ? camera.zoom : zoom, on: on))
                         .font(.system(size: on ? 13 : 11, weight: .bold, design: .rounded))
                         .foregroundStyle(on ? Color.yellow : .white)
                         .frame(width: on ? 38 : 30, height: on ? 38 : 30)
@@ -533,6 +546,34 @@ struct CameraView: View {
             }
         }
         .padding(30)
+    }
+
+    // MARK: Framing
+
+    static func framingSymbol(_ framing: CameraModel.Framing?) -> String {
+        switch framing {
+        case nil, .failed?: "sparkles"
+        case .holding?, .asking?: "xmark"
+        case .found?: "arrow.clockwise"
+        }
+    }
+
+    /// Under the viewfinder: hold still, looking, then the one thing to do.
+    private func framingLine(_ camera: CameraModel) -> some View {
+        let text: String = switch camera.framing {
+        case .holding?: "Hold still…"
+        case .asking?: "Finding your shot…"
+        case .found(let answer)?: answer.line ?? (answer.crop == nil ? "It's already the shot." : "Bring the box to the middle.")
+        case .failed?, nil: ""
+        }
+        return Text(text)
+            .font(K.sans(12, bold: camera.framing == .asking))
+            .foregroundStyle(camera.framing == .asking ? Color.yellow : .white.opacity(0.8))
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 20)
+            .frame(height: 22)
+            .contentTransition(.opacity)
+            .animation(Motion.spring, value: text)
     }
 
     // MARK: Shutter
@@ -732,7 +773,6 @@ private struct OptionsPanel: View {
                     camera.setAspect(camera.aspect.next)
                 }
                 option("GRID", "grid", on: camera.grid) { camera.setGrid(!camera.grid) }
-                option("GUIDE", "viewfinder", on: camera.compose) { camera.setCompose(!camera.compose) }
                 option("GRAIN", "circle.dotted", on: camera.extras.grain) { camera.setExtras { $0.grain.toggle() } }
                 option("DATE", "calendar", on: camera.extras.date) { camera.setExtras { $0.date.toggle() } }
                 option("FRAME", "square.dashed", on: camera.extras.frame) { camera.setExtras { $0.frame.toggle() } }
@@ -1053,137 +1093,118 @@ private struct VolumeShutter: UIViewRepresentable {
 
 // MARK: - Framing
 
-/// The framing guide on the viewfinder: the box where the best picture is,
-/// the rest dimmed; a dot at its centre to bring onto the cross in the
-/// middle, and how far to zoom. Green, once it lines up.
-struct ComposeGuide: View {
-    let box: CGRect
-    let fromGPT: Bool
+/// The framing guide on the viewfinder: GPT's best picture as a box pinned
+/// to the scene, a line from the cross in the middle to its centre. Bring
+/// the box to the middle and the camera zooms in on it; green once it's
+/// the whole viewfinder.
+struct FrameGuide: View {
+    let box: CGRect?
+    let ready: Bool
 
     var body: some View {
-        let guide = PocketFraming.guide(box)
         GeometryReader { geometry in
             let size = geometry.size
-            let rect = CGRect(x: box.minX * size.width, y: box.minY * size.height,
-                              width: box.width * size.width, height: box.height * size.height)
             let centre = CGPoint(x: size.width / 2, y: size.height / 2)
-            let target = CGPoint(x: rect.midX, y: rect.midY)
-            let tint = guide.lined ? Color.green : (fromGPT ? Color(red: 1, green: 0.84, blue: 0.2) : Color.yellow)
+            let tint = ready ? Color.green : Color.yellow
             ZStack {
-                if !guide.lined {
-                    // The outside, a little darker.
-                    Path { path in
-                        path.addRect(CGRect(origin: .zero, size: size))
-                        path.addRoundedRect(in: rect, cornerSize: CGSize(width: 12, height: 12), style: .continuous)
+                if let box, !ready {
+                    let rect = CGRect(x: box.minX * size.width, y: box.minY * size.height,
+                                      width: box.width * size.width, height: box.height * size.height)
+                    let guide = PocketFraming.guide(box)
+                    if !guide.centred {
+                        // To the box's centre, or the edge it lies past.
+                        let target = CGPoint(x: min(max(rect.midX, 8), size.width - 8), y: min(max(rect.midY, 8), size.height - 8))
+                        Path { path in
+                            path.move(to: centre)
+                            path.addLine(to: target)
+                        }
+                        .stroke(tint.opacity(0.85), lineWidth: 1.5)
+                        Circle().fill(tint).frame(width: 7, height: 7).position(target)
                     }
-                    .fill(Color.black.opacity(0.32), style: FillStyle(eoFill: true))
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(tint, lineWidth: 2.5)
+                        .frame(width: max(rect.width, 1), height: max(rect.height, 1))
+                        .position(x: rect.midX, y: rect.midY)
+                        .shadow(color: .black.opacity(0.35), radius: 3)
                 }
-                Corners(rect: rect)
-                    .stroke(tint, style: StrokeStyle(lineWidth: guide.lined ? 3 : 2.5, lineCap: .round, lineJoin: .round))
+                if ready {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(tint.opacity(0.9), lineWidth: 3)
+                        .transition(.opacity)
+                }
+                // The middle of the viewfinder, where the box goes.
+                Image(systemName: "plus").font(.system(size: 22, weight: .light))
+                    .foregroundStyle(ready || box.map { PocketFraming.guide($0).centred } == true ? tint : .white.opacity(0.85))
                     .shadow(color: .black.opacity(0.35), radius: 2)
-                if !guide.centred {
-                    Path { path in
-                        path.move(to: centre)
-                        path.addLine(to: target)
-                    }
-                    .stroke(tint.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
-                    Circle().fill(tint).frame(width: 10, height: 10).position(target)
-                }
-                // The middle of the viewfinder, where the dot goes.
-                Image(systemName: "plus").font(.system(size: 16, weight: .light))
-                    .foregroundStyle(guide.centred ? tint : .white.opacity(0.8))
                     .position(centre)
-                label(guide, tint: tint)
-                    .position(x: min(max(rect.midX, 60), size.width - 60),
-                              y: min(max(rect.maxY + 16, 16), size.height - 16))
             }
         }
-        .animation(.easeOut(duration: 0.18), value: box)
-        .animation(Motion.spring, value: guide.lined)
+        .animation(Motion.spring, value: ready)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-
-    @ViewBuilder private func label(_ guide: PocketFraming.Guide, tint: Color) -> some View {
-        let text: String = if guide.lined {
-            "PAS"
-        } else if !guide.fills {
-            String(format: "%.1f×", guide.zoom) + (fromGPT ? " · GPT" : "")
-        } else {
-            fromGPT ? "GPT" : ""
-        }
-        if !text.isEmpty {
-            Text(text).font(.system(size: 11, weight: .heavy, design: .rounded))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 7).frame(height: 18)
-                .background(tint, in: Capsule())
-        }
-    }
 }
 
-/// The box's four corners, like the iPhone's focus box.
-private struct Corners: Shape {
-    let rect: CGRect
+// MARK: - The frame GPT found
 
-    func path(in _: CGRect) -> Path {
-        let arm = min(rect.width, rect.height) * 0.16
-        var path = Path()
-        for (corner, dx, dy) in [(CGPoint(x: rect.minX, y: rect.minY), 1.0, 1.0), (CGPoint(x: rect.maxX, y: rect.minY), -1.0, 1.0),
-                                 (CGPoint(x: rect.minX, y: rect.maxY), 1.0, -1.0), (CGPoint(x: rect.maxX, y: rect.maxY), -1.0, -1.0)] {
-            path.move(to: CGPoint(x: corner.x + dx * arm, y: corner.y))
-            path.addLine(to: corner)
-            path.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * arm))
-        }
-        return path
-    }
-}
-
-// MARK: - GPT's read of the scene
-
-/// The sparkle's answer, small: GPT framed the shot (the box on the
-/// viewfinder is the answer), with the look and exposure it picked to take.
-struct SuggestionCard: View {
-    let suggestion: CameraModel.Suggestion
+/// Along the top of the viewfinder while framing: what the picture is of,
+/// Ready once it's lined up, the look and exposure GPT picked to take, and
+/// a way out. A problem says itself here too.
+struct FramingChip: View {
+    let framing: CameraModel.Framing
+    let ready: Bool
+    /// The look in use, so GPT picking the same one offers nothing.
+    let current: String
     let use: () -> Void
     let close: () -> Void
 
+    static func shows(_ framing: CameraModel.Framing) -> Bool {
+        switch framing {
+        case .found, .failed: true
+        case .holding, .asking: false
+        }
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "sparkles").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.yellow)
-            switch suggestion {
-            case .asking:
-                ProgressView().controlSize(.mini).tint(.white)
-                Text("Framing…").font(K.sans(13, bold: true))
-            case .tip(let answer):
-                if let label = Self.useLabel(answer) {
+            switch framing {
+            case .found(let answer):
+                Text(answer.subject ?? "your shot").font(K.sans(13, bold: true)).lineLimit(1)
+                if ready {
+                    Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 14)
+                    Text("Ready").font(K.sans(13, bold: true)).foregroundStyle(Color.yellow)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                }
+                if let label = Self.useLabel(answer, current: current) {
                     Button(action: use) {
                         Text(label).font(K.sans(12, bold: true)).foregroundStyle(.black).lineLimit(1)
                             .padding(.horizontal, 10).frame(height: 26)
                             .background(Color.yellow, in: Capsule())
                     }
                     .accessibilityLabel(label)
-                } else {
-                    Text(answer.crop == nil ? "GPT kept it as it is" : "GPT's frame").font(K.sans(13, bold: true))
                 }
             case .failed(let line):
                 Text(line).font(K.sans(12)).foregroundStyle(Color.orange).lineLimit(2)
+            case .holding, .asking:
+                EmptyView()
             }
             Button(action: close) {
                 Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.7))
                     .frame(width: 24, height: 24).background(.white.opacity(0.12), in: Circle())
             }
-            .accessibilityLabel("Back to the thirds")
+            .accessibilityLabel("Stop framing")
         }
         .foregroundStyle(.white)
-        .padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 5)
+        .padding(.leading, 14).padding(.trailing, 5).padding(.vertical, 5)
+        .frame(minHeight: 34)
         .background(.ultraThinMaterial, in: Capsule())
         .environment(\.colorScheme, .dark)
     }
 
-    /// "Use Classic Chrome · −⅓ EV", from what GPT picked; nil when it picked nothing to change.
-    static func useLabel(_ answer: PocketAnswer) -> String? {
+    /// "Use Classic Chrome · −⅓ EV", from what GPT picked; nil when it would change nothing.
+    static func useLabel(_ answer: PocketAnswer, current: String) -> String? {
         var parts: [String] = []
-        if let look = answer.look { parts.append(look) }
+        if let look = answer.look, look != current { parts.append(look) }
         if let stops = answer.exposure, stops != 0 { parts.append(Self.stops(stops) + " EV") }
         return parts.isEmpty ? nil : "Use " + parts.joined(separator: " · ")
     }
