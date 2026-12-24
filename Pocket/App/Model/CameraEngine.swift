@@ -10,8 +10,9 @@ import Vision
 /// Pocket Camera's capture side, all on its own queue: the back camera
 /// (the triple camera where there is one, so 0.5×, 1× and 3× are one
 /// device), a live frame for the preview, and photos (with Apple ProRAW
-/// alongside when asked). The rest of Pocket only sees `Setup`, the newest
-/// frame, and `Captured`.
+/// alongside when asked). Pro holds one of its lenses instead: a virtual
+/// camera takes no exposure, focus or white balance by hand, its lenses do.
+/// The rest of Pocket only sees `Setup`, the newest frame, and `Captured`.
 final class CameraEngine: NSObject, @unchecked Sendable {
     struct Setup: Sendable {
         /// The zooms people see (0.5, 1, 3 …) and the device's factor for each.
@@ -51,6 +52,10 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     private let frameQueue = DispatchQueue(label: "id.satuvisual.pocket.camera.frames", qos: .userInteractive)
     private var device: AVCaptureDevice?
     private var input: AVCaptureDeviceInput?
+    /// The back camera as it comes (its zooms stay the chips while a lens is held),
+    /// and Pro's lens: an index into those zooms; nil lets the camera choose. On `queue`.
+    private var back: AVCaptureDevice?
+    private var heldLens: Int?
     /// Which way up a photo goes, from how the phone is held (front or back).
     private var rotation: AVCaptureDevice.RotationCoordinator?
     /// Which camera is in use; only touched on `queue`.
@@ -146,6 +151,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         session.commitConfiguration()
         self.device = device
         self.input = input
+        if !usingFront { back = device }
         rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         lensChanged(device)
         configured = true
@@ -178,8 +184,11 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     }
 
     private func setup(for device: AVCaptureDevice) -> Setup {
-        let switches = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat($0.doubleValue) }
-        let wide = device.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera }
+        // A held lens shows the back camera's zooms, so the chips stay.
+        let held = heldLens != nil && !usingFront
+        let source = held ? back ?? device : device
+        let switches = source.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat($0.doubleValue) }
+        let wide = source.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera }
         let factors = [1] + switches
         // With an ultra-wide, the device's 1 is 0.5× and the first switch-over is 1×.
         let base = wide ? (switches.first ?? 1) : 1
@@ -187,11 +196,64 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         let format = device.activeFormat
         let custom = device.isExposureModeSupported(.custom)
         return Setup(zooms: zooms, factors: factors, raw: !photo.availableRawPhotoPixelFormatTypes.isEmpty,
-                     flash: device.hasFlash, macro: wide && !usingFront, front: Self.camera(front: true) != nil,
+                     flash: device.hasFlash, macro: wide && !usingFront && !held, front: Self.camera(front: true) != nil,
                      iso: custom ? format.minISO...format.maxISO : nil,
                      shutter: custom ? format.minExposureDuration.seconds...min(1, format.maxExposureDuration.seconds) : nil,
                      manualFocus: device.isLockingFocusWithCustomLensPositionSupported,
-                     manualWhite: device.isWhiteBalanceModeSupported(.locked))
+                     manualWhite: device.isLockingWhiteBalanceWithCustomDeviceGainsSupported)
+    }
+
+    /// The back camera's lenses, widest first, as its zoom chips are.
+    private static func lenses(of camera: AVCaptureDevice) -> [AVCaptureDevice] {
+        camera.constituentDevices.sorted { $0.activeFormat.videoFieldOfView > $1.activeFormat.videoFieldOfView }
+    }
+
+    /// The back camera to use: the held lens, or the camera as it comes.
+    private func backCamera(_ camera: AVCaptureDevice) -> AVCaptureDevice {
+        guard let heldLens else { return camera }
+        let lenses = Self.lenses(of: camera)
+        return lenses.indices.contains(heldLens) ? lenses[heldLens] : camera
+    }
+
+    /// The camera for a side: at the front, Pro takes the plain wide one (the
+    /// TrueDepth camera is virtual too).
+    private func camera(front: Bool) -> AVCaptureDevice? {
+        if front {
+            let plain = heldLens == nil ? nil : AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+            return plain ?? Self.camera(front: true)
+        }
+        return (back ?? Self.camera(front: false)).map(backCamera)
+    }
+
+    /// Pro: holds one lens of the back camera (by its zoom chip), or nil to
+    /// give the choosing back to the camera. The new setup goes to `done`.
+    func hold(lens index: Int?, done: @escaping @Sendable (Setup?) -> Void) {
+        queue.async { [self] in
+            heldLens = index
+            guard configured, let next = camera(front: usingFront) else { return done(nil) }
+            guard next == device || use(next) else { return done(nil) }
+            done(setup(for: next))
+        }
+    }
+
+    /// Puts `next` in as the session's camera. On `queue`.
+    private func use(_ next: AVCaptureDevice) -> Bool {
+        guard let old = input, let nextInput = try? AVCaptureDeviceInput(device: next) else { return false }
+        session.beginConfiguration()
+        session.removeInput(old)
+        guard session.canAddInput(nextInput) else {
+            session.addInput(old)
+            session.commitConfiguration()
+            return false
+        }
+        session.addInput(nextInput)
+        finishConfiguring(next)
+        session.commitConfiguration()
+        device = next
+        input = nextInput
+        rotation = AVCaptureDevice.RotationCoordinator(device: next, previewLayer: nil)
+        lensChanged(next)
+        return true
     }
 
     /// Holds what Pro sets by hand, and gives the rest back to the camera.
@@ -210,7 +272,8 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             } else if device.exposureMode == .custom, device.isExposureModeSupported(.continuousAutoExposure) {
                 device.exposureMode = .continuousAutoExposure
             }
-            if let kelvin = settings.kelvin, device.isWhiteBalanceModeSupported(.locked) {
+            // A virtual camera says it can lock white balance but turns gains down: ask for gains.
+            if let kelvin = settings.kelvin, device.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
                 var gains = device.deviceWhiteBalanceGains(for: AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: kelvin, tint: 0))
                 let top = device.maxWhiteBalanceGain
                 gains.redGain = min(top, max(1, gains.redGain))
@@ -228,29 +291,19 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         }
     }
 
-    /// The other camera (back ⇄ front).
+    /// The other camera (back ⇄ front); back, the held lens if Pro holds one.
     func flip(_ done: @escaping @Sendable (Setup?) -> Void) {
         queue.async { [self] in
-            guard configured, let old = input, let device = Self.camera(front: !usingFront),
-                  let next = try? AVCaptureDeviceInput(device: device) else { return done(nil) }
-            session.beginConfiguration()
-            session.removeInput(old)
-            guard session.canAddInput(next) else {
-                session.addInput(old)
-                session.commitConfiguration()
+            guard configured, let next = camera(front: !usingFront) else { return done(nil) }
+            usingFront.toggle()
+            guard use(next) else {
+                usingFront.toggle()
                 return done(nil)
             }
-            session.addInput(next)
-            usingFront.toggle()
-            finishConfiguring(device)
-            session.commitConfiguration()
-            self.device = device
-            lensChanged(device)
-            input = next
-            rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
-            let setup = setup(for: device)
+            let setup = setup(for: next)
             done(setup)
-            zoom(to: setup.factors[setup.zooms.firstIndex(of: 1) ?? 0])
+            // A held lens is itself at 1×; the camera as it comes zooms to its 1×.
+            zoom(to: heldLens != nil && !usingFront ? 1 : setup.factors[setup.zooms.firstIndex(of: 1) ?? 0])
         }
     }
 

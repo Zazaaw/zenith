@@ -190,15 +190,18 @@ final class CameraModel {
         case .success(let setup):
             apply(setup)
             status = .running
+            // Pro holds a lens of its own.
+            if pro { holdLens() }
         case .failure(.denied): status = .denied
         case .failure(.noCamera): status = .unavailable
         }
     }
 
-    private func apply(_ setup: CameraEngine.Setup) {
+    /// `keepZoom`: Pro changed lens, so the chip it's on stays and what's held by hand stays held.
+    private func apply(_ setup: CameraEngine.Setup, keepZoom: Bool = false) {
         zooms = setup.zooms
         factors = setup.factors
-        zoom = setup.zooms.contains(1) ? 1 : setup.zooms.first ?? 1
+        if !keepZoom || !setup.zooms.contains(zoom) { zoom = setup.zooms.contains(1) ? 1 : setup.zooms.first ?? 1 }
         rawAvailable = setup.raw
         flashAvailable = setup.flash
         macroAvailable = setup.macro
@@ -207,18 +210,42 @@ final class CameraModel {
         shutterRange = setup.shutter
         manualFocusAvailable = setup.manualFocus
         manualWhiteAvailable = setup.manualWhite
-        // A new camera starts on automatic.
-        manual = CameraEngine.Manual()
+        if keepZoom {
+            // The new lens's ranges: what's held is clamped to them.
+            if manual.iso != nil && isoRange == nil { manual.iso = nil }
+            if manual.shutter != nil && shutterRange == nil { manual.shutter = nil }
+            if manual.kelvin != nil && !manualWhiteAvailable { manual.kelvin = nil }
+            if manual.lens != nil && !manualFocusAvailable { manual.lens = nil }
+            if manual != CameraEngine.Manual() { engine.manual(manual) }
+        } else {
+            // A new camera starts on automatic.
+            manual = CameraEngine.Manual()
+        }
         if !rawAvailable { raw = false }
     }
 
+    /// Pro: the back camera's lens for the chip in use, held, so exposure,
+    /// focus and white balance can be set by hand.
+    private func holdLens() {
+        let chip = zooms.lastIndex { $0 <= zoom + 0.01 } ?? zooms.firstIndex(of: 1) ?? 0
+        engine.hold(lens: chip) { setup in
+            Task { @MainActor in
+                guard let setup else { return }
+                CameraModel.shared.apply(setup, keepZoom: true)
+            }
+        }
+    }
+
     func setZoom(_ value: CGFloat) {
-        guard let index = zooms.firstIndex(of: value) else { return }
+        guard zooms.contains(value) else { return }
         if macro { setMacro(false) }
         zoom = value
         if framing != nil { zoomByHand = true }
-        engine.zoom(to: factors[index])
         Haptics.select()
+        // Pro changes lens; otherwise the camera zooms (and picks its lens).
+        if pro { return holdLens() }
+        guard let index = zooms.firstIndex(of: value) else { return }
+        engine.zoom(to: factors[index])
     }
 
     /// Back camera ⇄ front.
@@ -234,6 +261,7 @@ final class CameraModel {
                 guard let setup else { return }
                 CameraModel.shared.front.toggle()
                 CameraModel.shared.apply(setup)
+                if CameraModel.shared.pro { CameraModel.shared.holdLens() }
             }
         }
     }
@@ -315,6 +343,24 @@ final class CameraModel {
             engine.manual(manual)
         }
         Haptics.select()
+        guard status == .running else { return }
+        if macro { setMacro(false) }
+        if on {
+            holdLens()
+        } else {
+            // The camera chooses its lens again, at the chip it was on.
+            let chip = zoom
+            engine.hold(lens: nil) { setup in
+                Task { @MainActor in
+                    guard let setup else { return }
+                    let camera = CameraModel.shared
+                    camera.apply(setup)
+                    let index = camera.zooms.firstIndex(of: chip) ?? camera.zooms.firstIndex(of: 1) ?? 0
+                    camera.zoom = camera.zooms[index]
+                    camera.engine.zoom(to: camera.factors[index])
+                }
+            }
+        }
     }
 
     /// Changes one Pro setting (nil gives it back to the camera).
@@ -564,13 +610,14 @@ final class CameraModel {
         let take = PocketFraming.lensZoom(lens.zoom * line.zoom, lenses: factors.map(Double.init))
         let atTake = abs(lens.zoom - take) / take < 0.04
         let fits = line.fills || atTake
-        if line.centred, !fits, !zoomByHand, autoZoomed.map({ Date().timeIntervalSince($0) > 1.2 }) ?? true {
+        // Pro holds a lens: the zoom there is the person's.
+        if line.centred, !fits, !zoomByHand, !pro, autoZoomed.map({ Date().timeIntervalSince($0) > 1.2 }) ?? true {
             autoZoomed = Date()
             if macro { setMacro(false) }
             engine.ramp(to: CGFloat(take))
         }
         // The zoom shown follows the ramp: 1.6×.
-        if autoZoomed != nil, !zoomByHand, let ratio = zooms.first.flatMap({ first in factors.first.map { first / $0 } }) {
+        if autoZoomed != nil, !zoomByHand, !pro, let ratio = zooms.first.flatMap({ first in factors.first.map { first / $0 } }) {
             let shown = (CGFloat(lens.zoom) * ratio * 10).rounded() / 10
             if shown != zoom { zoom = shown }
         }
