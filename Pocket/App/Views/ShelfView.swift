@@ -25,13 +25,12 @@ struct ShelfView: View {
                                   caption: model.caption(module))
                             .blurFade(index: index, base: 0.15)
                     }
+                    ShelfMoreTile { model.showingSettings = true }
+                        .blurFade(index: prefs.order.count, base: 0.15)
                 }
             }
             .padding(.horizontal, 20).padding(.top, 24)
             .animation(Motion.spring, value: prefs)
-            Text("More modules land here as they're made. Order them in Settings.")
-                .font(K.mono(11)).foregroundStyle(K.faint).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 24).padding(.top, 14)
         }
     }
 
@@ -97,6 +96,34 @@ private struct ShelfTile: View {
             if on { Button(pinned ? "Unpin from Island" : "Pin to Island") { model.pin(module, !pinned) } }
             Button(on ? "Turn Off" : "Turn On") { model.setModule(module, on: !on) }
         }
+    }
+}
+
+/// The Shelf's last tile: where new modules will land, and a way to
+/// Settings, where the order is changed.
+private struct ShelfMoreTile: View {
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(K.faint.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .overlay(Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(K.faint))
+                    .frame(width: 44, height: 44)
+                Spacer(minLength: 18)
+                Text("More soon").font(K.sans(17, bold: true)).foregroundStyle(K.muted).lineLimit(1)
+                Text("order in Settings").font(K.mono(11)).foregroundStyle(K.faint).lineLimit(1).padding(.top, 2)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 148, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(K.border, style: StrokeStyle(lineWidth: 1, dash: [6, 5])))
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .pressable()
+        .accessibilityLabel("More modules")
+        .accessibilityHint("New modules land on the Shelf. Opens Settings, where the order is changed.")
     }
 }
 
