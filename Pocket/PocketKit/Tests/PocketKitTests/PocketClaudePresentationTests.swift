@@ -41,6 +41,21 @@ private func session(_ state: PocketClaude.Session.State, steps: [PocketClaude.S
         #expect(PocketPresentation.claudeActivity(step("create_issue", nil, .running, ago: 1)) == "using create_issue")
     }
 
+    @Test func foldsARunOfOneTool() {
+        let first = step("Bash", "python3", .done, ago: 50)
+        var edit = step("Edit", "Shelf.swift", .done, ago: 30)
+        edit.added = 4
+        let steps = [first, step("Bash", "sed", .done, ago: 45), step("Bash", "python3", .done, ago: 40),
+                     step("Bash", "grep", .done, ago: 38), step("Bash", "head", .done, ago: 36),
+                     edit, step("Bash", "xcodebuild", .failed, ago: 20), step("Bash", "xcodebuild", .running, ago: 5)]
+        let rows = PocketPresentation.claudeRows(steps)
+        #expect(rows.map(\.count) == [5, 1, 1, 1], "five finished commands fold; an edit, a failure and the running one stand alone")
+        #expect(rows[0].id == first.id && rows[0].step.id == steps[4].id, "the run keeps its first id and shows its latest")
+        #expect(PocketPresentation.claudeRowTarget(rows[0]) == "python3 · sed · grep +1", "each command once, the first three")
+        #expect(PocketPresentation.claudeRowTarget(rows[1]) == "Shelf.swift")
+        #expect(PocketPresentation.claudeRows([]).isEmpty)
+    }
+
     @Test func stepTimes() {
         #expect(PocketPresentation.claudeStepTime(step("Bash", nil, .running, ago: 84), now: now) == "1:24")
         #expect(PocketPresentation.claudeStepTime(step("Read", nil, .done, ago: 240), now: now) == "4m")

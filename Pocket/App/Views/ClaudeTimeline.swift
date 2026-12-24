@@ -4,7 +4,7 @@
 import PocketKit
 import SwiftUI
 
-/// This turn's steps, oldest first, on a thread: the first ones blur-fade in
+/// This turn's steps, oldest first (a run of one tool folded into one row), on a thread: the first ones blur-fade in
 /// in turn, a step that arrives later rises in at once as the thread grows
 /// down to it, the oldest folds away, the running one pulses and its clock
 /// ticks, and edits show their lines.
@@ -16,8 +16,9 @@ struct ClaudeTimeline: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                ClaudeStepRow(step: step, last: index == steps.count - 1, now: now)
+            let rows = PocketPresentation.claudeRows(steps)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                ClaudeStepRow(row: row, last: index == rows.count - 1, now: now)
                     .blurFade(delay: settled ? 0 : Double(index) * Motion.stagger, distance: settled ? 14 : 10)
                     .transition(.asymmetric(insertion: .identity,
                                             removal: .opacity.combined(with: .scale(scale: 0.96, anchor: .top))))
@@ -36,9 +37,11 @@ struct ClaudeTimeline: View {
 }
 
 struct ClaudeStepRow: View {
-    let step: PocketClaude.Step
+    let row: PocketClaudeRow
     let last: Bool
     let now: Date
+
+    private var step: PocketClaude.Step { row.step }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -54,6 +57,10 @@ struct ClaudeStepRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(step.tool).font(K.sans(14, bold: true)).lineLimit(1)
+                    if row.count > 1 {
+                        Text("×\(row.count)").font(K.mono(11, .semibold)).foregroundStyle(K.faint)
+                            .contentTransition(.numericText())
+                    }
                     if let added = step.added, step.phase != .failed {
                         Text("+\(added)").font(K.mono(11, .semibold)).foregroundStyle(K.emerald)
                         Text("−\(step.removed ?? 0)").font(K.mono(11, .semibold)).foregroundStyle(K.red)
@@ -61,7 +68,7 @@ struct ClaudeStepRow: View {
                     Spacer(minLength: 6)
                     time
                 }
-                if let target = step.target, !target.isEmpty {
+                if let target = PocketPresentation.claudeRowTarget(row) {
                     Text(target).font(K.mono(11.5)).foregroundStyle(K.muted).lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -117,7 +124,8 @@ struct ClaudeStepRow: View {
 
     private var accessibility: String {
         let state = step.phase == .running ? "running" : step.phase == .failed ? "failed" : "done"
-        return [step.tool, step.target, state].compactMap { $0 }.joined(separator: ", ")
+        let tool = row.count > 1 ? "\(step.tool), \(row.count) times" : step.tool
+        return [tool, PocketPresentation.claudeRowTarget(row), state].compactMap { $0 }.joined(separator: ", ")
     }
 
     static func symbol(_ tool: String) -> String {

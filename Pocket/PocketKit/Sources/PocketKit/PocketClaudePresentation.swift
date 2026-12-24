@@ -100,6 +100,33 @@ extension PocketPresentation {
     }
 
     /// A running step's clock ("1:24"); a finished one's age ("4m", "now").
+    /// The timeline's rows: finished steps of the same tool in a row fold
+    /// into one ("Bash ×8"), so eight quick commands don't push the rest
+    /// away. A running or failed step, and an edit with its lines, stands alone.
+    public static func claudeRows(_ steps: [PocketClaude.Step]) -> [PocketClaudeRow] {
+        var rows: [PocketClaudeRow] = []
+        for step in steps {
+            let folds = step.phase == .done && step.added == nil
+            if folds, var last = rows.last, last.folds, last.step.tool == step.tool {
+                last.step = step
+                last.count += 1
+                if let target = step.target, !target.isEmpty, !last.targets.contains(target) { last.targets.append(target) }
+                rows[rows.count - 1] = last
+            } else {
+                rows.append(PocketClaudeRow(id: step.id, step: step, count: 1,
+                                            targets: step.target.map { $0.isEmpty ? [] : [$0] } ?? [], folds: folds))
+            }
+        }
+        return rows
+    }
+
+    /// A row's second line: its target, or a folded run's first few ("python3 · sed · grep +2").
+    public static func claudeRowTarget(_ row: PocketClaudeRow) -> String? {
+        guard !row.targets.isEmpty else { return nil }
+        let shown = row.targets.prefix(3).joined(separator: " · ")
+        return row.targets.count > 3 ? shown + " +\(row.targets.count - 3)" : shown
+    }
+
     public static func claudeStepTime(_ step: PocketClaude.Step, now: Date) -> String {
         let seconds = max(0, now.timeIntervalSince(step.startedAt))
         if step.phase == .running { return clock(seconds) }
@@ -188,4 +215,15 @@ extension PocketPresentation {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmed.isEmpty && trimmed.count <= claudeReplyLimit
     }
+}
+
+/// One row of Claude's timeline: a step, or a run of the same tool folded
+/// into one. `step` is the run's latest (its time and phase); `id` the
+/// first's, so the row stays put while the run grows.
+public struct PocketClaudeRow: Hashable, Sendable, Identifiable {
+    public var id: String
+    public var step: PocketClaude.Step
+    public var count: Int
+    public var targets: [String]
+    var folds: Bool
 }

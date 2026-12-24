@@ -334,8 +334,13 @@ struct ClaudeUsageCard: View {
         var lines: [String] = []
         if let resets = PocketPresentation.claudeResets(usage, now: now) { lines.append(resets) }
         if usage.windowPercent != nil, let today = usage.costToday { lines.append(PocketPresentation.claudeCost(today) + " today") }
-        if let week = usage.costWeek { lines.append(PocketPresentation.claudeCost(week) + " this week") }
-        if let percent = usage.weekPercent { lines.append("week \(percent)%") }
+        // The week once: what it cost and how much of its limit is gone.
+        switch (usage.costWeek, usage.weekPercent) {
+        case let (cost?, percent?): lines.append(PocketPresentation.claudeCost(cost) + " · week \(percent)%")
+        case let (cost?, nil): lines.append(PocketPresentation.claudeCost(cost) + " this week")
+        case let (nil, percent?): lines.append("week limit \(percent)%")
+        case (nil, nil): break
+        }
         return lines
     }
 }
