@@ -332,7 +332,8 @@ final class BatteriesMonitor: ObservableObject {
     /// One scan's devices, the phone's report joined after the registry
     /// (so it never comes back as a last-known entry of its own), in order.
     private func present(_ reconciled: [BatteryDevice], scanDate: Date) {
-        let joined = PocketBatteries.merged(scan: reconciled, scanDate: scanDate, report: pocketReport, now: Date())
+        let joined = PocketBatteries.merged(scan: reconciled, scanDate: scanDate, report: pocketReport, now: Date(),
+                                            phoneNames: PocketBatteries.phoneNames(SideloadRenewRules.load()))
         let devices = BatteriesMerge.ordered(BatteriesMerge.deduplicated(joined)).map { device -> BatteryDevice in
             var device = device
             device.symbolOverride = BatteriesSymbols.override(for: device, isAvailable: symbolIsAvailable)

@@ -186,11 +186,12 @@ enum PocketStateBuilder {
 
     /// Batteries' devices for the phone, without the Mac itself (it has its
     /// own line) and without the phone and Watch the phone reports itself.
-    static func accessories(_ devices: [BatteryDevice],
-                            report: [PocketDeviceReport.Device]) -> [PocketMacState.Accessory] {
+    static func accessories(_ devices: [BatteryDevice], report: [PocketDeviceReport.Device],
+                            phoneNames: Set<String> = []) -> [PocketMacState.Accessory] {
         devices.filter { device in
             device.kind != .mac && device.source != .pocket
-                && !report.contains { PocketBatteries.matches(device, $0, among: devices) }
+                && !report.contains { PocketBatteries.matches(device, $0, among: devices, phoneNames: phoneNames) }
+                && !PocketBatteries.isPhone(device, phoneNames: phoneNames)
         }.map { device in
             PocketMacState.Accessory(id: device.id, name: device.name, kind: device.kind.rawValue,
                                      percent: device.percent, charging: device.isCharging,
@@ -398,11 +399,27 @@ enum PocketBatteries {
     /// phone's name rarely is the one Batteries reads: iOS tells apps only
     /// the model ("iPhone 13 Pro"), and the name chosen in Pocket's settings
     /// needn't be the one the device carries.
+    ///
+    /// The iPhone's own name, as install.sh noted it (`phoneNames`, keys),
+    /// matches too, whatever kind Bluetooth gave it: an iPhone paired with
+    /// the Mac lists by its name alone ("paiz"), with no type to tell.
     static func matches(_ device: BatteryDevice, _ reading: PocketDeviceReport.Device,
-                        among devices: [BatteryDevice]) -> Bool {
+                        among devices: [BatteryDevice], phoneNames: Set<String> = []) -> Bool {
+        if reading.kind == .iphone, isPhone(device, phoneNames: phoneNames) { return true }
         guard device.source != .pocket, device.kind == kind(reading.kind) else { return false }
         if BatteriesNames.key(device.name) == BatteriesNames.key(reading.name) { return true }
         return devices.filter { $0.source != .pocket && $0.kind == device.kind }.count == 1
+    }
+
+    /// Whether a device Batteries read carries the name of the iPhone Pocket
+    /// was installed on.
+    static func isPhone(_ device: BatteryDevice, phoneNames: Set<String>) -> Bool {
+        device.source != .pocket && device.kind != .mac && phoneNames.contains(BatteriesNames.key(device.name))
+    }
+
+    /// The names of the iPhones the sideloaded apps went on, as keys.
+    static func phoneNames(_ records: [SideloadRecord]) -> Set<String> {
+        Set(records.compactMap(\.deviceName).map(BatteriesNames.key).filter { !$0.isEmpty })
     }
 
     /// The scan's devices with the phone's report in: a device read both
@@ -410,14 +427,18 @@ enum PocketBatteries {
     /// working), with the fresher reading; anything else from the report
     /// joins as its own entry.
     static func merged(scan: [BatteryDevice], scanDate: Date, report: [PocketDeviceReport.Device],
-                       now: Date) -> [BatteryDevice] {
+                       now: Date, phoneNames: Set<String> = []) -> [BatteryDevice] {
         var result = scan
         for reading in report {
             let own = device(reading, now: now)
-            guard let index = result.firstIndex(where: { matches($0, reading, among: scan) }) else {
+            // The iPhone by its own name first: it may be listed twice
+            // (over USB as an iPhone, over Bluetooth by name).
+            let named = reading.kind == .iphone ? result.firstIndex { isPhone($0, phoneNames: phoneNames) } : nil
+            guard let index = named ?? result.firstIndex(where: { matches($0, reading, among: scan, phoneNames: phoneNames) }) else {
                 result.append(own)
                 continue
             }
+            if result[index].kind != kind(reading.kind) { result[index].kind = kind(reading.kind) }
             let scanned = result[index]
             let scannedAt = scanned.percent == nil ? .distantPast : (scanned.unreachableSince ?? scanDate)
             guard reading.readAt > scannedAt else { continue }

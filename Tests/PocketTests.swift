@@ -174,6 +174,15 @@ enum PocketTests {
                      "an accessory keeps its kind, level and last-seen time")
         suite.expect(PocketStateBuilder.accessories(devices, report: []).map(\.id) == ["ios-1", "bt-1"],
                      "without a report the iPhone Batteries reads is an accessory")
+        let named = devices + [BatteryDevice(id: "bt-paiz", name: "paiz", kind: .other, source: .bluetooth, percent: 48)]
+        let names = PocketBatteries.phoneNames([
+            SideloadRecord(bundle: "id.satuvisual.zenith.pocket", name: "Pocket", project: "/p", script: "install.sh",
+                           device: "u", deviceName: "paiz"),
+        ])
+        suite.expect(PocketStateBuilder.accessories(named, report: report, phoneNames: names).map(\.id) == ["bt-1"],
+                     "the iPhone Bluetooth lists by its own name is the phone, not an accessory")
+        suite.expect(PocketStateBuilder.accessories(named, report: [], phoneNames: names).map(\.id) == ["ios-1", "bt-1"],
+                     "the iPhone by its name stays out even before it reports")
     }
 
     // MARK: Cadence
@@ -343,6 +352,13 @@ enum PocketTests {
         let model = [PocketDeviceReport.Device(kind: .iphone, name: "iPhone 13 Pro", percent: 70, charging: false, readAt: now)]
         suite.expect(PocketBatteries.merged(scan: [mac, usbPhone], scanDate: scanDate, report: model, now: now).count == 2,
                      "a model name meets the only iPhone")
+        let bluetoothPhone = BatteryDevice(id: "bt-paiz", name: "paiz", kind: .other, source: .bluetooth, percent: 48)
+        let byName = PocketBatteries.merged(scan: [mac, bluetoothPhone], scanDate: scanDate, report: newer, now: now,
+                                            phoneNames: ["paiz"])
+        suite.expect(byName.count == 2 && byName[1].id == "bt-paiz" && byName[1].kind == .iphone && byName[1].percent == 38,
+                     "the iPhone Bluetooth lists by its own name takes the report, as an iPhone")
+        suite.expect(PocketBatteries.merged(scan: [mac, bluetoothPhone], scanDate: scanDate, report: newer, now: now).count == 3,
+                     "without its name a nameless Bluetooth device stays apart")
         let otherPhone = BatteryDevice(id: "ios-2", name: "Work iPhone", kind: .iphone, source: .wifi, percent: 80)
         suite.expect(PocketBatteries.merged(scan: [mac, usbPhone, otherPhone], scanDate: scanDate, report: model, now: now).count == 4,
                      "with two iPhones a model name meets neither")

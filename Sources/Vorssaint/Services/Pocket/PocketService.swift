@@ -768,7 +768,8 @@ final class PocketService {
         }
         if sharing.agents { inputs.sessions = ClaudeHooksService.shared.sessions }
         if sharing.nowPlaying { inputs.playback = NotchMusicService.shared.playback.flatMap(PocketStateBuilder.playback) }
-        inputs.accessories = PocketStateBuilder.accessories(BatteriesStore.shared.devices, report: report)
+        inputs.accessories = PocketStateBuilder.accessories(BatteriesStore.shared.devices, report: report,
+                                                            phoneNames: PocketBatteries.phoneNames(SideloadRenewRules.load()))
         if sharing.wallpaper { inputs.wallpaperHash = wallpaperHash }
         return inputs
     }
