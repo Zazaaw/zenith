@@ -167,6 +167,18 @@ private func mac(percent: Int = 47, charging: Bool = false, claude: PocketClaude
         #expect(PocketPresentation.lowest(items) == nil, "a stale level never reads as low")
     }
 
+    @Test func forgetsAWeekOldWatchReading() {
+        var state = mac()
+        state.accessories = [.init(id: "w", name: "Apple Watch", kind: "watch", percent: 70, charging: false,
+                                   seenAt: now.addingTimeInterval(-86_400))]
+        let watch = PocketDeviceReport.Device(kind: .watch, name: "Apple Watch", percent: 30, charging: false,
+                                              readAt: now.addingTimeInterval(-27 * 86_400))
+        let items = PocketPresentation.batteryItems(state, phone: phone, watch: watch, now: now)
+        #expect(items.map(\.role) == [.mac, .thisPhone, .accessory], "the Watch app's old reading gives way to Zenith's")
+        #expect(PocketPresentation.ringItems(items).map(\.role) == [.mac, .thisPhone], "a last-known level is no ring")
+        #expect(PocketPresentation.ringItems([items[2]]).count == 1, "with nothing fresh the old ones still show")
+    }
+
     @Test func travelsFromTheWatchToTheIPhone() throws {
         let watch = PocketDeviceReport.Device(kind: .watch, name: "Apple Watch", percent: 64, charging: true, readAt: now)
         let message = try PocketWatchContext.watchBatteryMessage(watch)

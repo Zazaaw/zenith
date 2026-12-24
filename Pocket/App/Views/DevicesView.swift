@@ -5,7 +5,7 @@ import PocketKit
 import SwiftUI
 
 /// Every battery Pocket knows: the Mac's, this iPhone's, its Apple Watch's
-/// (sent by the Watch app), and the accessories Zenith reads on the Mac. The first four as rings, like the
+/// (sent by the Watch app), and the accessories Zenith reads on the Mac. The first four read just now as rings, like the
 /// iPhone's Batteries widget; AirPods (one entry per bud and case) together
 /// on their own card; then every device as a row. A tap on any of them
 /// opens that battery's sheet.
@@ -29,7 +29,7 @@ struct DevicesView: View {
                 if model.state == nil && model.loading { placeholder }
             } else {
                 HStack(spacing: 0) {
-                    ForEach(Array(items.prefix(4).enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(PocketPresentation.ringItems(items).enumerated()), id: \.element.id) { index, item in
                         Button { selected = item } label: {
                             BatteryRing(item: item)
                                 .frame(maxWidth: .infinity)

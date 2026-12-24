@@ -365,6 +365,16 @@ public enum PocketPresentation {
     /// A Watch reading older than this is a last-known level: the Watch app
     /// sends one whenever it opens or refreshes in the background.
     public static let watchStaleAfter: TimeInterval = 45 * 60
+    /// Older than this the Watch's reading is forgotten, as Zenith forgets a
+    /// last-known level after a week: the Watch app hasn't run since.
+    public static let watchForgottenAfter: TimeInterval = 7 * 86_400
+
+    /// The batteries shown as rings: up to four read just now, or the first
+    /// four when none is (a last-known level isn't one to watch).
+    public static func ringItems(_ items: [PocketBatteryItem]) -> [PocketBatteryItem] {
+        let fresh = items.filter { $0.seenAt == nil }
+        return Array((fresh.isEmpty ? items : fresh).prefix(4))
+    }
 
     /// The report for Zenith's Batteries: this iPhone, and the Watch while
     /// its reading is fresh. nil with neither. `appExpiresAt` (this install's
@@ -389,6 +399,7 @@ public enum PocketPresentation {
             items.append(PocketBatteryItem(id: "this-phone", role: .thisPhone, name: phone.name, kind: phone.kind.rawValue,
                                            percent: phone.percent, charging: phone.charging))
         }
+        let watch = watch.flatMap { now.timeIntervalSince($0.readAt) < watchForgottenAfter ? $0 : nil }
         if let watch {
             let stale = now.timeIntervalSince(watch.readAt) >= watchStaleAfter
             items.append(PocketBatteryItem(id: "this-watch", role: .thisWatch, name: watch.name.isEmpty ? "Apple Watch" : watch.name,
