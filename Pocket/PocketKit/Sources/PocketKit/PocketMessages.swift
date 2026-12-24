@@ -122,6 +122,9 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     /// The Zenith settings the phone may switch (PocketModules.swift); nil
     /// from an older Zenith or when the Mac doesn't allow it.
     public var settings: PocketMacSettings? = nil
+    /// The hash of Pocket Deck's keys in their box (`PocketDeckBox`), so the
+    /// phone fetches them only when they changed; nil while Deck is off.
+    public var deckHash: String? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],
@@ -222,6 +225,9 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// throwing (false). What's thrown then comes as Send to Mac does
     /// (`sendText`, `openURL`, `collectDrop`), and lands through the open hole.
     case throwHold(Bool)
+    /// Pocket Deck: the key with this id was pressed. The Mac does what it
+    /// itself has under that id (PocketDeck.swift), nothing the phone says.
+    case deck(key: String)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }

@@ -13,6 +13,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case throwing = "throw"
     /// Camera: film-like looks (Lightroom presets too), and every shot lands on the Mac.
     case camera
+    /// Deck: keys for the Mac, made in Zenith, as a stream deck's.
+    case deck
     public var id: String { rawValue }
 }
 
