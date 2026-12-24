@@ -110,7 +110,10 @@ final class PocketSoundboard {
     /// why the sounds aren't on the microphone, when they can't be.
     @discardableResult
     func setOpen(_ open: Bool) -> String? {
-        guard open != isOpen else { return open ? problem : nil }
+        // Opened again while it isn't on the microphone (BlackHole came since,
+        // or the microphone was allowed): it tries again.
+        let retry = open && isOpen && route == nil
+        guard open != isOpen || retry else { return open ? problem : nil }
         isOpen = open
         if open {
             problem = nil
