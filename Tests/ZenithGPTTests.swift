@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Satu Visual
 
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Zenith fork: the OpenAI key's pure part. Which models count as chat and
 /// which is picked, the request body for reasoning and plain models, reading
@@ -28,7 +31,7 @@ enum ZenithGPTTests {
                 (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             }
             let reasoning = object(ZenithGPTSupport.body(model: "gpt-5-mini", instructions: "i", text: "t",
-                                                         jpeg: Data([0xFF, 0xD8]), json: true))
+                                                         jpegs: [Data([0xFF, 0xD8])], json: true))
             suite.expect(reasoning["reasoning_effort"] as? String == "low", "an effort for GPT-5")
             suite.expect(reasoning["temperature"] == nil, "no temperature")
             suite.expect((reasoning["response_format"] as? [String: Any])?["type"] as? String == "json_object", "JSON asked")
@@ -36,13 +39,45 @@ enum ZenithGPTTests {
             let content = messages.last?["content"] as? [[String: Any]] ?? []
             let url = (content.last?["image_url"] as? [String: Any])?["url"] as? String ?? ""
             suite.expect(url == "data:image/jpeg;base64,/9g=", "the picture inline: \(url)")
-            let plain = object(ZenithGPTSupport.body(model: "gpt-4o-mini", instructions: "i", text: "t", jpeg: nil, json: false))
+            suite.expect((content.last?["image_url"] as? [String: Any])?["detail"] as? String == "low", "low detail by default")
+            let two = object(ZenithGPTSupport.body(model: "gpt-4.1", instructions: "i", text: "t",
+                                                   jpegs: [Data([1]), Data([2])], detail: "high", json: true))
+            let twoContent = (two["messages"] as? [[String: Any]])?.last.flatMap { $0["content"] as? [[String: Any]] } ?? []
+            suite.expect(twoContent.count == 3, "text and both pictures")
+            suite.expect(twoContent.dropFirst().allSatisfy { ($0["image_url"] as? [String: Any])?["detail"] as? String == "high" },
+                         "high detail for framing")
+            suite.expect(two["reasoning_effort"] == nil && two["max_completion_tokens"] as? Int == 600, "4.1 is a plain model")
+            let plain = object(ZenithGPTSupport.body(model: "gpt-4o-mini", instructions: "i", text: "t", json: false))
             suite.expect(plain["reasoning_effort"] == nil, "no effort for 4o")
             suite.expect(plain["response_format"] == nil, "plain text")
             suite.expect((plain["messages"] as? [[String: Any]])?.last.flatMap { $0["content"] as? [[String: Any]] }?.count == 1,
                          "text only")
             suite.expect(!ZenithGPTSupport.isReasoning("gpt-5-chat-latest"), "the chat snapshot isn't reasoning")
             suite.expect(ZenithGPTSupport.isReasoning("o4-mini"), "o series")
+        }
+        suite.run("gpt: the framing grid") {
+            func jpeg(width: Int, height: Int) -> Data? {
+                guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                context.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                guard let image = context.makeImage() else { return nil }
+                let data = NSMutableData()
+                guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+                else { return nil }
+                CGImageDestinationAddImage(destination, image, nil)
+                return CGImageDestinationFinalize(destination) ? data as Data : nil
+            }
+            let picture = jpeg(width: 768, height: 1024)
+            let gridded = picture.flatMap(PocketAskGrid.drawn(on:))
+            let size = gridded.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+                .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+                .map { CGSize(width: $0.width, height: $0.height) }
+            suite.expect(size == CGSize(width: 768, height: 1024), "the same size with the grid: \(String(describing: size))")
+            suite.expect(gridded != picture, "something drawn")
+            suite.expect(PocketAskGrid.drawn(on: Data("not a picture".utf8)) == nil, "not a picture")
+            suite.expect(ZenithGPTSupport.framingModel == "gpt-4.1", "framing asks a full model")
         }
         suite.run("gpt: replies and failures") {
             let reply = #"{"choices": [{"message": {"role": "assistant", "content": "  Hello  "}}]}"#

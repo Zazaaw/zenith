@@ -10,6 +10,8 @@ enum ZenithGPT {
 
     struct Failure: Error, Equatable {
         let line: String
+        /// OpenAI's status, when it answered.
+        var status: Int?
     }
 
     static var hasKey: Bool { key != nil }
@@ -69,14 +71,16 @@ enum ZenithGPT {
 
     // MARK: Asking
 
-    /// One question: instructions, text, and an optional JPEG.
-    static func ask(instructions: String, text: String, jpeg: Data? = nil, json: Bool = false, done: @escaping Done) {
+    /// One question: instructions, text, and pictures; `model` instead of the chosen one.
+    static func ask(instructions: String, text: String, jpegs: [Data] = [], detail: String = "low", model: String? = nil,
+                    json: Bool = false, done: @escaping Done) {
         guard let key else { done(.failure(Failure(line: ZenithGPTSupport.noKey))); return }
         var request = URLRequest(url: ZenithGPTSupport.completions, timeoutInterval: ZenithGPTSupport.timeout)
         request.httpMethod = "POST"
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = ZenithGPTSupport.body(model: model, instructions: instructions, text: text, jpeg: jpeg, json: json)
+        request.httpBody = ZenithGPTSupport.body(model: model ?? self.model, instructions: instructions, text: text,
+                                                 jpegs: jpegs, detail: detail, json: json)
         send(request) { result in
             done(result.flatMap { data in
                 ZenithGPTSupport.reply(from: data).map { .success($0) } ?? .failure(Failure(line: ZenithGPTSupport.empty))
@@ -92,7 +96,7 @@ enum ZenithGPT {
             if let status = (response as? HTTPURLResponse)?.statusCode {
                 result = (200..<300).contains(status)
                     ? .success(data ?? Data())
-                    : .failure(Failure(line: ZenithGPTSupport.failure(status: status, data: data ?? Data())))
+                    : .failure(Failure(line: ZenithGPTSupport.failure(status: status, data: data ?? Data()), status: status))
             } else {
                 result = .failure(Failure(line: ZenithGPTSupport.offline))
             }

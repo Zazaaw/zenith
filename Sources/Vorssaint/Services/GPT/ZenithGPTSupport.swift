@@ -65,6 +65,10 @@ enum ZenithGPTSupport {
         return list.compactMap { $0["id"] as? String }.filter(isChatModel).sorted()
     }
 
+    /// Pocket Camera's framing reads where things are in a picture: a full
+    /// model does that far better than a mini one, whichever is chosen.
+    static let framingModel = "gpt-4.1"
+
     /// The first preferred model the key can use, else the first chat model.
     static func defaultModel(among models: [String]) -> String? {
         preferred.first(where: models.contains) ?? models.first
@@ -80,13 +84,14 @@ enum ZenithGPTSupport {
 
     // MARK: Request
 
-    /// A Chat Completions body: the instructions, then the text and, when
-    /// there is one, the picture at low detail. `json` asks for one object.
-    static func body(model: String, instructions: String, text: String, jpeg: Data?, json: Bool) -> Data {
+    /// A Chat Completions body: the instructions, then the text and the
+    /// pictures, at `detail` ("low" or "high"). `json` asks for one object.
+    static func body(model: String, instructions: String, text: String, jpegs: [Data] = [], detail: String = "low",
+                     json: Bool) -> Data {
         var content: [[String: Any]] = [["type": "text", "text": text]]
-        if let jpeg {
+        for jpeg in jpegs {
             content.append(["type": "image_url",
-                            "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString(), "detail": "low"]])
+                            "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString(), "detail": detail]])
         }
         var body: [String: Any] = [
             "model": model,

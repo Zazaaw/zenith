@@ -301,6 +301,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/WakaTime/WakaTimeConfigPresence.swift
         Sources/Vorssaint/Services/WakaTime/WakaTimeStats.swift
         Sources/Vorssaint/Services/GPT/ZenithGPTSupport.swift
+        Sources/Vorssaint/Services/Pocket/PocketAskGrid.swift
         Sources/Vorssaint/Services/ZenithSecretStore.swift
         Sources/Vorssaint/Services/Weather/WeatherSupport.swift
         Sources/Vorssaint/Services/Sky/SolarSupport.swift
