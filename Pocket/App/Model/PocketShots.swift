@@ -56,12 +56,14 @@ enum PocketShots {
             return true
         }
 
-        /// The tallest visible scroll view that scrolls up and down: the page,
-        /// or the topmost sheet's.
+        /// The tallest visible scroll view that scrolls up and down in the
+        /// topmost sheet, or the page when none is up.
         func page() -> UIScrollView? {
             guard let window = window() else { return nil }
+            var top = window.rootViewController
+            while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
             var best: UIScrollView?
-            var stack: [UIView] = [window]
+            var stack: [UIView] = [top?.view ?? window]
             while let view = stack.popLast() {
                 if let scroll = view as? UIScrollView, scroll.window != nil,
                    scroll.contentSize.height > scroll.bounds.height + 20, scroll.bounds.height > 300,
