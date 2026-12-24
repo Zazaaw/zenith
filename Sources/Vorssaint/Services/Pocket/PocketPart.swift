@@ -42,4 +42,8 @@ struct PocketPartContext {
     let reply: (UUID, Bool, String?) -> Void
     /// Sends any other live message (Pocket Files answers with its own).
     let send: (PocketLive) -> Void
+    /// Does a command as if the phone had sent it, past the rate limit the
+    /// command that led to it already passed (Pocket Deck's keys). It
+    /// answers through `reply` under `id`, as its own part does.
+    let perform: (PocketCommand, UUID) -> Void
 }

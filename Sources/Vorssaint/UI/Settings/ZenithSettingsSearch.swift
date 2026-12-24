@@ -83,6 +83,7 @@ enum ZenithSettingsSearch {
         let pocketAway = ZenithStrings.pocketAway(language) // Zenith fork: the away lock
         let pocketIntruder = ZenithStrings.pocketIntruder(language) // Zenith fork: the wrong-password photo
         let pocketFiles = ZenithStrings.pocketFiles(language) // Zenith fork: Pocket Files
+        let pocketDeck = ZenithStrings.pocketDeck(language) // Zenith fork: Pocket Deck
         let pocketRemote = ZenithStrings.pocketRemote(language) // Zenith fork: Pocket Remote
         let face = ZenithStrings.faceUnlock(language) // Face Unlock
         let batteries = ZenithStrings.batteries(language) // Batteries
@@ -229,6 +230,9 @@ enum ZenithSettingsSearch {
             page(.zenithPocketFiles, title: pocketFiles.enable, icon: "folder",
                  keywords: [pocketFiles.section, pocketFiles.favorites, pocketFiles.inbox, pocketFiles.showHidden],
                  aliases: PocketFilesSearch.aliases), // Zenith fork: Pocket Files
+            page(.zenithPocketDeck, title: pocketDeck.enable, icon: "square.grid.3x3.fill",
+                 keywords: [pocketDeck.section, pocketDeck.edit],
+                 aliases: PocketDeckSearch.aliases), // Zenith fork: Pocket Deck
             // Face Unlock: unlock by looking at the Mac.
             page(.zenithFaceUnlock, title: face.enable, icon: "faceid",
                  keywords: [face.title, face.setUp, face.session, face.sessionOpen, face.sessionLocked, face.lockNow,

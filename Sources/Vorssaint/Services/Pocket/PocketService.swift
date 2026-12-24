@@ -236,7 +236,7 @@ final class PocketService {
     /// otherwise keep the last state until its 30-day sweep).
     private static func scrub(_ pairing: PocketPairing) {
         let boxes = PocketBoxClient(relay: pairing.relay)
-        for id in [pairing.macBoxID, pairing.wallpaperBoxID, pairing.phoneBoxID] {
+        for id in [pairing.macBoxID, pairing.wallpaperBoxID, pairing.phoneBoxID, pairing.deckBoxID] {
             var noise = [UInt8](repeating: 0, count: 48)
             _ = SecRandomCopyBytes(kSecRandomDefault, noise.count, &noise)
             let sealed = Data(noise).base64EncodedString()
@@ -383,7 +383,8 @@ final class PocketService {
             pairing: pairing, link: link,
             changed: { PocketService.onMain { PocketService.shared.partChanged() } },
             reply: { id, ok, message in PocketService.onMain { PocketService.shared.reply(id, ok: ok, message) } },
-            send: { live in Task { try? await link.send(live) } })
+            send: { live in Task { try? await link.send(live) } },
+            perform: { command, id in PocketService.onMain { PocketService.shared.dispatch(command, id: id, from: .phone) } })
         parts.forEach { $0.start(context) }
     }
 
@@ -446,11 +447,17 @@ final class PocketService {
         else if case .remoteFar = command { light = true } // Zenith fork: asked again while a connection settles
         else if case .files = command { light = true } // Zenith fork: browsing asks often (folders, previews)
         else if case .throwHold = command { light = true } // Zenith fork: Throw's hold, before each throw
+        else if case .deck = command { light = true } // Zenith fork: Pocket Deck's keys, pressed as a deck's are
         else { light = false }
         guard light ? lightLimiter.allow(at: Date()) : limiter.allow(at: Date()) else {
             reply(id, ok: false, RemoteText.tooMany)
             return
         }
+        dispatch(command, id: id, from: sender)
+    }
+
+    /// A command past the limits: its part's, or the first round's.
+    private func dispatch(_ command: PocketCommand, id: UUID, from sender: PocketSender) {
         for part in parts where part.handle(command, id: id) { return }
         let allowAnswers = UserDefaults.standard.bool(forKey: PocketDefaults.allowAnswers)
         switch PocketCommands.plan(command, allowAnswers: allowAnswers) {

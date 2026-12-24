@@ -325,6 +325,7 @@ struct MetricsTests {
             ("pocket-expiry", { PocketExpiryTests.run(suite) }), // Zenith fork: the reminder before Pocket expires
             ("pocket-renew", { PocketRenewTests.run(suite) }), // Zenith fork: renewing sideloaded apps on their own
             ("pocket-phone-settings", { PocketPhoneSettingsTests.run(suite) }), // Zenith fork: settings from the phone
+            ("pocket-deck", { PocketDeckMacTests.run(suite) }), // Zenith fork: Pocket Deck
             ("pocket-black-hole", { PocketBlackHoleTests.run(suite) }), // Zenith fork: Throw's black hole
             ("pocket-camera-presets", { PocketCameraPresetsTests.run(suite) }), // Zenith fork: Pocket Camera's presets
             ("pocket-away", { PocketAwayTests.run(suite) }), // Zenith fork: the away lock

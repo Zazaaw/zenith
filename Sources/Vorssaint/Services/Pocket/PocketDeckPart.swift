@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import AppKit
+import Foundation
+
+/// Zenith fork: Pocket Deck on the Mac. The deck (PocketDeckStore), its apps'
+/// icons drawn in, goes into its own sealed box whenever it changes, and the
+/// state carries its hash once it's there. A pressed key arrives as its id
+/// only; what it does is what this Mac has under that id
+/// (`PocketDeckRules.plan`).
+final class PocketDeckPart: PocketPart {
+    private var context: PocketPartContext?
+    private var observers: [NSObjectProtocol] = []
+    /// The hash of the deck in the box, once it's there.
+    private var sentHash: String?
+    private var sending: String?
+    private var enabled = PocketDeckPart.isEnabled
+    /// Typing a key's title changes the deck at every letter: it goes once
+    /// the typing pauses.
+    private var pendingPublish: DispatchWorkItem?
+
+    static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: PocketDefaults.deckEnabled) as? Bool ?? true
+    }
+
+    func start(_ context: PocketPartContext) {
+        self.context = context
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: PocketDeckStore.changed, object: nil, queue: .main) { [weak self] _ in self?.publishSoon() },
+            center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.preferencesChanged()
+            },
+        ]
+        publish()
+    }
+
+    func stop() {
+        pendingPublish?.cancel(); pendingPublish = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        context = nil
+        sentHash = nil
+        sending = nil
+    }
+
+    func fill(_ state: inout PocketMacState) {
+        state.deckHash = enabled ? sentHash : nil
+    }
+
+    private func preferencesChanged() {
+        let next = Self.isEnabled
+        guard next != enabled else { return }
+        enabled = next
+        if next { publish() } else { context?.changed() }
+    }
+
+    private func publishSoon() {
+        pendingPublish?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.publish() }
+        pendingPublish = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+    }
+
+    /// The deck with its icons, into the box when it differs from what's there.
+    private func publish() {
+        guard let context, enabled else { return }
+        var deck = PocketDeckStore.shared.deck
+        let bare = deck.canonicalData().count
+        deck.icons = PocketDeckIcons.icons(deck.appIcons, budget: max(0, PocketDeck.maxBytes - bare))
+        let hash = deck.hash
+        guard hash != sentHash, hash != sending else { return }
+        sending = hash
+        let link = context.link
+        let box = context.pairing.deckBoxID
+        let part = PocketWeak(self)
+        let body = PocketDeckBox(deck: deck)
+        Task {
+            let ok = (try? await link.putBox(box, body)) != nil
+            DispatchQueue.main.async {
+                guard let self = part.value, self.sending == hash else { return }
+                self.sending = nil
+                guard ok else { return }
+                self.sentHash = hash
+                self.context?.changed()
+            }
+        }
+    }
+
+    // MARK: Keys
+
+    func handle(_ command: PocketCommand, id: UUID) -> Bool {
+        guard case .deck(let keyID) = command else { return false }
+        let step = PocketDeckRules.plan(PocketDeckStore.shared.deck.key(keyID), enabled: enabled,
+                                        locked: RemoteControlService.screenLocked(), now: Self.now(),
+                                        fileExists: { FileManager.default.fileExists(atPath: $0) })
+        run(step, id: id)
+        return true
+    }
+
+    private func run(_ step: PocketDeckStep, id: UUID) {
+        guard let context else { return }
+        switch step {
+        case .command(let command):
+            context.perform(command, id)
+        case .remote(let action):
+            let result = PocketRemoteActions.perform(action, device: PocketRemotePart.phoneName(),
+                                                     locked: RemoteControlService.screenLocked())
+            context.reply(id, result.ok, result.message)
+        case .open(let url):
+            let opened = NSWorkspace.shared.open(url)
+            context.reply(id, opened, opened ? nil : PocketDeckRules.badLink)
+        case .openFile(let path):
+            let opened = NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            context.reply(id, opened, opened ? nil : PocketDeckRules.missingFile)
+        case .type(let text):
+            guard PocketRemoteAccess.canPost else {
+                context.reply(id, false, PocketRemoteText.needsAccessibility)
+                return
+            }
+            let refusal = PocketRemoteKeyboard.type(text)
+            context.reply(id, refusal == nil, refusal)
+        case .shortcut(let name):
+            runShortcut(name, id: id)
+        case .refuse(let message):
+            context.reply(id, false, message)
+        }
+    }
+
+    /// One of the person's macOS Shortcuts, through the `shortcuts` tool.
+    /// The phone hears back when it finished, or that it runs on after a few
+    /// seconds (a Shortcut may take its time).
+    private func runShortcut(_ name: String, id: UUID) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        process.arguments = ["run", name]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        var answered = false
+        let answer: (Bool, String?) -> Void = { [weak self] ok, message in
+            DispatchQueue.main.async {
+                guard !answered else { return }
+                answered = true
+                self?.context?.reply(id, ok, message)
+            }
+        }
+        process.terminationHandler = { finished in
+            let ok = finished.terminationStatus == 0
+            answer(ok, ok ? nil : "Your Mac couldn't run “\(name)”.")
+        }
+        do {
+            try process.run()
+        } catch {
+            answer(false, "Your Mac couldn't run “\(name)”.")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { answer(true, "“\(name)” is running on your Mac.") }
+    }
+
+    /// What the toggle keys turn around.
+    static func now() -> PocketDeckNow {
+        var settings: [String: Bool] = [:]
+        if PocketPhoneSettingsRules.allowed() {
+            for setting in PocketSettingsPart.settings {
+                settings[setting.id] = PocketPhoneSettingsRules.isOn(setting, in: .standard)
+            }
+        }
+        return PocketDeckNow(micMuted: AppFeature.micMute.isAvailable ? MicMuteService.shared.isMuted : nil,
+                             awake: KeepAwakeManager.shared.isActive,
+                             timerRunning: NotchTimerService.shared.session.hasSession,
+                             settings: settings)
+    }
+}

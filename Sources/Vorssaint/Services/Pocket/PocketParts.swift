@@ -19,6 +19,7 @@ enum PocketParts {
             PocketFilesPart(), // Zenith fork: Pocket Files
             PocketSettingsPart(), // Zenith fork: Zenith's settings from the phone
             PocketThrowPart(), // Zenith fork: Throw's black hole
+            PocketDeckPart(), // Zenith fork: Pocket Deck
         ]
         return parts
     }
