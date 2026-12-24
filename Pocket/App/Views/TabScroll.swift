@@ -89,6 +89,23 @@ struct TabScroll<Content: View>: View {
                 .offset(y: ((refreshing ? Self.band : 0) + reading.pull) / 2 - PullStar.size / 2)
                 .allowsHitTesting(false)
         }
+        // Under the compact header the page fades out instead of showing
+        // through around the capsule and up into the status bar.
+        .overlay(alignment: .top) {
+            if hero != nil {
+                // From the screen's top edge (the page sits under the status
+                // bar's strip): solid there and behind the capsule, then a fade.
+                let strip = Self.statusBar
+                LinearGradient(stops: [.init(color: K.bg, location: 0),
+                                       .init(color: K.bg, location: (strip + 46 + headerInset) / (strip + 72 + headerInset)),
+                                       .init(color: K.bg.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: strip + 72 + headerInset)
+                    .offset(y: -strip)
+                    .opacity(reading.header)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .top) {
             if let hero {
                 CompactHeader(summary: hero, progress: reading.header) {
@@ -99,6 +116,12 @@ struct TabScroll<Content: View>: View {
                 .padding(.top, 2 + headerInset)
             }
         }
+    }
+
+    /// The status bar's height: the page's top sits this far below the screen's.
+    private static var statusBar: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 47
     }
 
     private func begin() {
