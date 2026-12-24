@@ -370,6 +370,7 @@ private struct PocketDeckLibrary: View {
                 item("Full screen", "arrow.up.left.and.arrow.down.right", "purple", .remote(.fullScreen)),
             ]),
             ("Flow", flow),
+            ("Soundboard", soundboard),
             ("Zenith & Claude", [item("Claude Code", "sparkle", "pink", keyTitle: "", .claude)]
                 + PocketSettingsPart.settings.map { setting in
                     item(setting.title, setting.symbol, setting.tint, keyTitle: "", .setting(id: setting.id))
@@ -417,6 +418,38 @@ private struct PocketDeckLibrary: View {
         return PocketDeckKey(title: name, icon: .app(id), tint: "slate", action: .remote(.openApp(bundleID: id)))
     }
 
+    private var soundboard: [Item] {
+        var items = [
+            Item(title: "Sound file…", symbol: "waveform", tint: "pink") { Self.pickSound() },
+            item("Stop all sounds", "stop.fill", "red", keyTitle: "Stop all", .stopSounds),
+        ]
+        if !inFolder {
+            items.insert(Item(title: "Import a folder…", symbol: "square.grid.3x3.square", tint: "pink") { Self.importSounds() }, at: 0)
+        }
+        return items
+    }
+
+    static func pickSound() -> PocketDeckKey? {
+        guard let url = PocketDeckPickers.sound(), let sound = PocketSoundboard.importFile(url) else { return nil }
+        let title = url.deletingPathExtension().lastPathComponent
+        return PocketDeckKey(title: title, icon: .symbol("waveform"), tint: "pink", action: .soundboard(sound))
+    }
+
+    /// A Soundboard folder: Stop all, then a key per sound in the folder, by name.
+    static func importSounds() -> PocketDeckKey? {
+        guard let folder = PocketDeckPickers.folder() else { return nil }
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { PocketSoundboard.audioExtensions.contains($0.pathExtension.lowercased()) }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            .prefix(PocketDeck.maxFolderKeys - 1)
+        let sounds = files.compactMap { url in
+            PocketSoundboard.importFile(url).map { (title: url.deletingPathExtension().lastPathComponent, sound: $0) }
+        }
+        guard !sounds.isEmpty else { return nil }
+        return PocketDeckKey(title: folder.lastPathComponent, icon: .symbol("waveform"), tint: "pink",
+                             action: .folder(PocketSoundboardRules.folderKeys(sounds)))
+    }
+
     static func pickFile() -> PocketDeckKey? {
         guard let url = PocketDeckPickers.file() else { return nil }
         let name = FileManager.default.displayName(atPath: url.path)
@@ -426,6 +459,23 @@ private struct PocketDeckLibrary: View {
 }
 
 enum PocketDeckPickers {
+    static func sound() -> URL? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    static func folder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     static func app() -> URL? {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
@@ -715,6 +765,32 @@ private struct PocketDeckInspector: View {
             note("Mutes the microphone, or turns it back on. Needs Mic Mute on in Zenith.")
         case .claude:
             note("Opens Claude Code's page on the phone. The key shows when a session works or asks.")
+        case .soundboard(let sound):
+            field("Sound") {
+                HStack {
+                    Text((sound.file as NSString).deletingPathExtension).font(.system(size: 12)).lineLimit(1)
+                    Spacer()
+                    Button { PocketSoundboard.shared.preview(sound) } label: { Image(systemName: "play.fill") }
+                        .help("Play it here")
+                    Button("Replace…") {
+                        if let url = PocketDeckPickers.sound(), let next = PocketSoundboard.importFile(url) {
+                            set(.soundboard(PocketDeckSound(file: next.file, volume: sound.volume, duration: next.duration)))
+                        }
+                    }
+                }
+                HStack {
+                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                    Slider(value: Binding(get: { sound.volume }, set: { next in
+                        var changed = sound; changed.volume = (next * 100).rounded() / 100
+                        set(.soundboard(changed))
+                    }), in: 0.05...1)
+                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                }
+                Text("Plays on this Mac. With its folder open on the phone, it goes into calls too.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        case .stopSounds:
+            note("Stops every Soundboard sound playing.")
         case .unsupported:
             note("A newer Zenith made this key.")
         }

@@ -32,11 +32,16 @@ final class PocketDeckPart: PocketPart {
             center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.preferencesChanged()
             },
+            center.addObserver(forName: PocketSoundboard.changed, object: nil, queue: .main) { [weak self] _ in
+                self?.context?.changed()
+            },
         ]
+        PocketSoundboard.shared.recover()
         publish()
     }
 
     func stop() {
+        PocketSoundboard.shared.setOpen(false)
         pendingPublish?.cancel(); pendingPublish = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
@@ -47,6 +52,12 @@ final class PocketDeckPart: PocketPart {
 
     func fill(_ state: inout PocketMacState) {
         state.deckHash = enabled ? sentHash : nil
+        state.soundboard = enabled ? PocketSoundboard.shared.state : nil
+    }
+
+    /// The phone went away: a soundboard it left open gives the microphone back.
+    func setWatching(_ watching: Bool) {
+        if !watching { PocketSoundboard.shared.setOpen(false) }
     }
 
     private func preferencesChanged() {
@@ -91,15 +102,21 @@ final class PocketDeckPart: PocketPart {
     // MARK: Keys
 
     func handle(_ command: PocketCommand, id: UUID) -> Bool {
+        if case .soundboard(let open) = command {
+            guard enabled else { context?.reply(id, false, PocketDeckRules.off); return true }
+            let problem = PocketSoundboard.shared.setOpen(open)
+            context?.reply(id, problem == nil, problem)
+            return true
+        }
         guard case .deck(let keyID) = command else { return false }
         let step = PocketDeckRules.plan(PocketDeckStore.shared.deck.key(keyID), enabled: enabled,
                                         locked: RemoteControlService.screenLocked(), now: Self.now(),
                                         fileExists: { FileManager.default.fileExists(atPath: $0) })
-        run(step, id: id)
+        run(step, key: keyID, id: id)
         return true
     }
 
-    private func run(_ step: PocketDeckStep, id: UUID) {
+    private func run(_ step: PocketDeckStep, key: String, id: UUID) {
         guard let context else { return }
         switch step {
         case .command(let command):
@@ -123,6 +140,12 @@ final class PocketDeckPart: PocketPart {
             context.reply(id, refusal == nil, refusal)
         case .shortcut(let name):
             runShortcut(name, id: id)
+        case .sound(let sound):
+            let refusal = PocketSoundboard.shared.toggle(key: key, sound: sound)
+            context.reply(id, refusal == nil, refusal)
+        case .stopSounds:
+            PocketSoundboard.shared.stopAll()
+            context.reply(id, true, nil)
         case .refuse(let message):
             context.reply(id, false, message)
         }

@@ -19,6 +19,13 @@ struct PocketDeckSection: View {
                 ZenithRow(text.edit, info: text.editCaption, essential: count, button: text.open) {
                     PocketDeckEditorWindow.show()
                 }
+                if PocketAudioDevices.blackHole() != nil {
+                    ZenithRow(text.soundboard, info: text.soundboardReady) {
+                        ZenithRowStatus(text: "BlackHole 2ch", symbol: "checkmark.circle.fill", color: ZenithStatus.success)
+                    }
+                } else {
+                    ZenithRowStatus(text: PocketAudioDevices.blackHoleInstalled ? text.soundboardNotLoaded : text.soundboardMissing, symbol: "exclamationmark.triangle.fill", color: ZenithStatus.warning)
+                }
                 ZenithRow(text.reset, info: text.resetCaption, button: text.reset) { confirmingReset = true }
             }
         }

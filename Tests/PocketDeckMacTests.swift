@@ -11,6 +11,28 @@ enum PocketDeckMacTests {
         suite.run("pocket-deck-plan") { plan(suite) }
         suite.run("pocket-deck-edit") { edit(suite) }
         suite.run("pocket-deck-words") { words(suite) }
+        suite.run("pocket-deck-soundboard") { soundboard(suite) }
+    }
+
+    private static func soundboard(_ suite: TestSuite) {
+        let sound = PocketDeckSound(file: "HiHuu.mp3", duration: 0.8)
+        suite.expect(plan(.soundboard(sound)) == .sound(sound), "a sound plays")
+        suite.expect(plan(.soundboard(sound), locked: true) == .sound(sound), "even on a locked Mac")
+        suite.expect(plan(.stopSounds) == .stopSounds, "and all stop")
+        suite.expect(plan(.soundboard(PocketDeckSound(file: "../etc/passwd"))) == .refuse(PocketSoundboardText.missing),
+                     "nothing outside Zenith's sound folder")
+        suite.expect(!PocketSoundboardRules.isFileName(".hidden") && !PocketSoundboardRules.isFileName("a/b.mp3")
+                     && !PocketSoundboardRules.isFileName(""), "plain names only")
+        suite.expect(PocketSoundboardRules.isFileName("Prikitiw.mp3"), "a plain name")
+        let taken: Set<String> = ["FAHHH.mp3", "FAHHH 2.mp3"]
+        suite.expect(PocketSoundboardRules.fileName(for: "FAHHH.MP3", exists: { taken.contains($0) }) == "FAHHH 3.mp3",
+                     "numbered when taken")
+        suite.expect(PocketSoundboardRules.fileName(for: "a/b:c.wav", exists: { _ in false }) == "a-b-c.wav", "made plain")
+        let keys = PocketSoundboardRules.folderKeys([(title: "HiHuu", sound: sound), (title: "Bruh", sound: sound)])
+        suite.expect(keys.count == 3 && keys[0].action == .stopSounds && keys[1].title == "HiHuu", "Stop all first")
+        let deck = PocketDeck(keys: [PocketDeckKey(id: "board", title: "Soundboard", icon: .symbol("waveform"), action: .folder(keys))])
+        suite.expect(deck.isSoundboard("board"), "an imported folder is a soundboard")
+        suite.expect(PocketDeckText.action(.soundboard(sound)) == "Soundboard, HiHuu", "its name in the editor")
     }
 
     private static let now = PocketDeckNow(micMuted: false, awake: false, timerRunning: false, settings: ["mechakey": true])

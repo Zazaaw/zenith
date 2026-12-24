@@ -34,6 +34,9 @@ enum PocketDeckStep: Equatable {
     case openFile(String)
     case type(String)
     case shortcut(String)
+    /// Soundboard: plays the key's sound, or stops it when it plays.
+    case sound(PocketDeckSound)
+    case stopSounds
     case refuse(String)
 }
 
@@ -89,6 +92,11 @@ enum PocketDeckRules {
             return .command(.setSetting(id: id, on: !on))
         case .workspace(let id):
             return .command(.openWorkspace(id: id))
+        case .soundboard(let sound):
+            guard PocketSoundboardRules.isFileName(sound.file) else { return .refuse(PocketSoundboardText.missing) }
+            return .sound(sound)
+        case .stopSounds:
+            return .stopSounds
         case .claude, .folder:
             return .refuse(onPhone)
         case .unsupported:
@@ -100,7 +108,7 @@ enum PocketDeckRules {
     /// awake, the timer. Remote's own rules answer for its buttons.
     static func allowedWhileLocked(_ action: PocketDeckAction) -> Bool {
         switch action {
-        case .remote, .muteMic, .keepAwake, .timer: true
+        case .remote, .muteMic, .keepAwake, .timer, .soundboard, .stopSounds: true
         default: false
         }
     }
@@ -259,6 +267,8 @@ enum PocketDeckText {
         case .workspace: "Opens a workspace"
         case .claude: "Claude Code on the phone"
         case .folder(let inside): inside.count == 1 ? "Folder, 1 key" : "Folder, \(inside.count) keys"
+        case .soundboard(let sound): "Soundboard, " + (sound.file as NSString).deletingPathExtension
+        case .stopSounds: "Soundboard, stops every sound"
         case .unsupported: "From a newer Zenith"
         }
     }
@@ -302,6 +312,52 @@ enum PocketDeckText {
     }
 }
 
+// MARK: Soundboard
+
+enum PocketSoundboardRules {
+    /// A plain name in Zenith's sound folder: no folders, nothing hidden.
+    static func isFileName(_ name: String) -> Bool {
+        !name.isEmpty && name.count <= 200 && !name.contains("/") && !name.hasPrefix(".") && name != ".."
+    }
+
+    /// `original` made a plain file name, numbered when `exists` says it's taken.
+    static func fileName(for original: String, exists: (String) -> Bool) -> String {
+        let cleaned = original.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespacesAndNewlines))
+        let base = ((cleaned.isEmpty ? "Sound" : cleaned) as NSString).deletingPathExtension
+        let ext = (cleaned as NSString).pathExtension.lowercased()
+        let suffix = ext.isEmpty ? "" : "." + ext
+        var name = String(base.prefix(120)) + suffix
+        var number = 2
+        while exists(name) {
+            name = "\(base.prefix(120)) \(number)\(suffix)"
+            number += 1
+        }
+        return name
+    }
+
+    /// The keys an imported folder starts with: Stop all, then one per sound.
+    static func folderKeys(_ sounds: [(title: String, sound: PocketDeckSound)]) -> [PocketDeckKey] {
+        let tints = ["pink", "amber", "emerald", "blue", "purple", "cyan", "red"]
+        let stop = PocketDeckKey(title: "Stop all", icon: .symbol("stop.fill"), tint: "red", action: .stopSounds)
+        return [stop] + sounds.enumerated().map { index, entry in
+            PocketDeckKey(title: entry.title, icon: .symbol("waveform"), tint: tints[index % tints.count],
+                          action: .soundboard(entry.sound))
+        }
+    }
+}
+
+enum PocketSoundboardText {
+    static let missing = "That sound isn't in Zenith any more."
+    static let unreadable = "Your Mac couldn't play that sound."
+    static let noBlackHole = "Sounds play on the Mac only: install BlackHole 2ch to put them on the microphone."
+    static let blackHoleNotLoaded = "Sounds play on the Mac only: BlackHole is installed, restart the Mac to switch it on."
+    static let asking = "Allow the microphone on your Mac to put sounds into calls."
+    static let noMicAccess = "Sounds play on the Mac only: Zenith may not use the microphone (Privacy & Security)."
+    static let noMic = "Sounds play on the Mac only: there's no microphone to mix them with."
+    static let routeFailed = "Sounds play on the Mac only: Zenith couldn't open BlackHole."
+}
+
 /// Settings → iPhone & Watch, Deck. English, like the rest of Pocket's page.
 struct ZenithPocketDeckStrings {
     let section = "Deck"
@@ -313,6 +369,10 @@ struct ZenithPocketDeckStrings {
     let open = "Open Editor…"
     let reset = "Start Over"
     let resetCaption = "Puts the first page of keys back and drops the rest."
+    let soundboard = "Soundboard on the microphone"
+    let soundboardReady = "Opening a Soundboard folder on the phone makes BlackHole 2ch your Mac's input, your voice and the sounds mixed; leaving it puts your microphone back. In calls, keep the microphone on the system default."
+    let soundboardMissing = "Install BlackHole 2ch (brew install blackhole-2ch) and the sounds go into calls too. Without it they play on the Mac only."
+    let soundboardNotLoaded = "BlackHole 2ch is installed but macOS hasn't switched it on yet: restart the Mac (or run sudo killall coreaudiod). Until then sounds play on the Mac only."
 }
 
 extension ZenithStrings {
@@ -320,6 +380,6 @@ extension ZenithStrings {
 }
 
 enum PocketDeckSearch {
-    static let aliases = ["deck", "stream deck", "streamdeck", "macro", "tombol", "shortcut hp", "pad", "launcher",
+    static let aliases = ["soundboard", "sound board", "blackhole", "meme", "deck", "stream deck", "streamdeck", "macro", "tombol", "shortcut hp", "pad", "launcher",
                           "hotkey", "keys", "soundboard"]
 }
