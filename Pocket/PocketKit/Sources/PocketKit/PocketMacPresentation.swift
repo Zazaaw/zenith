@@ -112,9 +112,11 @@ public enum PocketMacPresentation {
         return timer.endsAt.map { max(0, $0.timeIntervalSince(now)) }
     }
 
-    /// ":3000 · :5173", or "none running".
+    /// ":3000 · :5173", ":3000 +2" past two (a tile holds no more), or "none running".
     public static func devServersLine(_ servers: [PocketTools.DevServer]) -> String {
-        servers.isEmpty ? "none running" : servers.prefix(3).map { ":\($0.port)" }.joined(separator: " · ")
+        guard let first = servers.first else { return "none running" }
+        if servers.count > 2 { return ":\(first.port) +\(servers.count - 1)" }
+        return servers.map { ":\($0.port)" }.joined(separator: " · ")
     }
 
     /// "in 18m", "now · ends in 10m".

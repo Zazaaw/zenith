@@ -68,6 +68,8 @@ private let relay = PocketRelayConfig(url: URL(string: "https://example.supabase
         #expect(PocketMacPresentation.devServersLine([]) == "none running")
         #expect(PocketMacPresentation.devServersLine([.init(port: 3000, process: "Next.js"), .init(port: 5173, process: "Vite")])
                 == ":3000 · :5173")
+        #expect(PocketMacPresentation.devServersLine([.init(port: 3000, process: "Next.js"), .init(port: 3301, process: "node"),
+                                                      .init(port: 5173, process: "Vite")]) == ":3000 +2")
     }
 
     @Test func sound() {

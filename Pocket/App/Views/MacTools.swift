@@ -110,7 +110,9 @@ enum MacSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// Workspaces, the timer and dev servers, as three tiles that open a sheet.
+/// Workspaces, the timer and dev servers, as tiles that open a sheet. The
+/// workspace tile waits until one is set up on the Mac: an empty one is a
+/// dead end.
 struct MacQuickTiles: View {
     let tools: PocketTools?
     let open: (MacSheet) -> Void
@@ -119,8 +121,9 @@ struct MacQuickTiles: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(text: "Quick")
             HStack(spacing: 10) {
-                tile("square.grid.2x2", "Workspace", tools?.workspaces.first?.name ?? "none set up",
-                     active: false) { open(.workspaces) }
+                if let first = tools?.workspaces.first {
+                    tile("square.grid.2x2", "Workspace", first.name, active: false) { open(.workspaces) }
+                }
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     tile("timer", "Timer", PocketMacPresentation.timerLine(tools?.timer, now: context.date),
                          active: tools?.timer != nil) { open(.timer) }
