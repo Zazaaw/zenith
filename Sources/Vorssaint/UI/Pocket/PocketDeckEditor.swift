@@ -247,6 +247,37 @@ private struct PocketDeckKeyFace: View {
     let dashed: Bool
 
     var body: some View {
+        if case .picture(let name)? = icon, let picture = PocketDeckPictureStore.image(name) {
+            pictureFace(picture)
+        } else {
+            plainFace
+        }
+    }
+
+    /// A picture key: the picture fills the key, its title over the bottom.
+    private func pictureFace(_ picture: NSImage) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return Image(nsImage: picture).resizable().interpolation(.high).scaledToFill()
+            .frame(width: side, height: side)
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                if !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .shadow(color: .black.opacity(0.6), radius: 2)
+                        .padding(8)
+                }
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(tint.opacity(0.55), lineWidth: 1.5))
+    }
+
+    private var plainFace: some View {
         VStack(spacing: 7) {
             iconView.frame(width: side * 0.38, height: side * 0.38)
             if !title.isEmpty {
@@ -277,6 +308,9 @@ private struct PocketDeckKeyFace: View {
             }
         case .emoji(let emoji)?:
             Text(emoji).font(.system(size: side * 0.32))
+        case .picture?:
+            // A picture this Mac no longer has.
+            Image(systemName: "photo").resizable().scaledToFit().foregroundStyle(tint).fontWeight(.semibold)
         case .symbol(let name)?:
             Image(systemName: symbol ?? name).resizable().scaledToFit().foregroundStyle(tint).fontWeight(.semibold)
         case nil:
@@ -459,6 +493,15 @@ private struct PocketDeckLibrary: View {
 }
 
 enum PocketDeckPickers {
+    /// An image for a key's picture (a meme, a GIF's first frame).
+    static func picture() -> URL? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     static func sound() -> URL? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
@@ -570,13 +613,14 @@ private struct PocketDeckInspector: View {
         }
     }
 
-    private enum IconKind: String, CaseIterable { case symbol = "Symbol", app = "App", emoji = "Emoji" }
+    private enum IconKind: String, CaseIterable { case symbol = "Symbol", app = "App", emoji = "Emoji", picture = "Picture" }
 
     private func iconKind(_ icon: PocketDeckIcon) -> IconKind {
         switch icon {
         case .symbol: .symbol
         case .app: .app
         case .emoji: .emoji
+        case .picture: .picture
         }
     }
 
@@ -595,6 +639,10 @@ private struct PocketDeckInspector: View {
                     switch kind {
                     case .symbol: key.icon = .symbol("star.fill")
                     case .emoji: key.icon = .emoji("⭐️")
+                    case .picture:
+                        if let url = PocketDeckPickers.picture(), let name = PocketDeckPictureStore.importImage(url) {
+                            key.icon = .picture(name)
+                        }
                     case .app:
                         if case .remote(.openApp(let bundleID)) = key.action { key.icon = .app(bundleID) }
                         else if let url = PocketDeckPickers.app(), let bundleID = Bundle(url: url)?.bundleIdentifier {
@@ -639,6 +687,20 @@ private struct PocketDeckInspector: View {
                     store.update { $0.update(id) { $0.icon = .emoji(trimmed) } }
                 }))
                 .textFieldStyle(.roundedBorder)
+            case .picture(let name):
+                HStack {
+                    if let image = PocketDeckPictureStore.image(name) {
+                        Image(nsImage: image).resizable().scaledToFill().frame(width: 36, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    } else {
+                        Text("Picture missing").font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Choose…") {
+                        guard let url = PocketDeckPickers.picture(), let next = PocketDeckPictureStore.importImage(url) else { return }
+                        store.update { $0.update(id) { $0.icon = .picture(next) } }
+                    }
+                }
             }
         }
     }

@@ -15,6 +15,8 @@ final class PocketDeckPart: PocketPart {
     /// The hash of the deck in the box, once it's there.
     private var sentHash: String?
     private var sending: String?
+    /// The picture boxes' hashes as they are in the relay, by box.
+    private var sentPictureSets: [String] = []
     private var enabled = PocketDeckPart.isEnabled
     /// Typing a key's title changes the deck at every letter: it goes once
     /// the typing pauses.
@@ -48,6 +50,7 @@ final class PocketDeckPart: PocketPart {
         context = nil
         sentHash = nil
         sending = nil
+        sentPictureSets = []
     }
 
     func fill(_ state: inout PocketMacState) {
@@ -74,26 +77,37 @@ final class PocketDeckPart: PocketPart {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
-    /// The deck with its icons, into the box when it differs from what's there.
+    /// The deck with its icons, into the box when it differs from what's
+    /// there; its pictures' boxes first, the changed ones, so a phone that
+    /// sees the new deck finds them.
     private func publish() {
         guard let context, enabled else { return }
         var deck = PocketDeckStore.shared.deck
+        let pictures = PocketDeckPictures.split(PocketDeckPictureStore.pictures(deck.pictureNames))
+        deck.pictureSets = pictures.map(\.hash)
         let bare = deck.canonicalData().count
         deck.icons = PocketDeckIcons.icons(deck.appIcons, budget: max(0, PocketDeck.maxBytes - bare))
         let hash = deck.hash
         guard hash != sentHash, hash != sending else { return }
         sending = hash
         let link = context.link
-        let box = context.pairing.deckBoxID
+        let pairing = context.pairing
         let part = PocketWeak(self)
         let body = PocketDeckBox(deck: deck)
+        let sets = deck.pictureSets
+        let changed = pictures.indices.filter { $0 >= sentPictureSets.count || sentPictureSets[$0] != sets[$0] }
         Task {
-            let ok = (try? await link.putBox(box, body)) != nil
+            var ok = true
+            for index in changed where ok {
+                ok = (try? await link.putBox(pairing.deckPicturesBoxID(index), pictures[index])) != nil
+            }
+            if ok { ok = (try? await link.putBox(pairing.deckBoxID, body)) != nil }
             DispatchQueue.main.async {
                 guard let self = part.value, self.sending == hash else { return }
                 self.sending = nil
                 guard ok else { return }
                 self.sentHash = hash
+                self.sentPictureSets = sets
                 self.context?.changed()
             }
         }

@@ -236,7 +236,8 @@ final class PocketService {
     /// otherwise keep the last state until its 30-day sweep).
     private static func scrub(_ pairing: PocketPairing) {
         let boxes = PocketBoxClient(relay: pairing.relay)
-        for id in [pairing.macBoxID, pairing.wallpaperBoxID, pairing.phoneBoxID, pairing.deckBoxID] {
+        let pictures = (0..<PocketDeckPictures.maxBoxes).map(pairing.deckPicturesBoxID) // Zenith fork: Deck's pictures
+        for id in [pairing.macBoxID, pairing.wallpaperBoxID, pairing.phoneBoxID, pairing.deckBoxID] + pictures {
             var noise = [UInt8](repeating: 0, count: 48)
             _ = SecRandomCopyBytes(kSecRandomDefault, noise.count, &noise)
             let sealed = Data(noise).base64EncodedString()

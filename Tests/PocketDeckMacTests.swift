@@ -12,6 +12,17 @@ enum PocketDeckMacTests {
         suite.run("pocket-deck-edit") { edit(suite) }
         suite.run("pocket-deck-words") { words(suite) }
         suite.run("pocket-deck-soundboard") { soundboard(suite) }
+        suite.run("pocket-deck-pictures") { pictures(suite) }
+    }
+
+    private static func pictures(_ suite: TestSuite) {
+        suite.expect(PocketDeckPictureRules.isName("p-0123abcd"), "a picture's name")
+        suite.expect(!PocketDeckPictureRules.isName("../x") && !PocketDeckPictureRules.isName("a/b")
+                     && !PocketDeckPictureRules.isName("") && !PocketDeckPictureRules.isName("P-1"), "never a path")
+        let one = PocketDeckPictureRules.name(for: Data([1, 2, 3]))
+        suite.expect(one == PocketDeckPictureRules.name(for: Data([1, 2, 3])) && one.count == 18 && PocketDeckPictureRules.isName(one),
+                     "the same picture, the same name")
+        suite.expect(one != PocketDeckPictureRules.name(for: Data([3, 2, 1])), "another picture, another name")
     }
 
     private static func soundboard(_ suite: TestSuite) {

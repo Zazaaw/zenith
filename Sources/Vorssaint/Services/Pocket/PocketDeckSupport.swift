@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Satu Visual
 
+import CryptoKit
 import Foundation
 
 /// Zenith fork: Pocket Deck's decisions on the Mac. The keys live in Zenith
@@ -382,4 +383,18 @@ extension ZenithStrings {
 enum PocketDeckSearch {
     static let aliases = ["soundboard", "sound board", "blackhole", "meme", "deck", "stream deck", "streamdeck", "macro", "tombol", "shortcut hp", "pad", "launcher",
                           "hotkey", "keys", "soundboard"]
+}
+
+/// A key picture's name: what it's kept under on the Mac and sent by.
+enum PocketDeckPictureRules {
+    /// Letters, digits and dashes, so a name is never a path.
+    static func isName(_ name: String) -> Bool {
+        !name.isEmpty && name.count <= 64
+            && name.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-").contains($0) }
+    }
+
+    /// The same picture is the same name: "p-" and its hash's first 16 digits.
+    static func name(for data: Data) -> String {
+        "p-" + SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
 }
