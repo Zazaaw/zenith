@@ -153,6 +153,7 @@ struct RootView: View {
         case .module(.remote): RemoteView(now: now)
         case .module(.devices): DevicesView(now: now)
         case .module(.throwing): ThrowView(now: now)
+        case .module(.deck): DeckView(now: now)
         // Files opens as a sheet (`PocketModel.open`); never a page.
         case .module(.files), .module(.camera), .shelf: ShelfView(now: now)
         }

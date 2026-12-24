@@ -122,6 +122,7 @@ enum PocketDemo {
             scannedAt: now.addingTimeInterval(-5 * 60), timeMachineConfigured: true, lastBackup: now.addingTimeInterval(-3 * 3600),
             diskFreePercent: 31, reposAtRisk: 1)
         state.remote = PocketRemoteOffer(buttons: true, trackpad: true, screen: true, unlock: true)
+        state.deckHash = deck.hash
         // Jakarta's times on the demo's clock, kept as real instants.
         let day = Calendar.current.startOfDay(for: shown(now)).addingTimeInterval(-offset)
         let times: [(String, Int)] = [("Fajr", 252), ("Dhuhr", 704), ("Asr", 907), ("Maghrib", 1079), ("Isha", 1152)]
@@ -204,10 +205,65 @@ enum PocketDemo {
             if let index = state.claude?.sessions.firstIndex(where: { $0.state == .asking }) {
                 state.claude?.sessions[index].state = .working
             }
+        case .deck(let id):
+            switch deck.key(id)?.action {
+            case .muteMic?: state.sound?.micMuted?.toggle()
+            case .keepAwake?: state.awakeUntil = state.awakeUntil == nil ? .distantFuture : nil
+            case .remote(.playPause)?: state.nowPlaying?.playing.toggle()
+            case .setting(let setting)?:
+                if let index = state.settings?.toggles.firstIndex(where: { $0.id == setting }) { state.settings?.toggles[index].on.toggle() }
+            case .timer(let minutes)?:
+                let running = state.tools?.timer != nil
+                state.tools?.timer = running ? nil : .init(label: "Focus", endsAt: now.addingTimeInterval(TimeInterval(minutes * 60)))
+            default: break
+            }
         default:
             break
         }
     }
+
+    // MARK: Deck
+
+    private static func key(_ id: String, _ title: String, _ symbol: String, _ tint: String, _ action: PocketDeckAction) -> PocketDeckKey {
+        PocketDeckKey(id: id, title: title, icon: .symbol(symbol), tint: tint, action: action)
+    }
+
+    private static func press(_ character: String, _ modifiers: PocketModifiers) -> PocketDeckAction {
+        .remote(.shortcut(PocketRemoteKeyPress(.character(character), modifiers)))
+    }
+
+    /// A designer's and developer's deck, as the mockup has it.
+    static let deck = PocketDeck(keys: [
+        key("figma", "Figma", "paintbrush.pointed.fill", "purple", .remote(.openApp(bundleID: "com.figma.Desktop"))),
+        key("song", "", "playpause.fill", "emerald", .remote(.playPause)),
+        key("mic", "", "mic.fill", "red", .muteMic),
+        key("frame", "Frame", "square.dashed", "slate", press("g", [.command, .option])),
+        key("export", "Export", "square.and.arrow.up.fill", "blue", press("e", [.command, .shift])),
+        key("hex", "Hex", "eyedropper.halffull", "cyan", .copyText("#0A84FF")),
+        key("dev", "Dev", "hammer.fill", "slate", .folder([
+            key("code", "VS Code", "chevron.left.forwardslash.chevron.right", "blue", .remote(.openApp(bundleID: "com.microsoft.VSCode"))),
+            key("terminal", "Terminal", "terminal.fill", "slate", .remote(.openApp(bundleID: "com.apple.Terminal"))),
+            key("build", "Build", "hammer.fill", "amber", press("b", [.command])),
+            key("site", "", "globe", "emerald", .openURL("http://localhost:3217")),
+            key("vite", "", "bolt.fill", "purple", .openURL("http://localhost:5173")),
+            key("ask", "", "sparkle", "pink", .claude),
+            key("workspace", "", "rectangle.3.group.fill", "cyan", .workspace(id: "code")),
+        ])),
+        key("focus", "Focus", "timer", "purple", .timer(minutes: 25)),
+        key("claude", "", "sparkle", "pink", .claude),
+        key("keys", "", "keyboard", "amber", .setting(id: "mechakey")),
+        key("server", "", "server.rack", "emerald", .openURL("http://localhost:3217")),
+        key("shot", "Shot", "camera.viewfinder", "slate", press("4", [.command, .shift])),
+        key("prev", "Previous", "backward.fill", "emerald", .remote(.previous)),
+        key("next", "Next", "forward.fill", "emerald", .remote(.next)),
+        key("down", "Quieter", "speaker.wave.1.fill", "blue", .remote(.volumeDown)),
+        key("up", "Louder", "speaker.wave.3.fill", "blue", .remote(.volumeUp)),
+        key("awake", "Awake", "cup.and.saucer.fill", "amber", .keepAwake),
+        key("lock", "Lock", "lock.fill", "slate", .remote(.lockScreen)),
+        key("spaces", "Spaces", "rectangle.3.group.fill", "cyan", .remote(.missionControl)),
+        key("left", "Left", "rectangle.lefthalf.filled", "purple", .remote(.placeWindow(.leftHalf))),
+        key("right", "Right", "rectangle.righthalf.filled", "purple", .remote(.placeWindow(.rightHalf))),
+    ])
 
     /// The Mac's wallpaper: a file on the host when given, else a soft gradient.
     static func wallpaper() -> UIImage {

@@ -86,6 +86,11 @@ extension PocketModel {
             return "through the notch"
         case .camera:
             return "lands on your Mac"
+        case .deck:
+            guard deckOn else { return state == nil ? "keys for your Mac" : "off on the Mac" }
+            guard let deck else { return "on its way" }
+            let count = PocketDeckPresentation.keyCount(deck)
+            return count == 1 ? "1 key" : "\(count) keys"
         }
     }
 }
@@ -108,6 +113,7 @@ extension PocketModuleID {
         case .devices: "Devices"
         case .throwing: "Throw"
         case .camera: "Camera"
+        case .deck: "Deck"
         }
     }
 
@@ -118,6 +124,7 @@ extension PocketModuleID {
         case .devices: "battery.75percent"
         case .throwing: "arrow.up.forward.circle.fill"
         case .camera: "camera.fill"
+        case .deck: "square.grid.3x3.fill"
         }
     }
 
@@ -128,6 +135,7 @@ extension PocketModuleID {
         case .devices: K.emerald
         case .throwing: K.purple
         case .camera: K.red
+        case .deck: K.blue
         }
     }
 }

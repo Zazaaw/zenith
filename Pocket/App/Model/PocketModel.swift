@@ -84,6 +84,12 @@ final class PocketModel {
         let stamp = UserDefaults.standard.double(forKey: "pocketDismissedIntruder")
         return stamp > 0 ? Date(timeIntervalSince1970: stamp) : nil
     }()
+    /// Pocket Deck's keys as the Mac last sent them (kept on disk), and their hash.
+    private(set) var deck: PocketDeck?
+    private(set) var deckHash: String?
+    @ObservationIgnored private var fetchingDeck: String?
+    /// A pressed key's answer, shown on it for a moment: ✓ or ✗, by key id.
+    private(set) var deckMarks: [String: DeckMark] = [:]
     private(set) var phone: PocketDeviceReport.Device?
     /// The paired Apple Watch's battery, as the Watch app last sent it.
     private(set) var watch: PocketDeviceReport.Device? = WatchBridge.storedWatch()
@@ -132,6 +138,10 @@ final class PocketModel {
         if let cached = WallpaperCache.load() {
             wallpaperHash = cached.hash
             wallpaper = UIImage(data: cached.jpeg)
+        }
+        if let cached = DeckCache.load() {
+            deck = cached.deck
+            deckHash = cached.hash
         }
     }
 
@@ -305,6 +315,8 @@ final class PocketModel {
         islandQuestion = nil; dismissedQuestions = []
         wallpaper = nil; wallpaperHash = nil
         WallpaperCache.clear()
+        deck = nil; deckHash = nil; deckMarks = [:]
+        DeckCache.clear()
         mac.clearHistory()
     }
 
@@ -387,6 +399,7 @@ final class PocketModel {
             WallpaperCache.clear()
         }
         updateIsland(next.questions)
+        if let hash = next.deckHash, hash != deckHash { fetchDeck(hash) }
         if let hash = next.intruder?.photoHash, hash != intruderHash { fetchIntruder(hash) }
         if next.intruder == nil, intruderPhoto != nil { intruderPhoto = nil; intruderHash = nil }
     }
@@ -415,6 +428,23 @@ final class PocketModel {
             guard let jpeg = envelope?.body.jpeg, !jpeg.isEmpty, let image = UIImage(data: jpeg) else { return }
             intruderPhoto = image
             intruderHash = hash
+        }
+    }
+
+    private func fetchDeck(_ hash: String) {
+        guard hash != fetchingDeck, let pocketLink, let pairing else { return }
+        fetchingDeck = hash
+        let generation = self.generation
+        Task {
+            let envelope = try? await pocketLink.getBox(pairing.deckBoxID, as: PocketDeckBox.self)
+            guard generation == self.generation else { return }
+            fetchingDeck = nil
+            // A box still holding the deck before this one is taken too: the
+            // next state asks again for the newer one.
+            guard let box = envelope?.body else { return }
+            deck = box.deck
+            deckHash = box.hash
+            DeckCache.save(box)
         }
     }
 
@@ -494,6 +524,7 @@ final class PocketModel {
                 try? await Task.sleep(for: .seconds(Self.resultTimeout))
                 guard generation == self.generation, pending.removeValue(forKey: id) != nil else { return }
                 if case .answer(let questionID, _) = command { answering.remove(questionID) }
+                if case .deck(let key) = command { mark(key, ok: false) }
                 show(PocketPresentation.noAnswer, ok: false)
             } catch {
                 guard generation == self.generation else { return }
@@ -513,8 +544,28 @@ final class PocketModel {
         case .answer(let questionID, _):
             answering.remove(questionID)
             answers[questionID] = line
+        case .deck(let key):
+            // A key says it on its own face; only a refusal needs words.
+            mark(key, ok: result.ok)
+            if !result.ok { show(line, ok: false) }
         default:
             show(line, ok: result.ok)
+        }
+    }
+
+    // MARK: Deck
+
+    struct DeckMark: Equatable {
+        let id = UUID()
+        let ok: Bool
+    }
+
+    private func mark(_ key: String, ok: Bool) {
+        let mark = DeckMark(ok: ok)
+        deckMarks[key] = mark
+        Task {
+            try? await Task.sleep(for: .seconds(1.4))
+            if deckMarks[key]?.id == mark.id { deckMarks[key] = nil }
         }
     }
 
@@ -541,6 +592,8 @@ final class PocketModel {
         pairing = PocketDemo.pairing
         (phone, watch) = PocketDemo.devices(now: now)
         wallpaper = PocketDemo.wallpaper()
+        deck = PocketDemo.deck
+        deckHash = PocketDemo.deck.hash
         if let tab = PocketDemo.tab { self.tab = tab }
         for (at, health) in PocketDemo.history(now: now) { mac.record(health, at: at) }
         link = .live

@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import PocketKit
+import SwiftUI
+
+/// Pocket Deck: the keys made in Zenith, page by page, upright (3 × 4) or on
+/// the phone's side (5 × 3, full screen, the phone kept awake). Live keys
+/// say what the Mac says (the song, the mic, the timer); a pressed key shows
+/// the Mac's answer on its face.
+struct DeckView: View {
+    @Environment(PocketModel.self) private var model
+    let now: Date
+    @State private var folder: String?
+    @State private var page: Int? = 0
+    @State private var side = false
+    @State private var width: CGFloat = 390
+
+    var body: some View {
+        let deck = model.deck
+        let count = deck.map(PocketDeckPresentation.keyCount)
+        VStack(alignment: .leading, spacing: 0) {
+            Hero(eyebrow: "Deck", badge: model.state?.locked == true ? PocketBadge("locked", .attention) : nil,
+                 sentence: PocketDeckPresentation.sentence(keys: count, deckOn: model.deckOn || model.state == nil,
+                                                          heard: model.state != nil || deck != nil,
+                                                          locked: model.state?.locked ?? false),
+                 onSettings: { model.showingSettings = true })
+            if let deck, model.deckOn || model.state == nil {
+                bar(deck)
+                    .padding(.horizontal, 20).padding(.top, 22)
+                    .blurFade(index: 1)
+                DeckPages(keys: keys(deck), inFolder: folder != nil, layout: .upright, page: $page, now: now,
+                          keySize: uprightKey, spacing: 10, open: open, back: back)
+                    .padding(.top, 12)
+                    .blurFade(index: 2)
+            } else if model.deckOn {
+                VStack(spacing: 10) {
+                    Skeleton(height: 220, radius: 20)
+                }
+                .padding(.horizontal, 20).padding(.top, 24)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .fullScreenCover(isPresented: $side) {
+            DeckSideView(folder: $folder).environment(model)
+        }
+        .onChange(of: model.deckHash) { _, _ in
+            if let folder, model.deck?.folder(folder) == nil { self.folder = nil; page = 0 }
+        }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: PocketShots.deckSide)) { side = ($0.object as? Bool) ?? false }
+        #endif
+    }
+
+    private var uprightKey: CGSize {
+        let side = max(80, (width - 40 - 20) / 3)
+        return CGSize(width: side, height: (side * 0.92).rounded())
+    }
+
+    private func keys(_ deck: PocketDeck) -> [PocketDeckKey] {
+        guard let folder else { return deck.keys }
+        return deck.folder(folder) ?? []
+    }
+
+    private func bar(_ deck: PocketDeck) -> some View {
+        HStack(spacing: 8) {
+            if let folder, let key = deck.key(folder) {
+                Button { back() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.backward").font(.system(size: 12, weight: .bold))
+                        Text(key.title.isEmpty ? "Folder" : key.title).font(K.sans(13, bold: true))
+                    }
+                    .foregroundStyle(K.fg)
+                }
+                .pressable()
+            } else {
+                SectionLabel(text: "Keys")
+            }
+            Spacer()
+            Button { side = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "rectangle.landscape.rotate").font(.system(size: 12, weight: .semibold))
+                    Text("On its side").font(K.sans(12, bold: true))
+                }
+                .foregroundStyle(K.muted)
+                .padding(.horizontal, 11).frame(height: 30)
+                .background(K.wash, in: Capsule())
+            }
+            .pressable()
+            .accessibilityHint("Shows the whole deck in landscape")
+        }
+    }
+
+    private func open(_ key: PocketDeckKey) {
+        guard case .folder = key.action else { return }
+        withAnimation(Motion.spring) { folder = key.id; page = 0 }
+    }
+
+    private func back() {
+        Haptics.select()
+        withAnimation(Motion.spring) { folder = nil; page = 0 }
+    }
+}
+
+// MARK: - On its side
+
+/// The deck in landscape, filling the screen: 5 × 3, the phone kept awake,
+/// for a phone leaning on the desk.
+struct DeckSideView: View {
+    @Environment(PocketModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Binding var folder: String?
+    @State private var page: Int? = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let spacing: CGFloat = 10
+            let top: CGFloat = 46
+            let usableWidth = geometry.size.width - 32
+            let usableHeight = geometry.size.height - top - 22
+            let key = CGSize(width: (usableWidth - spacing * 4) / 5, height: (usableHeight - spacing * 2) / 3)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(spacing: 0) {
+                    header
+                        .frame(height: top)
+                        .padding(.horizontal, 16)
+                    DeckPages(keys: keys, inFolder: folder != nil, layout: .side, page: $page, now: context.date,
+                              keySize: key, spacing: spacing, dots: false, open: open, back: back)
+                }
+            }
+        }
+        .background(K.bg.ignoresSafeArea())
+        .remoteFullScreen(.landscape)
+        .onChange(of: folder) { _, _ in page = 0 }
+    }
+
+    private var keys: [PocketDeckKey] {
+        guard let deck = model.deck else { return [] }
+        guard let folder else { return deck.keys }
+        return deck.folder(folder) ?? []
+    }
+
+    private var header: some View {
+        let pages = PocketDeckPaging.pages(keys, layout: .side, inFolder: folder != nil).count
+        return HStack(spacing: 12) {
+            Text(title.uppercased()).font(K.sans(11, bold: true)).tracking(1.2).foregroundStyle(K.faint)
+            if model.state?.locked == true { Status(badge: PocketBadge("locked", .attention)) }
+            Spacer()
+            if pages > 1 {
+                DeckDots(count: pages, current: page ?? 0)
+            }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(K.muted)
+                    .frame(width: 32, height: 32).background(K.wash, in: Circle())
+            }
+            .pressable()
+            .accessibilityLabel("Close")
+        }
+    }
+
+    private var title: String {
+        guard let folder, let key = model.deck?.key(folder) else { return "Deck · \(model.state?.macName ?? "Mac")" }
+        return "Deck · " + (key.title.isEmpty ? "Folder" : key.title)
+    }
+
+    private func open(_ key: PocketDeckKey) {
+        guard case .folder = key.action else { return }
+        withAnimation(Motion.spring) { folder = key.id }
+    }
+
+    private func back() {
+        Haptics.select()
+        withAnimation(Motion.spring) { folder = nil }
+    }
+}
+
+// MARK: - Pages
+
+/// The keys cut into pages, swiped sideways, with dots under them.
+struct DeckPages: View {
+    @Environment(PocketModel.self) private var model
+    let keys: [PocketDeckKey]
+    let inFolder: Bool
+    let layout: PocketDeckLayout
+    @Binding var page: Int?
+    let now: Date
+    let keySize: CGSize
+    let spacing: CGFloat
+    var dots = true
+    let open: (PocketDeckKey) -> Void
+    let back: () -> Void
+
+    var body: some View {
+        let pages = PocketDeckPaging.pages(keys, layout: layout, inFolder: inFolder)
+        VStack(spacing: 14) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(pages.indices, id: \.self) { index in
+                        grid(pages[index])
+                            .frame(maxWidth: .infinity)
+                            .containerRelativeFrame(.horizontal)
+                            .id(index)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $page)
+            .scrollDisabled(pages.count < 2)
+            .onChange(of: page) { old, new in if old != nil, new != nil, old != new { Haptics.select() } }
+            if dots, pages.count > 1 {
+                DeckDots(count: pages.count, current: page ?? 0)
+            }
+        }
+    }
+
+    private func grid(_ slots: [PocketDeckSlot]) -> some View {
+        let columns = Array(repeating: GridItem(.fixed(keySize.width), spacing: spacing), count: layout.columns)
+        return LazyVGrid(columns: columns, spacing: spacing) {
+            ForEach(0..<layout.perPage, id: \.self) { index in
+                if index < slots.count {
+                    slot(slots[index])
+                } else {
+                    Color.clear.frame(width: keySize.width, height: keySize.height)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func slot(_ slot: PocketDeckSlot) -> some View {
+        switch slot {
+        case .back:
+            Button(action: back) {
+                DeckKeyView(icon: .symbol("chevron.backward"), face: PocketDeckFace(title: "Back"), tint: nil,
+                            keycap: nil, folder: false, mark: nil, image: nil, size: keySize)
+            }
+            .pressable(haptic: false)
+            .accessibilityLabel("Back")
+        case .key(let key):
+            let face = PocketDeckPresentation.face(key, state: model.state, now: now)
+            Button {
+                model.press(key)
+                open(key)
+            } label: {
+                DeckKeyView(icon: key.icon, face: face, tint: DeckTint.color(key.tint), keycap: PocketDeckPresentation.keycap(key.action),
+                            folder: { if case .folder = key.action { true } else { false } }(),
+                            mark: model.deckMarks[key.id], image: imageFor(key), size: keySize)
+            }
+            .pressable(haptic: false)
+            .accessibilityLabel([face.title, face.detail].compactMap { $0 }.joined(separator: ", "))
+        }
+    }
+
+    private func imageFor(_ key: PocketDeckKey) -> UIImage? {
+        guard case .app(let bundleID) = key.icon else { return nil }
+        return model.deckIcon(bundleID)
+    }
+}
+
+struct DeckDots: View {
+    let count: Int
+    let current: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { index in
+                Capsule().fill(index == current ? K.fg : K.dot)
+                    .frame(width: index == current ? 16 : 6, height: 6)
+            }
+        }
+        .animation(Motion.spring, value: current)
+        .accessibilityElement()
+        .accessibilityLabel("Page \(current + 1) of \(count)")
+    }
+}
+
+enum DeckTint {
+    /// A key's colour by name; slate (and any name this build doesn't know)
+    /// is no colour: the card's own grey.
+    static func color(_ name: String) -> Color? {
+        switch name {
+        case "blue": K.blue
+        case "purple": K.purple
+        case "amber": K.amber
+        case "emerald": K.emerald
+        case "red": K.red
+        case "pink": Color(red: 0.925, green: 0.282, blue: 0.600)
+        case "cyan": Color(red: 0.024, green: 0.714, blue: 0.831)
+        default: nil
+        }
+    }
+}
+
+// MARK: - A key
+
+/// One key, as the mockup has it: its icon top left, a light when it's on,
+/// the title and what the Mac says at the bottom, and the Mac's answer as a
+/// badge for a moment after a press.
+struct DeckKeyView: View {
+    let icon: PocketDeckIcon
+    let face: PocketDeckFace
+    let tint: Color?
+    let keycap: String?
+    let folder: Bool
+    let mark: PocketModel.DeckMark?
+    let image: UIImage?
+    let size: CGSize
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: min(22, size.width * 0.2), style: .continuous)
+        let accent = face.alert ? K.red : tint
+        let compact = size.height < 92
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                iconView(compact: compact)
+                Spacer(minLength: 0)
+                if face.alert {
+                    Circle().fill(K.red).frame(width: 7, height: 7).shadow(color: K.red.opacity(0.8), radius: 4).padding(.top, 2)
+                } else if face.on == true {
+                    Circle().fill(tint ?? K.emerald).frame(width: 7, height: 7)
+                        .shadow(color: (tint ?? K.emerald).opacity(0.8), radius: 4).padding(.top, 2)
+                }
+                if folder {
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(K.faint).padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 2)
+            if let keycap, !compact {
+                Text(keycap).font(K.mono(10.5, .semibold)).foregroundStyle(K.muted)
+                    .padding(.horizontal, 6).padding(.vertical, 2.5)
+                    .background(K.track, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(.bottom, 5)
+            }
+            if let progress = face.progress {
+                GeometryReader { bar in
+                    Capsule().fill(K.track)
+                        .overlay(alignment: .leading) { Capsule().fill(tint ?? K.fg).frame(width: bar.size.width * progress) }
+                }
+                .frame(height: 3)
+                .padding(.bottom, 6)
+            }
+            if !face.title.isEmpty {
+                Text(face.title).font(K.sans(compact ? 12.5 : 13.5, bold: true)).foregroundStyle(K.fg).lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            if let detail = face.detail {
+                Text(detail).font(K.mono(10)).foregroundStyle(accent ?? K.faint).lineLimit(1).padding(.top, 1)
+            }
+        }
+        .padding(compact ? 11 : 13)
+        .frame(width: size.width, height: size.height, alignment: .leading)
+        .background(shape.fill(tint.map { $0.opacity(0.13) } ?? K.card))
+        .overlay(shape.strokeBorder(face.alert ? K.red.opacity(0.55) : (tint.map { $0.opacity(0.32) } ?? K.border), lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            if let mark {
+                Image(systemName: mark.ok ? "checkmark" : "xmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(.black)
+                    .frame(width: 22, height: 22).background(mark.ok ? K.emerald : K.red, in: Circle())
+                    .overlay(Circle().strokeBorder(K.bg, lineWidth: 2.5))
+                    .offset(x: 6, y: -6)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(Motion.spring, value: mark)
+        .contentShape(shape)
+    }
+
+    @ViewBuilder
+    private func iconView(compact: Bool) -> some View {
+        switch icon {
+        case .app:
+            if let image {
+                Image(uiImage: image).resizable().interpolation(.high).frame(width: compact ? 30 : 34, height: compact ? 30 : 34)
+                    .padding(-3)
+            } else {
+                Image(systemName: "app.fill").font(.system(size: compact ? 18 : 20)).foregroundStyle(K.fg).frame(height: 26)
+            }
+        case .emoji(let emoji):
+            Text(emoji).font(.system(size: compact ? 20 : 22)).frame(height: 26)
+        case .symbol(let name):
+            Image(systemName: face.symbol ?? name).font(.system(size: compact ? 18 : 20, weight: .semibold))
+                .foregroundStyle((face.alert ? K.red : tint) ?? K.fg).frame(height: 26)
+                .contentTransition(.symbolEffect(.replace))
+        }
+    }
+}

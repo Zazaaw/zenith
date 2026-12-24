@@ -15,6 +15,14 @@ import UIKit
 @MainActor
 enum PocketShots {
     static let isOn = ProcessInfo.processInfo.arguments.contains("-PocketShots")
+    /// `-PocketShotsOnly deck`: just that tab (and Deck's side view), for a quick look.
+    static let only: String? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-PocketShotsOnly"), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }()
+    /// Asks Deck's page to show (true) or close (false) its side view.
+    static let deckSide = Notification.Name("PocketShotsDeckSide")
 
     private static var started = false
 
@@ -94,14 +102,39 @@ enum PocketShots {
         let tabs: [(PocketModel.Tab, String)] = [
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
+            (.module(.deck), "deck"),
         ]
-        for (tab, name) in tabs {
+        for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
             await wait(tab == .home ? 1.5 : 2.2)
             await snapPage(name)
         }
+        if only == nil || only == "deck" {
+            model.tab = .module(.deck)
+            await wait(1.5)
+            // A harmless key, pressed and pressed back: keep-awake on, then off.
+            if only == "deck", let awake = model.deck?.keys.first(where: { $0.action == .keepAwake }) {
+                model.press(awake)
+                await wait(1.2)
+                snap("deck-pressed")
+                await wait(2)
+                snap("deck-awake-on")
+                model.press(awake)
+                await wait(3)
+                snap("deck-awake-off")
+            }
+            NotificationCenter.default.post(name: deckSide, object: true)
+            await wait(3)
+            snap("deck-side")
+            NotificationCenter.default.post(name: deckSide, object: false)
+            await wait(2)
+        }
         model.tab = .home
         await wait(1)
+        guard only == nil else {
+            try? "done".write(to: dir.appendingPathComponent("DONE"), atomically: true, encoding: .utf8)
+            return
+        }
 
         model.showingSettings = true
         await wait(1.6)
