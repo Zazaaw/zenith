@@ -90,6 +90,8 @@ final class PocketModel {
     @ObservationIgnored private var fetchingDeck: String?
     /// A pressed key's answer, shown on it for a moment: ✓ or ✗, by key id.
     private(set) var deckMarks: [String: DeckMark] = [:]
+    /// A soundboard folder is open here, so the Mac has its sounds on the microphone.
+    @ObservationIgnored var soundboardOpen = false
     private(set) var phone: PocketDeviceReport.Device?
     /// The paired Apple Watch's battery, as the Watch app last sent it.
     private(set) var watch: PocketDeviceReport.Device? = WatchBridge.storedWatch()
@@ -538,7 +540,7 @@ final class PocketModel {
         guard let command = pending.removeValue(forKey: result.commandID) else { return }
         let line = PocketPresentation.resultLine(result, for: command)
         switch command {
-        case .refresh, .remote:
+        case .refresh, .remote, .soundboard:
             // A Remote button through the relay says nothing when it worked.
             if !result.ok { show(line, ok: false) }
         case .answer(let questionID, _):

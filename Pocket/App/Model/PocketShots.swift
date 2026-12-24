@@ -23,6 +23,8 @@ enum PocketShots {
     }()
     /// Asks Deck's page to show (true) or close (false) its side view.
     static let deckSide = Notification.Name("PocketShotsDeckSide")
+    /// Asks Deck's page to open the folder with this id (nil: back to the top).
+    static let deckFolder = Notification.Name("PocketShotsDeckFolder")
 
     private static var started = false
 
@@ -122,6 +124,19 @@ enum PocketShots {
                 model.press(awake)
                 await wait(3)
                 snap("deck-awake-off")
+            }
+            if only == "deck", let board = model.deck?.keys.first(where: { model.deck?.isSoundboard($0.id) == true }) {
+                NotificationCenter.default.post(name: deckFolder, object: board.id)
+                await wait(4)
+                snap("deck-soundboard")
+                if let hihuu = model.deck?.folder(board.id)?.first(where: { $0.title == "HiHuu" }) {
+                    model.press(hihuu)
+                    await wait(0.6)
+                    snap("deck-soundboard-playing")
+                }
+                await wait(3)
+                NotificationCenter.default.post(name: deckFolder, object: nil)
+                await wait(3)
             }
             NotificationCenter.default.post(name: deckSide, object: true)
             await wait(3)

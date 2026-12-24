@@ -29,6 +29,15 @@ extension PocketModel {
         }
     }
 
+    /// A soundboard folder opened or left here: the Mac puts its sounds on
+    /// the microphone (BlackHole) while it's open. Said once per change.
+    func setSoundboard(_ open: Bool) {
+        guard open != soundboardOpen, !PocketDemo.isOn else { return }
+        soundboardOpen = open
+        if open, !deckOn { return }
+        send(.soundboard(open: open))
+    }
+
     /// An app's icon from the deck, decoded once.
     func deckIcon(_ bundleID: String) -> UIImage? {
         guard let data = deck?.icons[bundleID] else { return nil }

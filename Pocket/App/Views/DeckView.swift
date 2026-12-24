@@ -29,10 +29,17 @@ struct DeckView: View {
                 bar(deck)
                     .padding(.horizontal, 20).padding(.top, 22)
                     .blurFade(index: 1)
-                DeckPages(keys: keys(deck), inFolder: folder != nil, layout: .upright, page: $page, now: now,
-                          keySize: uprightKey, spacing: 10, open: open, back: back)
-                    .padding(.top, 12)
-                    .blurFade(index: 2)
+                if isSoundboard(deck) {
+                    SoundboardLine(state: model.state?.soundboard)
+                        .padding(.horizontal, 20).padding(.top, 10)
+                }
+                TimelineView(.periodic(from: .now, by: model.state?.soundboard?.playing.isEmpty == false ? 0.25 : 1)) { context in
+                    DeckPages(keys: keys(deck), inFolder: folder != nil, layout: isSoundboard(deck) ? .pads : .upright,
+                              page: $page, now: context.date, keySize: isSoundboard(deck) ? padKey : uprightKey,
+                              spacing: isSoundboard(deck) ? 8 : 10, open: open, back: back)
+                }
+                .padding(.top, 12)
+                .blurFade(index: 2)
             } else if model.deckOn {
                 VStack(spacing: 10) {
                     Skeleton(height: 220, radius: 20)
@@ -47,9 +54,27 @@ struct DeckView: View {
         .onChange(of: model.deckHash) { _, _ in
             if let folder, model.deck?.folder(folder) == nil { self.folder = nil; page = 0 }
         }
+        .onChange(of: folder) { _, _ in syncSoundboard() }
+        .onAppear { syncSoundboard() }
+        .onDisappear { model.setSoundboard(false) }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PocketShots.deckSide)) { side = ($0.object as? Bool) ?? false }
+        .onReceive(NotificationCenter.default.publisher(for: PocketShots.deckFolder)) { folder = $0.object as? String; page = 0 }
         #endif
+    }
+
+    private func isSoundboard(_ deck: PocketDeck) -> Bool {
+        folder.map(deck.isSoundboard) ?? false
+    }
+
+    /// The Mac's microphone follows the folder: a soundboard open here is on it.
+    private func syncSoundboard() {
+        model.setSoundboard(model.deck.map(isSoundboard) ?? false)
+    }
+
+    private var padKey: CGSize {
+        let side = max(64, (width - 40 - 24) / 4)
+        return CGSize(width: side, height: (side * 0.8).rounded())
     }
 
     private var uprightKey: CGSize {
@@ -119,7 +144,7 @@ struct DeckSideView: View {
             let usableWidth = geometry.size.width - 32
             let usableHeight = geometry.size.height - top - 22
             let key = CGSize(width: (usableWidth - spacing * 4) / 5, height: (usableHeight - spacing * 2) / 3)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(.periodic(from: .now, by: model.state?.soundboard?.playing.isEmpty == false ? 0.25 : 1)) { context in
                 VStack(spacing: 0) {
                     header
                         .frame(height: top)
@@ -131,7 +156,10 @@ struct DeckSideView: View {
         }
         .background(K.bg.ignoresSafeArea())
         .remoteFullScreen(.landscape)
-        .onChange(of: folder) { _, _ in page = 0 }
+        .onChange(of: folder) { _, _ in
+            page = 0
+            model.setSoundboard(isSoundboard)
+        }
     }
 
     private var keys: [PocketDeckKey] {
@@ -140,11 +168,19 @@ struct DeckSideView: View {
         return deck.folder(folder) ?? []
     }
 
+    private var isSoundboard: Bool {
+        guard let folder, let deck = model.deck else { return false }
+        return deck.isSoundboard(folder)
+    }
+
     private var header: some View {
         let pages = PocketDeckPaging.pages(keys, layout: .side, inFolder: folder != nil).count
         return HStack(spacing: 12) {
             Text(title.uppercased()).font(K.sans(11, bold: true)).tracking(1.2).foregroundStyle(K.faint)
             if model.state?.locked == true { Status(badge: PocketBadge("locked", .attention)) }
+            if isSoundboard, let board = model.state?.soundboard {
+                Status(badge: board.onMic ? PocketBadge("on the mic", .good) : PocketBadge("Mac only", .attention))
+            }
             Spacer()
             if pages > 1 {
                 DeckDots(count: pages, current: page ?? 0)
@@ -258,6 +294,31 @@ struct DeckPages: View {
     }
 }
 
+/// Under a soundboard's bar: whether its sounds go into calls.
+struct SoundboardLine: View {
+    let state: PocketSoundboardState?
+
+    var body: some View {
+        let onMic = state?.onMic == true
+        HStack(spacing: 8) {
+            Image(systemName: onMic ? "mic.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(onMic ? K.emerald : K.amber)
+            Text(line).font(K.mono(11)).foregroundStyle(K.muted).lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background((onMic ? K.emerald : K.amber).opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .animation(Motion.spring, value: onMic)
+    }
+
+    private var line: String {
+        guard let state else { return "putting the sounds on your Mac's microphone…" }
+        if state.onMic { return "on the mic · " + (state.micName.map { "BlackHole + \($0)" } ?? "BlackHole") }
+        return state.problem ?? "on your Mac's speakers"
+    }
+}
+
 struct DeckDots: View {
     let count: Int
     let current: Int
@@ -311,9 +372,10 @@ struct DeckKeyView: View {
         let shape = RoundedRectangle(cornerRadius: min(22, size.width * 0.2), style: .continuous)
         let accent = face.alert ? K.red : tint
         let compact = size.height < 92
+        let tiny = size.height < 76
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                iconView(compact: compact)
+                if !tiny { iconView(compact: compact) }
                 Spacer(minLength: 0)
                 if face.alert {
                     Circle().fill(K.red).frame(width: 7, height: 7).shadow(color: K.red.opacity(0.8), radius: 4).padding(.top, 2)
@@ -341,14 +403,15 @@ struct DeckKeyView: View {
                 .padding(.bottom, 6)
             }
             if !face.title.isEmpty {
-                Text(face.title).font(K.sans(compact ? 12.5 : 13.5, bold: true)).foregroundStyle(K.fg).lineLimit(1)
+                Text(face.title).font(K.sans(tiny ? 11.5 : compact ? 12.5 : 13.5, bold: true)).foregroundStyle(K.fg)
+                    .lineLimit(tiny ? 2 : 1)
                     .minimumScaleFactor(0.8)
             }
-            if let detail = face.detail {
+            if let detail = face.detail, !tiny {
                 Text(detail).font(K.mono(10)).foregroundStyle(accent ?? K.faint).lineLimit(1).padding(.top, 1)
             }
         }
-        .padding(compact ? 11 : 13)
+        .padding(tiny ? 9 : compact ? 11 : 13)
         .frame(width: size.width, height: size.height, alignment: .leading)
         .background(shape.fill(tint.map { $0.opacity(0.13) } ?? K.card))
         .overlay(shape.strokeBorder(face.alert ? K.red.opacity(0.55) : (tint.map { $0.opacity(0.32) } ?? K.border), lineWidth: 1))
