@@ -25,6 +25,9 @@ struct PocketApp: App {
                 if splashDone {
                     RootView()
                         .transition(.opacity)
+                        #if DEBUG
+                        .task { await PocketShots.run(model) }
+                        #endif
                 } else {
                     SplashView {
                         withAnimation(.easeOut(duration: 0.5)) { splashDone = true }
