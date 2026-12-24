@@ -3,16 +3,16 @@
 
 import CoreGraphics
 import Foundation
+import simd
 
-/// Zenith fork: Pocket Camera's framing guide. A box on the viewfinder where
-/// the best picture is, the viewfinder's own shape: from the subject the
-/// phone finds (by thirds), or from GPT. The box rides on the subject, so it
-/// follows the scene as the phone moves; lining it up with the viewfinder
-/// is taking that picture.
+/// Zenith fork: Pocket Camera's framing guide. After ✦, GPT's best picture
+/// inside the view is a box on the viewfinder, the viewfinder's own shape,
+/// pinned to the scene: it holds the direction it was found in, so it stays
+/// on the same spot as the phone turns and zooms. Lining it up with the
+/// viewfinder is taking that picture.
 ///
 /// Rects are normalized with the origin top left. "View" space is what the
-/// viewfinder shows (the frame's centred crop to the chosen shape); inside
-/// it, distances are measured in view heights so shapes stay true.
+/// viewfinder shows (the frame's centred crop to the chosen shape).
 public enum PocketFraming {
     // MARK: Spaces
 
@@ -30,66 +30,12 @@ public enum PocketFraming {
                       width: size.width, height: size.height)
     }
 
-    /// A rect normalized to the whole frame, normalized to the view instead.
-    public static func toView(_ rect: CGRect, frame: CGSize, aspect: CGFloat) -> CGRect {
-        let view = visible(frame: frame, aspect: aspect)
-        guard view.width > 0, view.height > 0 else { return rect }
-        let pixels = CGRect(x: rect.minX * frame.width, y: rect.minY * frame.height,
-                            width: rect.width * frame.width, height: rect.height * frame.height)
-        return CGRect(x: (pixels.minX - view.minX) / view.width, y: (pixels.minY - view.minY) / view.height,
-                      width: pixels.width / view.width, height: pixels.height / view.height)
-    }
-
-    /// Vision's rects start bottom left; these start top left.
-    public static func flipped(_ rect: CGRect) -> CGRect {
-        CGRect(x: rect.minX, y: 1 - rect.maxY, width: rect.width, height: rect.height)
-    }
-
     private static func units(_ rect: CGRect, _ aspect: CGFloat) -> CGRect {
         CGRect(x: rect.minX * aspect, y: rect.minY, width: rect.width * aspect, height: rect.height)
     }
 
     private static func normalized(_ rect: CGRect, _ aspect: CGFloat) -> CGRect {
         CGRect(x: rect.minX / aspect, y: rect.minY, width: rect.width / aspect, height: rect.height)
-    }
-
-    // MARK: Composing
-
-    /// The smallest box may be this much of the view: closer than that is a different picture.
-    public static let tightest: CGFloat = 0.4
-
-    /// The best crop around `subject` (view space), the view's shape: the
-    /// subject at most about half the box, its centre on a third, or the
-    /// middle when it is wide or tall. Of the thirds, the box nearest the
-    /// view's middle (the least turn); with `previous`, the one nearest the
-    /// last box, so it doesn't hop sides as the phone moves.
-    public static func compose(subject: CGRect, aspect: CGFloat, previous: CGRect? = nil) -> CGRect {
-        guard aspect > 0, subject.width > 0, subject.height > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
-        let s = units(subject, aspect)
-        let height = min(1, max(tightest, s.height / 0.55, s.width / (0.6 * aspect)))
-        let width = height * aspect
-        let across: [CGFloat] = s.width > 0.45 * width ? [0.5] : [1.0 / 3, 2.0 / 3]
-        let down: [CGFloat] = s.height > 0.45 * height ? [0.5] : [1.0 / 3, 2.0 / 3]
-        func crop(_ tx: CGFloat, _ ty: CGFloat) -> CGRect {
-            let x = min(max(s.midX - tx * width, 0), aspect - width)
-            let y = min(max(s.midY - ty * height, 0), 1 - height)
-            return CGRect(x: x, y: y, width: width, height: height)
-        }
-        let candidates = across.flatMap { tx in down.map { crop(tx, $0) } }
-        let target: CGPoint
-        if let previous {
-            let last = units(previous, aspect)
-            target = CGPoint(x: last.midX, y: last.midY)
-        } else {
-            // The box nearest the middle: the least turn of the phone.
-            target = CGPoint(x: aspect / 2, y: 0.5)
-        }
-        let best = candidates.min { distance($0, target) < distance($1, target) } ?? crop(0.5, 0.5)
-        return normalized(best, aspect)
-    }
-
-    private static func distance(_ rect: CGRect, _ point: CGPoint) -> CGFloat {
-        hypot(rect.midX - point.x, rect.midY - point.y)
     }
 
     /// A box made the view's shape around its centre and no bigger than the view.
@@ -104,31 +50,66 @@ public enum PocketFraming {
         return normalized(CGRect(x: x, y: y, width: width, height: height), aspect)
     }
 
-    // MARK: Riding on the subject
+    // MARK: Pinned to the scene
 
-    /// A box relative to the subject: its centre's offset and its height,
-    /// both in subject heights.
-    public struct Anchor: Codable, Hashable, Sendable {
-        public var dx: Double
-        public var dy: Double
-        public var scale: Double
+    /// The camera as a frame was taken: how wide it sees and how far it is zoomed.
+    public struct Lens: Equatable, Sendable {
+        /// Across the frame's long side at zoom factor 1, in degrees.
+        public var fieldOfView: Double
+        /// The device's zoom factor.
+        public var zoom: Double
+        /// The upright frame, in pixels.
+        public var frame: CGSize
+        /// The front camera, which looks out of the screen (its picture mirrored).
+        public var front: Bool
+
+        public init(fieldOfView: Double, zoom: Double, frame: CGSize, front: Bool) {
+            self.fieldOfView = fieldOfView; self.zoom = zoom; self.frame = frame; self.front = front
+        }
+
+        /// The focal length in the frame's pixels.
+        var focal: Double {
+            let half = tan(fieldOfView * .pi / 360) / max(zoom, 0.01)
+            return Double(max(frame.width, frame.height)) / 2 / max(half, 1e-6)
+        }
+
+        /// Which way the camera looks along the device's z (out of the screen).
+        var forward: Double { front ? 1 : -1 }
     }
 
-    public static func anchor(_ box: CGRect, to subject: CGRect, aspect: CGFloat) -> Anchor? {
-        let b = units(box, aspect), s = units(subject, aspect)
-        guard s.height > 0.01 else { return nil }
-        return Anchor(dx: Double((b.midX - s.midX) / s.height), dy: Double((b.midY - s.midY) / s.height),
-                      scale: Double(b.height / s.height))
+    /// A box held to the world: the direction of its centre, and its size as
+    /// an angle (half its height over the focal length).
+    public struct Pin: Equatable, Sendable {
+        public var direction: SIMD3<Double>
+        public var spread: Double
     }
 
-    /// The anchored box on where the subject is now. It may run past the
-    /// view's edge: that is where the phone should turn.
-    public static func place(_ anchor: Anchor, on subject: CGRect, aspect: CGFloat) -> CGRect {
-        let s = units(subject, aspect)
-        let height = min(1, CGFloat(anchor.scale) * s.height)
-        let width = height * aspect
-        let centre = CGPoint(x: s.midX + CGFloat(anchor.dx) * s.height, y: s.midY + CGFloat(anchor.dy) * s.height)
-        return normalized(CGRect(x: centre.x - width / 2, y: centre.y - height / 2, width: width, height: height), aspect)
+    /// Pins a box of the view (view-shaped) seen through `lens` while the
+    /// phone was turned `attitude` (device to world).
+    public static func pin(_ box: CGRect, aspect: CGFloat, lens: Lens, attitude: simd_double3x3) -> Pin? {
+        let view = visible(frame: lens.frame, aspect: aspect)
+        let focal = lens.focal
+        guard view.width > 0, focal.isFinite, focal > 0 else { return nil }
+        // Device axes: x to the right of the screen, y up it; the picture's y runs down.
+        let x = Double((box.midX - 0.5) * view.width), y = Double((box.midY - 0.5) * view.height)
+        let ray = simd_normalize(SIMD3(x, -y, lens.forward * focal))
+        return Pin(direction: attitude * ray, spread: Double(box.height * view.height) / 2 / focal)
+    }
+
+    /// Where a pinned box is in the view now; it may lie past the view's edge
+    /// (that is where to turn). Nil when it is behind or off to the side.
+    public static func place(_ pin: Pin, aspect: CGFloat, lens: Lens, attitude: simd_double3x3) -> CGRect? {
+        let view = visible(frame: lens.frame, aspect: aspect)
+        let focal = lens.focal
+        guard view.width > 0, focal.isFinite, focal > 0 else { return nil }
+        let ray = attitude.transpose * pin.direction
+        let depth = ray.z * lens.forward
+        guard depth > 0.2 else { return nil }
+        let x = ray.x / depth * focal, y = -ray.y / depth * focal
+        let size = CGFloat(2 * pin.spread * focal) / view.height
+        let midX = 0.5 + CGFloat(x) / view.width, midY = 0.5 + CGFloat(y) / view.height
+        // View-shaped: as much of the view's width as of its height.
+        return CGRect(x: midX - size / 2, y: midY - size / 2, width: size, height: size)
     }
 
     // MARK: Lining up
@@ -136,28 +117,22 @@ public enum PocketFraming {
     public struct Guide: Equatable, Sendable {
         /// From the view's centre to the box's, in view fractions.
         public var offset: CGVector
-        /// How far to zoom for the box to fill the view.
+        /// How far to zoom for the box to fill the view (below 1: zoom out).
         public var zoom: Double
         /// The box's centre is on the view's.
         public var centred: Bool
-        /// The box nearly fills the view.
+        /// The box nearly fills the view, no more and no less.
         public var fills: Bool
         public var lined: Bool { centred && fills }
+        /// Far enough off to stop being lined up: a wider band, so it doesn't flicker.
+        public var drifted: Bool { hypot(offset.dx, offset.dy) > 0.09 || zoom > 1.25 || zoom < 0.8 }
     }
 
     public static func guide(_ box: CGRect) -> Guide {
         let offset = CGVector(dx: box.midX - 0.5, dy: box.midY - 0.5)
         let zoom = 1 / Double(max(box.width, box.height, 0.01))
-        return Guide(offset: offset, zoom: zoom, centred: hypot(offset.dx, offset.dy) < 0.05, fills: zoom < 1.12)
-    }
-
-    /// Eases a box towards the newest, so the subject finder's jitter doesn't
-    /// shake it; a big jump (a new subject) goes straight there.
-    public static func eased(_ old: CGRect?, towards new: CGRect, amount: CGFloat = 0.3) -> CGRect {
-        guard let old, hypot(old.midX - new.midX, old.midY - new.midY) < 0.3 else { return new }
-        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * amount }
-        return CGRect(x: mix(old.minX, new.minX), y: mix(old.minY, new.minY),
-                      width: mix(old.width, new.width), height: mix(old.height, new.height))
+        return Guide(offset: offset, zoom: zoom, centred: hypot(offset.dx, offset.dy) < 0.05,
+                     fills: zoom < 1.12 && zoom > 0.9)
     }
 }
 

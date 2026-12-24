@@ -11,7 +11,7 @@ import Foundation
 /// One question about a picture.
 public struct PocketAsk: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable {
-        /// The live frame: how to shoot it, which look, how bright.
+        /// The live frame: the best picture in it, which look, how bright.
         case shot
         /// A shot in the gallery: a name for the file and a line about it.
         case caption
@@ -22,6 +22,7 @@ public struct PocketAsk: Codable, Hashable, Sendable {
     /// The camera's looks by name, so a suggestion picks one it has.
     public var looks: [String]
     /// `.shot`: the viewfinder's shape (width / height); the JPEG is exactly what it shows.
+    /// The answer's box is the view's shape already, so the Mac needn't read it.
     public var aspect: Double?
 
     public init(kind: Kind, jpeg: Data, looks: [String] = [], aspect: Double? = nil) {
@@ -30,14 +31,19 @@ public struct PocketAsk: Codable, Hashable, Sendable {
 
     /// The picture stays under this: it rides inside a sealed relay message.
     public static let maxBytes = 140_000
-    /// The long edge the phone scales a picture to before asking.
-    public static let pixels: CGFloat = 768
+    /// The long edge the phone scales a picture to before asking: enough for
+    /// GPT to see the details a crop turns on.
+    public static let pixels: CGFloat = 1024
 }
 
 /// What GPT said, in the fields the phone shows.
 public struct PocketAnswer: Codable, Hashable, Sendable {
     /// `.shot`: one or two sentences on composition and light (older Macs).
     public var tip: String?
+    /// `.shot`: what the picture is of, in a few words ("crescent moon").
+    public var subject: String?
+    /// `.shot`: one short instruction ("Isolate the moon above the horizon.").
+    public var line: String?
     /// `.shot`: the best picture inside the view, normalized from the top left.
     public var crop: PocketBox?
     /// `.shot`: one of the asked looks, by name as the phone sent it.
@@ -49,14 +55,15 @@ public struct PocketAnswer: Codable, Hashable, Sendable {
     /// `.caption`: one sentence about the photo.
     public var caption: String?
 
-    public init(tip: String? = nil, crop: PocketBox? = nil, look: String? = nil, exposure: Double? = nil,
-                title: String? = nil, caption: String? = nil) {
-        self.tip = tip; self.crop = crop; self.look = look; self.exposure = exposure
-        self.title = title; self.caption = caption
+    public init(tip: String? = nil, subject: String? = nil, line: String? = nil, crop: PocketBox? = nil,
+                look: String? = nil, exposure: Double? = nil, title: String? = nil, caption: String? = nil) {
+        self.tip = tip; self.subject = subject; self.line = line; self.crop = crop
+        self.look = look; self.exposure = exposure; self.title = title; self.caption = caption
     }
 
     public var isEmpty: Bool {
-        tip == nil && crop == nil && look == nil && exposure == nil && title == nil && caption == nil
+        tip == nil && subject == nil && line == nil && crop == nil && look == nil && exposure == nil
+            && title == nil && caption == nil
     }
 }
 
@@ -64,22 +71,35 @@ public struct PocketAnswer: Codable, Hashable, Sendable {
 
 public enum PocketAskFormat {
     /// The instructions for one kind, answering in `language` (an English
-    /// name such as "Indonesian").
+    /// name such as "Indonesian"). `.shot` with `grid`: a second picture,
+    /// the same with a numbered grid, to read the frame's edges off.
     public static func instructions(_ kind: PocketAsk.Kind, looks: [String], language: String,
-                                    aspect: Double? = nil) -> String {
+                                    grid: Bool = false) -> String {
         switch kind {
         case .shot:
             let names = looks.isEmpty ? "(none)" : looks.map { "\"\($0)\"" }.joined(separator: ", ")
-            let shape = aspect.map { String(format: "%.3f", $0) } ?? "the image's"
+            let pictures = grid
+                ? "The first image is exactly what an iPhone camera's viewfinder shows now. The second is the same picture " +
+                  "with a grid: a line every 10 percent, numbered from 0 at the top left to 100 along the top and the left."
+                : "The image is exactly what an iPhone camera's viewfinder shows now."
             return """
-            You compose photographs. The image is exactly what an iPhone camera's viewfinder shows now, before the shot. \
-            Reply with JSON only, no prose: {"crop": [x, y, width, height], "look": string, "exposure": number}.
-            crop: the best picture inside this view, as fractions of the image from its top left corner (0 to 1). \
-            The same shape as the image (width / height of the crop in pixels = \(shape)); width and height from 0.4 to 1. \
-            Use the rule of thirds, headroom and lead room, clean edges, and leave out distractions at the borders. \
-            Use [0, 0, 1, 1] when the whole view is already the best picture.
+            You are a photographer framing a shot. \(pictures)
+            Find the single strongest photograph inside this view, then reply with JSON only, keys in this order:
+            {"think": string, "subject": string, "line": string, \
+            "frame": {"left": number, "top": number, "right": number, "bottom": number}, "look": string, "exposure": number}
+            think: two short sentences for yourself: what the strongest subject is, and where it should sit in the picture.
+            subject: that subject in two to four lowercase words, like "crescent moon" or "red bicycle".
+            line: one instruction to the photographer, at most ten words, like "Isolate the crescent moon above the horizon."
+            frame: the edges of that picture in percent of the image, 0 to 100\(grid ? ", read off the grid" : ""). \
+            It must keep the view's shape, so right minus left equals bottom minus top, between 35 and 100. \
+            Use 0, 0, 100, 100 when the whole view is already the best picture.
+            Compose it with care: one clear subject; on a third line or where two cross, or dead centre when the scene \
+            is symmetrical; a horizon on the upper or lower third, never through the middle; room on the side a subject \
+            faces or moves toward; heads, hands and feet whole, never cut at a joint; busy or bright distractions cut off \
+            at the edges. A tighter picture that says one thing beats a wide one that says nothing.
             look: exactly one name from this list, the one that suits the scene: \(names). Empty string if the list is empty.
             exposure: exposure compensation in stops from -2 to 2, 0 when the exposure is fine.
+            Write subject and line in \(language).
             """
         case .caption:
             return """
@@ -109,7 +129,9 @@ public enum PocketAskFormat {
         switch kind {
         case .shot:
             answer.tip = text("tip", limit: 280)
-            answer.crop = box(object["crop"])
+            answer.subject = text("subject", limit: 40)
+            answer.line = text("line", limit: 120)
+            answer.crop = edges(object["frame"]) ?? box(object["crop"])
             answer.look = text("look", limit: 80).flatMap { match($0, in: looks) }
             if let number = (object["exposure"] as? NSNumber)?.doubleValue ?? (object["exposure"] as? String).flatMap(Double.init),
                number.isFinite {
@@ -141,6 +163,30 @@ public enum PocketAskFormat {
         let width = min(max(numbers[2], 0), 1 - x), height = min(max(numbers[3], 0), 1 - y)
         guard width >= 0.1, height >= 0.1 else { return nil }
         return PocketBox(CGRect(x: x, y: y, width: width, height: height))
+    }
+
+    /// `{"left", "top", "right", "bottom"}` (or four numbers in that order)
+    /// in percent, or in fractions when all four are 1 or less; kept inside
+    /// the image, nil when it isn't four numbers or is tiny.
+    static func edges(_ value: Any?) -> PocketBox? {
+        func number(_ any: Any?) -> Double? {
+            (any as? NSNumber)?.doubleValue ?? (any as? String).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        }
+        var numbers: [Double]
+        if let object = value as? [String: Any] {
+            numbers = ["left", "top", "right", "bottom"].compactMap { number(object[$0]) }
+        } else if let list = value as? [Any] {
+            numbers = list.compactMap(number)
+        } else {
+            return nil
+        }
+        guard numbers.count == 4, numbers.allSatisfy(\.isFinite) else { return nil }
+        if numbers.contains(where: { $0 > 1 }) { numbers = numbers.map { $0 / 100 } }
+        let clamped = numbers.map { min(max($0, 0), 1) }
+        let left = min(clamped[0], clamped[2]), right = max(clamped[0], clamped[2])
+        let top = min(clamped[1], clamped[3]), bottom = max(clamped[1], clamped[3])
+        guard right - left >= 0.1, bottom - top >= 0.1 else { return nil }
+        return PocketBox(CGRect(x: left, y: top, width: right - left, height: bottom - top))
     }
 
     /// A look's name as the phone has it: exact first, then ignoring case

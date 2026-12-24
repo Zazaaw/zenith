@@ -48,11 +48,28 @@ struct PocketAskTests {
         #expect(PocketAskFormat.fileName(String(repeating: "a", count: 90)).count == 60)
     }
 
-    @Test func instructionsNameTheLooksShapeAndLanguage() {
-        let shot = PocketAskFormat.instructions(.shot, looks: looks, language: "Indonesian", aspect: 0.75)
+    @Test func instructionsNameTheLooksGridAndLanguage() {
+        let shot = PocketAskFormat.instructions(.shot, looks: looks, language: "Indonesian", grid: true)
         #expect(shot.contains("\"Velvia\""))
-        #expect(shot.contains("0.750"))
+        #expect(shot.contains("second is the same picture") && shot.contains("read off the grid"))
+        #expect(shot.contains("Write subject and line in Indonesian"))
+        #expect(!PocketAskFormat.instructions(.shot, looks: [], language: "English").contains("grid"))
         #expect(PocketAskFormat.instructions(.caption, looks: [], language: "Indonesian").contains("Indonesian"))
+    }
+
+    @Test func readsTheSubjectLineAndFrame() {
+        let reply = #"{"think": "The moon is the picture.", "subject": "crescent moon", "line": "Isolate the moon above the horizon.", "frame": {"left": 55, "top": 20, "right": 85, "bottom": 50}, "look": "Velvia", "exposure": -0.3}"#
+        let answer = PocketAskFormat.parse(reply, kind: .shot, looks: looks)
+        #expect(answer?.subject == "crescent moon")
+        #expect(answer?.line == "Isolate the moon above the horizon.")
+        let crop = try? #require(answer?.crop?.rect)
+        #expect(crop.map { abs($0.minX - 0.55) < 1e-9 && abs($0.minY - 0.2) < 1e-9 && abs($0.width - 0.3) < 1e-9 } == true)
+        // Edges the wrong way round, in fractions, past the image.
+        let odd = PocketAskFormat.parse(#"{"frame": [0.9, 0.1, 0.3, 1.0]}"#, kind: .shot, looks: [])
+        #expect(odd?.crop.map { abs($0.x - 0.3) < 1e-9 && abs($0.width - 0.6) < 1e-9 } == true)
+        let past = PocketAskFormat.parse(#"{"frame": {"left": "-10", "top": 0, "right": 120, "bottom": 100}}"#, kind: .shot, looks: [])
+        #expect(past?.crop == PocketBox(CGRect(x: 0, y: 0, width: 1, height: 1)))
+        #expect(PocketAskFormat.parse(#"{"frame": [50, 50, 52, 90]}"#, kind: .shot, looks: []) == nil)
     }
 
     @Test func readsTheCrop() {
