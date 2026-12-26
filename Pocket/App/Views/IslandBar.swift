@@ -269,26 +269,53 @@ private struct AttentionDot: View {
     }
 }
 
-/// Deny and Allow, and what the Mac said back. Zenith can't answer Claude
-/// Code from the phone yet; the buttons ask anyway, so the reply (and a
-/// future Zenith that can) is the one to say so.
+/// Deny and Allow, and what the Mac said back. Only a question Zenith marks
+/// answerable gets the buttons (the Mac's own dialog stays open meanwhile);
+/// otherwise the line says where to answer it. Allow asks for Face ID first:
+/// it lets Claude Code act on the Mac.
 struct AnswerButtons: View {
     @Environment(PocketModel.self) private var model
     let question: PocketMacState.AgentQuestion
     var compact = false
+    var now = Date()
+
+    @State private var checking = false
 
     var body: some View {
-        let busy = model.answering.contains(question.id)
+        let busy = model.answering.contains(question.id) || checking
+        let blocker = PocketPresentation.answerBlocker(question, reachable: model.canControl(now: now), now: now)
+        let said = model.answers[question.id]
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                PillButton(title: "Deny", compact: compact) { model.answer(question, allow: false) }
-                PillButton(title: "Allow", primary: true, compact: compact) { model.answer(question, allow: true) }
+            if blocker == nil || said != nil {
+                HStack(spacing: 8) {
+                    PillButton(title: "Deny", compact: compact) { model.answer(question, allow: false) }
+                    PillButton(title: "Allow", primary: true, compact: compact) { allow() }
+                }
+                .disabled(busy || blocker != nil)
             }
-            .disabled(busy || !model.canControl())
-            Text(model.answers[question.id] ?? (busy ? "Asking your Mac…" : "Answering from Pocket isn't ready in Zenith yet."))
+            Text(said ?? (busy ? "Asking your Mac…" : blocker ?? waits))
                 .font(K.mono(11)).foregroundStyle(K.faint).fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
-                .animation(Motion.quick, value: model.answers[question.id])
+                .animation(Motion.quick, value: said)
+        }
+    }
+
+    /// "Your Mac's dialog is open too · waits until 14:32".
+    private var waits: String {
+        guard let deadline = question.answerDeadline else { return "Your Mac's dialog is open too." }
+        return "Your Mac's dialog is open too · waits until " + deadline.formatted(date: .omitted, time: .shortened)
+    }
+
+    private func allow() {
+        checking = true
+        Task {
+            let outcome = await OwnerCheck.confirm(reason: "Let Claude Code go ahead on your Mac")
+            checking = false
+            switch outcome {
+            case .passed: model.answer(question, allow: true)
+            case .cancelled: break
+            case .unavailable(let why): model.show(why, ok: false)
+            }
         }
     }
 }

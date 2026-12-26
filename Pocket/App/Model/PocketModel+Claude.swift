@@ -30,6 +30,31 @@ extension PocketModel {
         return send(.claudeReply(sessionID: session.id, text: trimmed))
     }
 
+    /// Asks the Mac to stop this session's turn: it ends at Claude's next
+    /// tool (a question it asks now is denied at once).
+    @discardableResult
+    func stopClaude(_ session: PocketClaude.Session) -> Bool { send(.claudeStop(sessionID: session.id)) }
+
+    /// Kickoff: a task for Claude Code in one of the Mac's folders, started
+    /// now or queued. Checked here as on the Mac.
+    @discardableResult
+    func startClaude(_ project: PocketClaude.Project, text: String, queue: Bool) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard PocketPresentation.kickoffFits(trimmed) else {
+            show(trimmed.isEmpty ? "Write what Claude should do." : "That task is too long. Keep it under 4,000 characters.", ok: false)
+            return false
+        }
+        return send(.claudeStart(projectID: project.id, text: trimmed, queue: queue, photoSlot: nil))
+    }
+
+    /// Takes a waiting task off the queue, or stops a running one.
+    @discardableResult
+    func cancelKickoff(_ task: PocketClaude.Kickoff) -> Bool { send(.claudeCancelTask(id: task.id)) }
+
+    /// Overnight: the Mac stays awake while the queue has work.
+    @discardableResult
+    func setOvernight(_ on: Bool) -> Bool { send(.setOvernight(on)) }
+
     /// The permission questions this session asks (the Mac names them `<session>@<time>`).
     func claudeQuestions(_ session: PocketClaude.Session) -> [PocketMacState.AgentQuestion] {
         state?.questions.filter { $0.id.hasPrefix(session.id + "@") } ?? []

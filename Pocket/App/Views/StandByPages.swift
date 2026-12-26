@@ -333,10 +333,27 @@ struct StandByFocusPage: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Kickoff in a line: what it got through since last night, then what's left.
+    private func kickoffLine(_ claude: PocketClaude?) -> String? {
+        let open = (claude?.kickoffs ?? []).filter(\.isOpen).count
+        let summary = PocketPresentation.kickoffSummary(claude, since: now.addingTimeInterval(-12 * 3600))
+        let left = open == 0 ? nil : open == 1 ? "1 to go" : "\(open) to go"
+        let parts = [summary, left].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     @ViewBuilder
     private func claude(_ state: PocketMacState?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             StandByEyebrow(text: "Claude Code")
+            if let line = kickoffLine(state?.claude) {
+                HStack(spacing: 8) {
+                    Image(systemName: state?.claude?.overnight == true ? "moon.stars.fill" : "sparkles")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(K.purple)
+                    Text(line).font(K.mono(12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
             if let question = state?.questions.first {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
@@ -348,7 +365,7 @@ struct StandByFocusPage: View {
                     .foregroundStyle(K.amber)
                     Text(([question.project] + [PocketPresentation.questionDetail(question)].compactMap { $0 }).joined(separator: " · "))
                         .font(K.mono(12)).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
-                    AnswerButtons(question: question, compact: true)
+                    AnswerButtons(question: question, compact: true, now: now)
                 }
                 .padding(14)
                 .background(K.amber.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))

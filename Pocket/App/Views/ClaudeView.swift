@@ -52,9 +52,11 @@ struct ClaudeView: View {
                 switch session.state {
                 case .working:
                     if !session.steps.isEmpty { ClaudeTimeline(steps: session.steps, now: now) }
+                    if claude.canStop == true { ClaudeStopRow(session: session) }
                 case .asking:
                     ForEach(model.claudeQuestions(session)) { ClaudeQuestionCard(question: $0, now: now) }
                     if !session.steps.isEmpty { ClaudeTimeline(steps: session.steps, now: now) }
+                    if claude.canStop == true { ClaudeStopRow(session: session) }
                 case .waiting, .done:
                     if let said = session.lastMessage { ClaudeSaidCard(session: session, text: said, now: now).blurFade() }
                     ReplyComposer(session: session, away: claude.away, now: now).id(session.id)
@@ -68,6 +70,9 @@ struct ClaudeView: View {
                 }
             } else {
                 awayRow(claude)
+            }
+            if claude.projects != nil || !(claude.kickoffs ?? []).isEmpty {
+                KickoffCard(claude: claude, now: now)
             }
             cards(session, claude.usage)
         }
@@ -571,10 +576,42 @@ struct ClaudeQuestionCard: View {
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(K.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            AnswerButtons(question: question)
+            AnswerButtons(question: question, now: now)
         }
         .padding(16)
         .background(K.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(K.amber.opacity(0.28), lineWidth: 1))
+    }
+}
+
+/// Stop: ends this turn at Claude's next tool, asked once more first. The
+/// session stays open on the Mac; only the turn ends.
+struct ClaudeStopRow: View {
+    @Environment(PocketModel.self) private var model
+    let session: PocketClaude.Session
+
+    @State private var confirming = false
+
+    var body: some View {
+        Button { confirming = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "stop.circle").font(.system(size: 15, weight: .semibold))
+                Text("Stop this turn").font(K.sans(14, bold: true))
+                Spacer()
+                Text("at the next step").font(K.mono(11)).foregroundStyle(K.faint)
+            }
+            .foregroundStyle(K.fg)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(K.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(K.border, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .pressable()
+        .disabled(!model.canControl())
+        .confirmationDialog("Stop Claude in \(session.project)?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Stop", role: .destructive) { model.stopClaude(session) }
+        } message: {
+            Text("Claude finishes the step it's on, then stops and says where it left off.")
+        }
     }
 }

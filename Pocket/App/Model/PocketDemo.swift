@@ -140,11 +140,12 @@ enum PocketDemo {
     }
 
     private static func question(_ now: Date) -> PocketMacState.AgentQuestion {
-        .init(id: "q1", project: "zenith", tool: "Bash", detail: "./build.sh --install", askedAt: now.addingTimeInterval(-20))
+        .init(id: "c2@ask1", project: "zenith", tool: "Bash", detail: "./build.sh --install", askedAt: now.addingTimeInterval(-20),
+              answerable: true, answerDeadline: now.addingTimeInterval(28 * 60))
     }
 
     private static func claude(_ now: Date) -> PocketClaude {
-        PocketClaude(sessions: [
+        var claude = PocketClaude(sessions: [
             .init(id: "c1", project: "zenith-site", state: .working, turnStartedAt: now.addingTimeInterval(-4 * 60 - 12),
                   lastMessage: "Moving the Pocket scenes into the page.",
                   steps: [
@@ -164,6 +165,21 @@ enum PocketDemo {
                   filesChanged: 1, added: 9, removed: 0),
         ], usage: .init(windowPercent: 38, windowResetsAt: now.addingTimeInterval(2 * 3600 + 10 * 60), weekPercent: 22,
                         costToday: 4.8, costWeek: 21.3, tokensToday: 1_240_000))
+        claude.canStop = true
+        claude.projects = [.init(id: "-zenith", name: "zenith", lastUsed: now.addingTimeInterval(-600)),
+                           .init(id: "-zenith-site", name: "zenith-site", lastUsed: now.addingTimeInterval(-3600)),
+                           .init(id: "-p441z", name: "p441z-portfoliov2", lastUsed: now.addingTimeInterval(-86_400))]
+        claude.kickoffs = [
+            .init(id: "k1", projectID: "-zenith-site", project: "zenith-site", text: "Add the Kickoff scene to the Pocket page",
+                  state: .running, createdAt: now.addingTimeInterval(-6 * 60), startedAt: now.addingTimeInterval(-5 * 60)),
+            .init(id: "k2", projectID: "-zenith", project: "zenith", text: "Run the full test suite and fix what fails",
+                  state: .queued, createdAt: now.addingTimeInterval(-2 * 60)),
+            .init(id: "k3", projectID: "-p441z", project: "p441z-portfoliov2", text: "Update the changelog for December",
+                  state: .done, createdAt: now.addingTimeInterval(-50 * 60), startedAt: now.addingTimeInterval(-49 * 60),
+                  endedAt: now.addingTimeInterval(-41 * 60)),
+        ]
+        claude.overnight = false
+        return claude
     }
 
     static func health(_ now: Date, wobble: Double = 0) -> PocketHealth {
@@ -204,6 +220,18 @@ enum PocketDemo {
             state.questions.removeAll { $0.id == id }
             if let index = state.claude?.sessions.firstIndex(where: { $0.state == .asking }) {
                 state.claude?.sessions[index].state = .working
+            }
+        case .setOvernight(let on):
+            state.claude?.overnight = on
+        case .claudeStart(let projectID, let text, let queue, _):
+            let name = state.claude?.projects?.first { $0.id == projectID }?.name ?? "zenith"
+            state.claude?.kickoffs?.insert(.init(id: UUID().uuidString, projectID: projectID, project: name, text: text,
+                                                 state: queue ? .queued : .running, createdAt: now,
+                                                 startedAt: queue ? nil : now), at: 0)
+        case .claudeCancelTask(let id):
+            if let index = state.claude?.kickoffs?.firstIndex(where: { $0.id == id }) {
+                state.claude?.kickoffs?[index].state = .cancelled
+                state.claude?.kickoffs?[index].endedAt = now
             }
         case .deck(let id):
             switch deck.key(id)?.action {
