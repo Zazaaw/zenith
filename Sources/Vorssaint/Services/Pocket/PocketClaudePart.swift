@@ -22,6 +22,14 @@ import IOKit.pwr_mgt
 /// so a Mac asleep or unpaired never holds Claude. Unlocking the Mac turns it
 /// off: the person is back. While it is on, the Mac doesn't idle to sleep (or
 /// a reply could never arrive); the screen still sleeps and locks as usual.
+///
+/// Answering from the phone (`PocketDefaults.allowAnswers`, off by default):
+/// the file `<container>/PocketAway/answers` lets the hook hold a permission
+/// question for the phone (`<session>.<pid>.ask`) while the Mac's dialog
+/// stays open; this part shows it as an answerable question and writes the
+/// phone's Allow or Deny as `<session>.<pid>.decision`. Answered on the Mac
+/// first, the question is taken away. The same choice lets the phone stop a
+/// session (`<session>.stop`, taken by its next tool).
 /// Used on the main thread.
 final class PocketClaudePart: PocketPart {
     /// Away mode, kept across link restarts (sleep, a network change) while Zenith runs.
@@ -34,6 +42,9 @@ final class PocketClaudePart: PocketPart {
     private var context: PocketPartContext?
     private var sharing = false
     private var sharingObserver: PocketClaudeDefaultsObserver?
+    private var answersObserver: PocketClaudeDefaultsObserver?
+    /// Permission questions waiting for the phone, by session, then the hook's pid.
+    private var asks: [String: [Int32: (ask: PocketClaudeRules.Ask, at: Date)]] = [:]
     private var unlockObserver: NSObjectProtocol?
     private var sinks = Set<AnyCancellable>()
     private var usage: PocketClaude.Usage?
@@ -52,6 +63,12 @@ final class PocketClaudePart: PocketPart {
         sharingObserver = PocketClaudeDefaultsObserver(key: PocketDefaults.shareAgents) { [weak self] in
             DispatchQueue.main.async { self?.sharingChanged() }
         }
+        answersObserver = PocketClaudeDefaultsObserver(key: PocketDefaults.allowAnswers) { [weak self] in
+            DispatchQueue.main.async {
+                self?.writeAwayFlag()
+                self?.context?.changed()
+            }
+        }
         unlockObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in self?.unlocked() }
         sharingChanged()
@@ -60,6 +77,7 @@ final class PocketClaudePart: PocketPart {
     func stop() {
         end()
         sharingObserver = nil
+        answersObserver = nil
         if let unlockObserver { DistributedNotificationCenter.default().removeObserver(unlockObserver) }
         unlockObserver = nil
         context = nil
@@ -75,7 +93,31 @@ final class PocketClaudePart: PocketPart {
         for index in claude.sessions.indices where holding.contains(claude.sessions[index].id) {
             claude.sessions[index].replyDeadline = waiting[claude.sessions[index].id]?.deadline
         }
+        // A question waiting for the phone replaces the read-only one, and shows the session asking.
+        let open = liveAsks(now: now)
+        for (session, held) in open where !held.isEmpty {
+            state.questions.removeAll { $0.id.hasPrefix(session + "@") }
+            let project = claude.sessions.first { $0.id == session }?.project ?? "Claude Code"
+            for (pid, entry) in held.sorted(by: { $0.value.at < $1.value.at }) {
+                state.questions.append(PocketMacState.AgentQuestion(
+                    id: PocketClaudeRules.questionID(session: session, pid: pid), project: project, tool: entry.ask.tool,
+                    detail: entry.ask.detail, askedAt: entry.at, answerable: true, answerDeadline: entry.ask.deadline))
+            }
+            if let index = claude.sessions.firstIndex(where: { $0.id == session }) {
+                claude.sessions[index].state = .asking
+                claude.sessions[index].acceptsReply = false
+            }
+        }
+        claude.canStop = Self.answering
         state.claude = claude
+    }
+
+    /// Whether the person lets the phone answer and stop Claude Code.
+    private static var answering: Bool { UserDefaults.standard.bool(forKey: PocketDefaults.allowAnswers) }
+
+    private func liveAsks(now: Date) -> [String: [Int32: (ask: PocketClaudeRules.Ask, at: Date)]] {
+        asks.mapValues { held in held.filter { PocketClaudeRules.holds(.init(pid: $0.key, deadline: $0.value.ask.deadline),
+                                                                          now: now, alive: Self.alive) } }
     }
 
     func handle(_ command: PocketCommand, id: UUID) -> Bool {
@@ -86,6 +128,10 @@ final class PocketClaudePart: PocketPart {
             setAwayWait(minutes, id: id)
         case .claudeReply(let session, let text):
             reply(text, to: session, id: id)
+        case .answer(let question, let allow):
+            answerQuestion(question, allow: allow, id: id)
+        case .claudeStop(let session):
+            stopSession(session, id: id)
         default:
             return false
         }
@@ -120,7 +166,11 @@ final class PocketClaudePart: PocketPart {
         sinks.removeAll()
         closeAwayFolder()
         // Nothing can answer now: a holding hook lets its turn end.
-        if let url = Self.awayURL { try? FileManager.default.removeItem(at: url.appendingPathComponent("on")) }
+        if let url = Self.awayURL {
+            try? FileManager.default.removeItem(at: url.appendingPathComponent("on"))
+            try? FileManager.default.removeItem(at: url.appendingPathComponent("answers"))
+        }
+        asks = [:]
         holdAwake(false)
         messages = [:]
         readTurns = [:]
@@ -131,6 +181,7 @@ final class PocketClaudePart: PocketPart {
     // MARK: Sessions and usage
 
     private func sessionsChanged(_ sessions: [ClaudeHooksSupport.Session]) {
+        dropAnsweredAsks(sessions)
         let ids = Set(sessions.map(\.id))
         messages = messages.filter { ids.contains($0.key) }
         readTurns = readTurns.filter { ids.contains($0.key) }
@@ -192,6 +243,13 @@ final class PocketClaudePart: PocketPart {
     private func writeAwayFlag() {
         holdAwake(Self.away && sharing)
         guard let url = Self.awayURL else { return }
+        let answers = url.appendingPathComponent("answers")
+        if sharing && Self.answering {
+            let seconds = PocketClaudeRules.answersSeconds(away: Self.away, minutes: PocketClaudeRules.awayMinutes())
+            if PrivateFileStore.createDirectory(at: url) { PrivateFileStore.write(Data("\(seconds)\n".utf8), to: answers) }
+        } else {
+            try? FileManager.default.removeItem(at: answers)
+        }
         let flag = url.appendingPathComponent("on")
         if Self.away && sharing {
             // The script reads the wait, in seconds, from the flag itself.
@@ -244,8 +302,26 @@ final class PocketClaudePart: PocketPart {
         let now = Date()
         var next: [String: PocketClaudeRules.Waiting] = [:]
         var replies: [(name: String, session: String, pid: Int32)] = []
+        var decisions: [(name: String, session: String, pid: Int32)] = []
+        var nextAsks: [String: [Int32: (ask: PocketClaudeRules.Ask, at: Date)]] = [:]
+        func modified(_ file: URL) -> Date? { (try? manager.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date }
         for name in (try? manager.contentsOfDirectory(atPath: url.path)) ?? [] {
             switch PocketClaudeRules.awayFile(name) {
+            case .ask(let session, let pid):
+                let file = url.appendingPathComponent(name)
+                if let text = try? String(contentsOf: file, encoding: .utf8), let ask = PocketClaudeRules.ask(text), ask.pid == pid,
+                   PocketClaudeRules.holds(.init(pid: pid, deadline: ask.deadline), now: now, alive: Self.alive) {
+                    nextAsks[session, default: [:]][pid] = (ask, asks[session]?[pid]?.at ?? modified(file) ?? now)
+                } else if let date = modified(file), now.timeIntervalSince(date) > 5 {
+                    try? manager.removeItem(at: file)
+                }
+            case .decision(let session, let pid):
+                decisions.append((name, session, pid))
+            case .stop:
+                let file = url.appendingPathComponent(name)
+                if let date = modified(file), now.timeIntervalSince(date) > PocketClaudeRules.stopLifetime {
+                    try? manager.removeItem(at: file)
+                }
             case .waiting(let session):
                 let file = url.appendingPathComponent(name)
                 if let text = try? String(contentsOf: file, encoding: .utf8), let held = PocketClaudeRules.waiting(text),
@@ -265,13 +341,18 @@ final class PocketClaudePart: PocketPart {
         for reply in replies where next[reply.session]?.pid != reply.pid {
             try? manager.removeItem(at: url.appendingPathComponent(reply.name))
         }
-        if next != waiting {
+        for decision in decisions where nextAsks[decision.session]?[decision.pid] == nil {
+            try? manager.removeItem(at: url.appendingPathComponent(decision.name))
+        }
+        let asksChanged = nextAsks.mapValues { $0.mapValues(\.ask) } != asks.mapValues { $0.mapValues(\.ask) }
+        asks = nextAsks
+        if next != waiting || asksChanged {
             waiting = next
             context?.changed()
         }
         // A hook killed without cleaning up leaves no event behind: look again.
         expiry?.invalidate()
-        expiry = waiting.isEmpty ? nil : Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+        expiry = waiting.isEmpty && asks.isEmpty ? nil : Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
             self?.scanAway()
         }
     }
@@ -307,6 +388,78 @@ final class PocketClaudePart: PocketPart {
         }
     }
 
+    // MARK: Answering and stopping from the phone
+
+    /// A question answered on the Mac first: its hook stops waiting.
+    private func dropAnsweredAsks(_ sessions: [ClaudeHooksSupport.Session]) {
+        guard !asks.isEmpty, let folder = Self.awayURL else { return }
+        for (session, held) in asks {
+            let current = sessions.first { $0.id == session }
+            for (pid, entry) in held where PocketClaudeRules.answeredElsewhere(current, askedAt: entry.at) {
+                let name = "\(session).\(pid).ask"
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+                asks[session]?[pid] = nil
+            }
+        }
+        asks = asks.filter { !$0.value.isEmpty }
+    }
+
+    private func answerQuestion(_ questionID: String, allow: Bool, id: UUID) {
+        guard sharing else { return answer(id, false, PocketClaudeRules.sharingOff) }
+        guard Self.answering else { return answer(id, false, PocketClaudeRules.answersOff) }
+        guard let (session, pid) = PocketClaudeRules.question(id: questionID),
+              liveAsks(now: Date())[session]?[pid] != nil else {
+            return answer(id, false, PocketClaudeRules.notAsking)
+        }
+        hand(PocketClaudeRules.decisionAnswer(allow: allow), session: session, pid: pid, id: id,
+             ok: allow ? PocketClaudeRules.allowed : PocketClaudeRules.denied)
+    }
+
+    /// Writes the answer for the waiting hook and says whether it took it.
+    private func hand(_ data: Data, session: String, pid: Int32, id: UUID, ok: String) {
+        guard let folder = Self.awayURL else { return answer(id, false, PocketClaudeRules.couldNotWrite) }
+        let file = folder.appendingPathComponent(PocketClaudeRules.decisionName(session: session, pid: pid))
+        let context = self.context
+        io.async { [weak self] in
+            guard PrivateFileStore.write(data, to: file) else {
+                context?.reply(id, false, PocketClaudeRules.couldNotWrite)
+                return
+            }
+            let deadline = Date().addingTimeInterval(PocketClaudeRules.handoverWait)
+            while Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.25)
+                if !FileManager.default.fileExists(atPath: file.path) {
+                    context?.reply(id, true, ok)
+                    DispatchQueue.main.async { self?.scanAway() }
+                    return
+                }
+            }
+            try? FileManager.default.removeItem(at: file)
+            context?.reply(id, false, PocketClaudeRules.answerMissed)
+        }
+    }
+
+    private func stopSession(_ session: String, id: UUID) {
+        guard sharing else { return answer(id, false, PocketClaudeRules.sharingOff) }
+        guard Self.answering else { return answer(id, false, PocketClaudeRules.answersOff) }
+        guard ClaudeHooksSupport.isValidID(session),
+              let current = ClaudeHooksService.shared.sessions.first(where: { $0.id == session }) else {
+            return answer(id, false, PocketClaudeRules.badSession)
+        }
+        // Asking now: deny the question and end the turn there.
+        if let (pid, _) = liveAsks(now: Date())[session]?.first {
+            return hand(PocketClaudeRules.decisionAnswer(allow: false, interrupt: true), session: session, pid: pid, id: id,
+                        ok: PocketClaudeRules.stoppedAsk)
+        }
+        guard case .working = current.state else { return answer(id, false, PocketClaudeRules.notWorking) }
+        guard let folder = Self.awayURL, PrivateFileStore.createDirectory(at: folder),
+              PrivateFileStore.write(Data("\(Int(Date().timeIntervalSince1970))\n".utf8),
+                                     to: folder.appendingPathComponent(PocketClaudeRules.stopName(session: session))) else {
+            return answer(id, false, PocketClaudeRules.couldNotWrite)
+        }
+        answer(id, true, PocketClaudeRules.stopping)
+    }
+
     private func answer(_ id: UUID, _ ok: Bool, _ message: String) {
         context?.reply(id, ok, message)
     }
@@ -317,7 +470,7 @@ final class PocketClaudePart: PocketPart {
 }
 
 /// Watches one preference (key-value observing on the standard defaults).
-private final class PocketClaudeDefaultsObserver: NSObject {
+final class PocketClaudeDefaultsObserver: NSObject {
     private let key: String
     private let changed: () -> Void
 

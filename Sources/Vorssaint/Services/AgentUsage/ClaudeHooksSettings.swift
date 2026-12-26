@@ -26,13 +26,14 @@ enum ClaudeHooksSettings {
 
     /// The timeout Zenith's handler on `event` carries.
     static func timeout(for event: String) -> Int {
-        event == "Stop" ? stopTimeout : timeout
+        // Zenith fork: a permission question may wait for the phone as long.
+        event == "Stop" || event == "PermissionRequest" ? stopTimeout : timeout
     }
 
     /// The events Zenith listens to and whether each takes a matcher.
     static let events: [(name: String, matcher: Bool)] = [
         ("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true), ("PostToolUseFailure", true),
-        ("Notification", true), ("Stop", false), ("SessionEnd", true)
+        ("Notification", true), ("Stop", false), ("SessionEnd", true), ("PermissionRequest", true)
     ]
 
     static var settingsURL: URL {

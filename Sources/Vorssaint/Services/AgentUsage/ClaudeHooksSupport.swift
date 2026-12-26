@@ -24,7 +24,13 @@ import Foundation
 ///
 /// Zenith Pocket's Away mode: while `<container>/PocketAway/on` exists, the
 /// script holds a finished turn (`Stop`) for a reply from the phone, at most
-/// `awayWait` seconds; see `hookScript`.
+/// `awayWait` seconds; see `hookScript`. While `<container>/PocketAway/answers`
+/// exists (the person lets the phone answer Claude Code), a permission
+/// question (`PermissionRequest`) also waits for the phone's answer while the
+/// Mac's own dialog stays open; only then does the script keep the command's
+/// first 300 characters (or the link, or the file's name), in that folder
+/// alone, for the paired phone to read sealed. A stop asked from the phone
+/// (`<session>.stop`) ends the turn at its next tool.
 enum ClaudeHooksSupport {
     static let folderName = "Agents"
     static let scriptName = "zenith-claude-hook.sh"
@@ -36,6 +42,16 @@ enum ClaudeHooksSupport {
     static let awayWait = 86_400
     /// The wait when `<away>/on` says nothing usable (or comes from before the choice).
     static let awayDefaultWait = 600
+    /// Zenith fork: how long a permission question waits for the phone when
+    /// `<away>/answers` says nothing usable. The Mac's own dialog is open all
+    /// along, so whichever answers first wins.
+    static let askDefaultWait = 1800
+    /// Zenith fork: the most of a command or a link a question shows the phone.
+    static let askDetailLimit = 300
+    /// Zenith fork: what PreToolUse prints once the phone asked a session to
+    /// stop (`<away>/<session>.stop`): the tool doesn't run and the turn ends.
+    /// Printed inside single quotes by the script, so it holds none.
+    static let stopAnswer = #"{"continue":false,"stopReason":"Stopped from Zenith Pocket.","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"The user stopped you from their phone (Zenith Pocket). Do not run anything else. End your turn with one line saying where you stopped."}}"#
     static let maxFileSize = 4096
     /// Files read in one look; more than that were left while the app was away.
     static let maxFilesPerScan = 400
@@ -501,6 +517,15 @@ enum ClaudeHooksSupport {
     /// gone or the time up, it prints nothing and the turn ends as usual.
     /// The reply carries the waiting script's pid, so a late one is never
     /// read by a later turn.
+    ///
+    /// Zenith fork, answering from the phone: with `<away>/answers` there, a
+    /// `PermissionRequest` announces `<away>/<session>.<pid>.ask` ("pid
+    /// deadline", the tool, what it would run or touch) and looks once a
+    /// second, for as long as `answers` holds (`askDefaultWait` when unusable),
+    /// for `<session>.<pid>.decision`, Zenith's complete answer, and prints
+    /// it. Answered on the Mac first, the dialog goes on without it, and
+    /// Zenith takes the question away. A `PreToolUse` finding
+    /// `<session>.stop` prints `stopAnswer` instead of running the tool.
     static func hookScript(folder: String) -> String {
         #"""
         #!/bin/sh
@@ -513,14 +538,21 @@ enum ClaudeHooksSupport {
         # It uses no network and always exits 0. Once Zenith's folder is gone it does
         # nothing at all. Only with Zenith Pocket's Away mode on does a finished turn
         # wait (as long as Pocket asks, a day at most) for a reply sent from the paired iPhone, and
-        # print it for Claude Code; otherwise it prints nothing.
+        # print it for Claude Code. Only when you let Pocket answer Claude Code does a permission
+        # question also wait for the iPhone (the dialog stays open on the Mac), keeping what it
+        # would run in Zenith's own folder for the iPhone to read. A stop sent from the iPhone ends
+        # the turn at its next tool. Otherwise it prints nothing.
         d=\#(shellQuoted(folder))
         a=\#(shellQuoted(awayFolder(beside: folder)))
         [ -d "$d" ] || exit 0
+        umask 077
         t="$d/.$$.tmp"
         s=""
+        q=""
         [ -f "$a/on" ] && s="$a/.$$.sid"
-        ZENITH_SID="$s" /usr/bin/awk '
+        [ -f "$a/answers" ] && s="$a/.$$.sid" && q=1
+        if [ -z "$s" ]; then set -- "$a"/*.stop; [ -e "$1" ] && s="$a/.$$.sid"; fi
+        ZENITH_SID="$s" ZENITH_ASK="$q" /usr/bin/awk '
         function value(k,   re, v) {
           re = "\"" k "\"[ \t\r\n]*:[ \t\r\n]*\"([^\"\\\\]|\\\\.)*\""
           if (!match(s, re)) return ""
@@ -564,6 +596,14 @@ enum ClaudeHooksSupport {
           gsub(/[\001-\037]/, "", p)
           return substr(p, 1, 96)
         }
+        function plain(v, size) {
+          gsub(/\\[nrt]/, " ", v)
+          gsub(/\\"/, "\"", v)
+          gsub(/\\\//, "/", v)
+          gsub(/\\\\/, "\\", v)
+          gsub(/[\001-\037]/, "", v)
+          return substr(v, 1, size)
+        }
         function program(c,   w, n, i, x, skip, wrap) {
           c = substr(c, 1, 300)
           gsub(/\\[nrt]/, " ", c)
@@ -596,9 +636,25 @@ enum ClaudeHooksSupport {
           else if (e == "Notification") k = "notification"
           else if (e == "Stop") k = "stop"
           else if (e == "SessionEnd") k = "end"
+          else if (e == "PermissionRequest") k = "permission"
           else exit 1
           id = word(value("session_id"), "A-Za-z0-9_-", 64)
           if (id == "") exit 1
+          g = ENVIRON["ZENITH_SID"]
+          if (k == "permission") {
+            if (g == "" || ENVIRON["ZENITH_ASK"] == "") exit 2
+            tool = word(value("tool_name"), "A-Za-z0-9_.-", 64)
+            if (tool == "Bash") dt = plain(value("command"), \#(askDetailLimit))
+            else if (tool == "WebFetch") dt = plain(value("url"), \#(askDetailLimit))
+            else if (tool == "WebSearch") dt = plain(value("query"), \#(askDetailLimit))
+            else {
+              p = value("file_path"); if (p == "") p = value("notebook_path"); if (p == "") p = value("path")
+              dt = p != "" ? name(p) : plain(value("description"), \#(askDetailLimit))
+            }
+            print "ask " id > g; print tool > g; print dt > g; close(g)
+            exit 2
+          }
+          if (k == "pre" && g != "") { print "pre " id > g; close(g) }
           srand(); now = srand()
           o = "{\"v\":1,\"event\":\"" k "\",\"session\":\"" id "\",\"time\":" now
           f = name(value("cwd"))
@@ -620,14 +676,48 @@ enum ClaudeHooksSupport {
           if (k == "stop") {
             tp = value("transcript_path")
             if (tp ~ /^\/.*\.jsonl$/ && length(tp) <= 1024) o = o ",\"transcript\":\"" tp "\""
-            if (ENVIRON["ZENITH_SID"] != "") { print id > (ENVIRON["ZENITH_SID"]); close(ENVIRON["ZENITH_SID"]) }
+            if (g != "") { print "stop " id > g; close(g) }
           }
           print o "}"
         }' > "$t" 2>/dev/null && /bin/mv -f "$t" "$d/$$.json" 2>/dev/null || /bin/rm -f "$t" 2>/dev/null
         [ -n "$s" ] || exit 0
-        i=$(/bin/cat "$s" 2>/dev/null)
+        k=""; i=""; o=""; c=""
+        { read -r k i; read -r o; read -r c; } < "$s" 2>/dev/null
         /bin/rm -f "$s" 2>/dev/null
         case "$i" in ""|*[!A-Za-z0-9_-]*) exit 0 ;; esac
+        if [ "$k" = "pre" ]; then
+          [ -f "$a/$i.stop" ] || exit 0
+          /bin/rm -f "$a/$i.stop" 2>/dev/null
+          printf '%s\n' '\#(stopAnswer)'
+          exit 0
+        fi
+        if [ "$k" = "ask" ]; then
+          l=$(/bin/cat "$a/answers" 2>/dev/null)
+          case "$l" in ""|*[!0-9]*) l=\#(askDefaultWait) ;; esac
+          [ "$l" -ge 60 ] 2>/dev/null || l=\#(askDefaultWait)
+          [ "$l" -le \#(awayWait) ] || l=\#(awayWait)
+          e=$(( $(/bin/date +%s) + l ))
+          w="$a/$i.$$.ask"
+          r="$a/$i.$$.decision"
+          /bin/rm -f "$r" 2>/dev/null
+          printf '%s %s\n%s\n%s\n' "$$" "$e" "$o" "$c" > "$w.tmp" 2>/dev/null && /bin/mv -f "$w.tmp" "$w" 2>/dev/null || exit 0
+          trap '/bin/rm -f "$w" "$r" 2>/dev/null; exit 0' HUP INT TERM
+          n=0
+          while [ "$n" -lt "$l" ] && [ -f "$w" ] && [ -f "$a/answers" ] && [ -d "$d" ]; do
+            if [ -f "$r" ]; then
+              /bin/cat "$r" 2>/dev/null
+              /bin/rm -f "$r" "$w" 2>/dev/null
+              exit 0
+            fi
+            /bin/sleep 1
+            n=$((n + 1))
+          done
+          /bin/rm -f "$w" "$r" 2>/dev/null
+          exit 0
+        fi
+        [ "$k" = "stop" ] || exit 0
+        /bin/rm -f "$a/$i.stop" 2>/dev/null
+        [ -f "$a/on" ] || exit 0
         w="$a/$i.waiting"
         r="$a/$i.$$.reply"
         l=$(/bin/cat "$a/on" 2>/dev/null)

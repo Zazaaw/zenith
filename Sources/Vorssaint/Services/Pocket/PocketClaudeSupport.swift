@@ -216,6 +216,11 @@ enum PocketClaudeRules {
     enum AwayFile: Equatable {
         case waiting(session: String)
         case reply(session: String, pid: Int32)
+        /// Zenith fork: a permission question waiting for the phone, and the answer to one.
+        case ask(session: String, pid: Int32)
+        case decision(session: String, pid: Int32)
+        /// Zenith fork: the phone asked this session to stop.
+        case stop(session: String)
         case other
     }
 
@@ -224,15 +229,91 @@ enum PocketClaudeRules {
             let session = String(name.dropLast(8))
             return ClaudeHooksSupport.isValidID(session) ? .waiting(session: session) : .other
         }
-        if name.hasSuffix(".reply") {
-            let parts = name.dropLast(6).split(separator: ".")
+        if name.hasSuffix(".stop") {
+            let session = String(name.dropLast(5))
+            return ClaudeHooksSupport.isValidID(session) ? .stop(session: session) : .other
+        }
+        for (suffix, make) in [(".reply", AwayFile.reply), (".ask", AwayFile.ask), (".decision", AwayFile.decision)] {
+            guard name.hasSuffix(suffix) else { continue }
+            let parts = name.dropLast(suffix.count).split(separator: ".")
             guard parts.count == 2, ClaudeHooksSupport.isValidID(String(parts[0])), let pid = Int32(parts[1]) else { return .other }
-            return .reply(session: String(parts[0]), pid: pid)
+            return make(String(parts[0]), pid)
         }
         return .other
     }
 
     static func replyName(session: String, pid: Int32) -> String { "\(session).\(pid).reply" }
+    static func decisionName(session: String, pid: Int32) -> String { "\(session).\(pid).decision" }
+    static func stopName(session: String) -> String { "\(session).stop" }
+
+    // MARK: Answering from the phone
+
+    /// A permission question's hook waiting for the phone (`<session>.<pid>.ask`).
+    struct Ask: Equatable {
+        let pid: Int32
+        let deadline: Date
+        let tool: String
+        /// The command's start, the link, the query or the file's name.
+        let detail: String
+    }
+
+    /// `<session>.<pid>.ask` as the script writes it: "pid deadline", the tool, the detail.
+    static func ask(_ text: String) -> Ask? {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard lines.count >= 2, let head = waiting(lines[0]) else { return nil }
+        let tool = lines[1].trimmingCharacters(in: .whitespaces)
+        guard ClaudeHooksSupport.isValidTool(tool) else { return nil }
+        let detail = lines.count > 2 ? String(lines[2].prefix(ClaudeHooksSupport.askDetailLimit)) : ""
+        return Ask(pid: head.pid, deadline: head.deadline, tool: tool, detail: detail)
+    }
+
+    /// The question's id for the phone: the session first (the phone groups by it), then the hook.
+    static func questionID(session: String, pid: Int32) -> String { "\(session)@ask\(pid)" }
+
+    static func question(id: String) -> (session: String, pid: Int32)? {
+        let parts = id.components(separatedBy: "@ask")
+        guard parts.count == 2, ClaudeHooksSupport.isValidID(parts[0]), let pid = Int32(parts[1]), pid > 1 else { return nil }
+        return (parts[0], pid)
+    }
+
+    /// What the waiting hook prints for Claude Code.
+    static func decisionAnswer(allow: Bool, interrupt: Bool = false) -> Data {
+        var decision: [String: Any] = ["behavior": allow ? "allow" : "deny"]
+        if !allow {
+            decision["message"] = interrupt ? "The user stopped you from their phone (Zenith Pocket). End your turn here."
+                                            : "The user denied this from their phone (Zenith Pocket)."
+            if interrupt { decision["interrupt"] = true }
+        }
+        let object: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": decision]]
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+    }
+
+    /// What `<away>/answers` holds: how long a question waits for the phone.
+    /// In Away mode as long as a finished turn; otherwise half an hour, as
+    /// the Mac's dialog is right there too.
+    static func answersSeconds(away: Bool, minutes: Int) -> Int {
+        away ? awaySeconds(minutes) : ClaudeHooksSupport.askDefaultWait
+    }
+
+    /// Whether a question was answered on the Mac: the session went on (a
+    /// step ended, a new prompt, the turn ended) after the hook asked.
+    static func answeredElsewhere(_ session: ClaudeHooksSupport.Session?, askedAt: Date) -> Bool {
+        guard let session else { return false }
+        if case .waiting(.permission) = session.state { return false }
+        return session.lastEvent.timeIntervalSince(askedAt) > 1
+    }
+
+    /// A stop the phone asked for that no tool has taken yet goes stale.
+    static let stopLifetime: TimeInterval = 10 * 60
+
+    static let answersOff = "Answering Claude Code from the phone is off on this Mac."
+    static let notAsking = "Claude isn't waiting on that question anymore."
+    static let allowed = "Allowed. Claude carries on."
+    static let denied = "Denied. Claude was told no."
+    static let answerMissed = "Claude moved on before your answer arrived."
+    static let stopping = "Claude stops before its next step."
+    static let stoppedAsk = "Stopped. Claude was told to end its turn."
+    static let notWorking = "That session isn't working right now."
 
     /// Whether a hook is still holding: before its deadline and its process alive.
     static func holds(_ waiting: Waiting, now: Date, alive: (Int32) -> Bool) -> Bool {

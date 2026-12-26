@@ -305,9 +305,9 @@ enum PocketCommands {
     static let maximumAwakeMinutes = 24 * 60
 
     static let answersOff = "Answering Claude Code from the phone is off on this Mac."
-    /// Claude Code's hook only reports to Zenith; nothing waits for an
-    /// answer. Answering needs a blocking PreToolUse (or PermissionRequest)
-    /// hook that holds the tool until Zenith writes allow or deny back.
+    /// Zenith fork: `.answer` is taken by `PocketClaudePart` (the
+    /// PermissionRequest hook waits for it); this is only said when that
+    /// part didn't take it.
     static let answersUnavailable = "This Mac can't answer Claude Code from the phone yet."
     static let badAwakeLength = "That keep-awake length isn't supported."
     static let keepAwakeOff = "Keep Awake is turned off in Zenith."
