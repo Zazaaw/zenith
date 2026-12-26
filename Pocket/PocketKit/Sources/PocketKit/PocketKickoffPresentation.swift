@@ -94,16 +94,4 @@ public extension PocketPresentation {
         if let deadline = question.answerDeadline, deadline <= now { return "This question isn't waiting for the phone anymore." }
         return nil
     }
-
-    /// "Run git push origin main?": what Claude wants, as a question.
-    static func askTitle(_ question: PocketMacState.AgentQuestion) -> String {
-        switch question.tool {
-        case "Bash": return "Run a command?"
-        case "Edit", "MultiEdit", "Write", "NotebookEdit": return "Change a file?"
-        case "Read": return "Read a file?"
-        case "WebFetch": return "Open a page?"
-        case "WebSearch": return "Search the web?"
-        default: return question.tool.hasPrefix("mcp__") ? "Use a connected tool?" : "Use \(question.tool)?"
-        }
-    }
 }

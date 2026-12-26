@@ -331,7 +331,7 @@ public enum PocketPresentation {
         case "webfetch": return "Open a web page?"
         case "websearch": return "Search the web?"
         case "claude code", "": return "Go ahead?"
-        default: return "Use \(question.tool)?"
+        default: return question.tool.hasPrefix("mcp__") ? "Use a connected tool?" : "Use \(question.tool)?"
         }
     }
 

@@ -88,8 +88,8 @@ import Testing
         #expect(PocketPresentation.answerBlocker(question, reachable: true, now: now) == nil)
         #expect(PocketPresentation.answerBlocker(question, reachable: false, now: now) != nil)
         #expect(PocketPresentation.answerBlocker(question, reachable: true, now: now.addingTimeInterval(61)) != nil)
-        #expect(PocketPresentation.askTitle(question) == "Run a command?")
+        #expect(PocketPresentation.questionTitle(question) == "Run a command?")
         question.tool = "mcp__github__create_pr"
-        #expect(PocketPresentation.askTitle(question) == "Use a connected tool?")
+        #expect(PocketPresentation.questionTitle(question) == "Use a connected tool?")
     }
 }
