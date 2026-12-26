@@ -133,6 +133,9 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     /// The hash of Pocket Deck's keys in their box (`PocketDeckBox`), so the
     /// phone fetches them only when they changed; nil while Deck is off.
     public var deckHash: String? = nil
+    /// The app in front on the Mac, by bundle ID: only while the deck has a
+    /// profile, so the phone can show that app's keys.
+    public var frontApp: String? = nil
     /// Pocket Deck's soundboard: what plays, and whether it's on the
     /// microphone; nil while nothing plays and no soundboard is open.
     public var soundboard: PocketSoundboardState? = nil
@@ -239,6 +242,10 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// Pocket Deck: the key with this id was pressed. The Mac does what it
     /// itself has under that id (PocketDeck.swift), nothing the phone says.
     case deck(key: String)
+    /// Pocket Deck: a key held or tapped twice (a plain tap is `.deck`).
+    case deckGesture(key: String, gesture: PocketDeckGesture)
+    /// Pocket Deck: a dial turned, steps to the right (negative: left).
+    case deckDial(key: String, steps: Int)
     /// A soundboard folder opened (true) or left (false) on the phone: the
     /// Mac puts its sounds and the microphone on BlackHole and makes that
     /// the Mac's input, then puts the input back.

@@ -22,9 +22,13 @@ public struct PocketDeck: Codable, Hashable, Sendable {
     /// too many for this one: each box's hash, in box order. A changed hash
     /// is a box the phone fetches again.
     public var pictureSets: [String]
+    /// Keys of their own for an app: shown while that app is in front on
+    /// the Mac (`PocketMacState.frontApp`), the main deck a tap away.
+    public var profiles: [PocketDeckProfile]
 
-    public init(keys: [PocketDeckKey], icons: [String: Data] = [:], pictureSets: [String] = []) {
-        self.keys = keys; self.icons = icons; self.pictureSets = pictureSets
+    public init(keys: [PocketDeckKey], icons: [String: Data] = [:], pictureSets: [String] = [],
+                profiles: [PocketDeckProfile] = []) {
+        self.keys = keys; self.icons = icons; self.pictureSets = pictureSets; self.profiles = profiles
     }
 
     public init(from decoder: Decoder) throws {
@@ -32,9 +36,22 @@ public struct PocketDeck: Codable, Hashable, Sendable {
         keys = try container.decodeIfPresent([PocketDeckKey].self, forKey: .keys) ?? []
         icons = try container.decodeIfPresent([String: Data].self, forKey: .icons) ?? [:]
         pictureSets = try container.decodeIfPresent([String].self, forKey: .pictureSets) ?? []
+        profiles = (try? container.decodeIfPresent([PocketDeckProfile].self, forKey: .profiles)) ?? []
     }
 
-    private enum CodingKeys: String, CodingKey { case keys, icons, pictureSets }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(keys, forKey: .keys)
+        try container.encode(icons, forKey: .icons)
+        try container.encode(pictureSets, forKey: .pictureSets)
+        // Left out while empty, so a deck without profiles keeps its hash.
+        if !profiles.isEmpty { try container.encode(profiles, forKey: .profiles) }
+    }
+
+    private enum CodingKeys: String, CodingKey { case keys, icons, pictureSets, profiles }
+
+    /// Profiles one deck holds.
+    public static let maxProfiles = 12
 
     /// The deck's sealed box stays under the relay's limit for one box.
     public static let maxBytes = 170_000
@@ -43,9 +60,15 @@ public struct PocketDeck: Codable, Hashable, Sendable {
     /// Keys in one folder (a soundboard holds many).
     public static let maxFolderKeys = 240
 
-    /// The key with `id`, in a folder or not.
+    /// The key with `id`, in a folder or a profile or not.
     public func key(_ id: String) -> PocketDeckKey? {
-        Self.find(id, in: keys)
+        Self.find(id, in: keys) ?? profiles.lazy.compactMap { Self.find(id, in: $0.keys) }.first
+    }
+
+    /// The profile for the app in front, by bundle ID.
+    public func profile(for bundleID: String?) -> PocketDeckProfile? {
+        guard let bundleID, !bundleID.isEmpty else { return nil }
+        return profiles.first { $0.bundleID == bundleID }
     }
 
     /// The keys inside the folder key `id`; nil when it isn't one.
@@ -60,12 +83,12 @@ public struct PocketDeck: Codable, Hashable, Sendable {
         folder(folderID)?.contains { if case .soundboard = $0.action { true } else { false } } ?? false
     }
 
-    /// Every key, folders' too, depth first.
-    public var allKeys: [PocketDeckKey] { Self.flatten(keys) }
+    /// Every key, folders' and profiles' too, depth first.
+    public var allKeys: [PocketDeckKey] { Self.flatten(keys) + profiles.flatMap { Self.flatten($0.keys) } }
 
-    /// The bundle IDs whose icons the keys show.
+    /// The bundle IDs whose icons the keys (and the profiles' chips) show.
     public var appIcons: Set<String> {
-        Set(allKeys.compactMap { if case .app(let id) = $0.icon { id } else { nil } })
+        Set(allKeys.compactMap { if case .app(let id) = $0.icon { id } else { nil } }).union(profiles.map(\.bundleID))
     }
 
     /// The pictures the keys show, by name.
@@ -166,6 +189,21 @@ public struct PocketDeckPictures: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: Profiles
+
+/// Keys for one app, shown on the phone while it's in front on the Mac.
+public struct PocketDeckProfile: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    /// The app, by bundle ID.
+    public var bundleID: String
+    /// Its name, as the phone shows it.
+    public var name: String
+    public var keys: [PocketDeckKey]
+    public init(id: String = UUID().uuidString, bundleID: String, name: String, keys: [PocketDeckKey] = []) {
+        self.id = id; self.bundleID = bundleID; self.name = name; self.keys = keys
+    }
+}
+
 // MARK: A key
 
 public struct PocketDeckKey: Codable, Hashable, Sendable, Identifiable {
@@ -177,10 +215,25 @@ public struct PocketDeckKey: Codable, Hashable, Sendable, Identifiable {
     /// cyan, slate. A string, so a colour a newer Mac adds still reads.
     public var tint: String
     public var action: PocketDeckAction
+    /// Key Logic: what holding the key does instead (nil: the same as a tap).
+    public var hold: PocketDeckAction?
+    /// Key Logic: what two quick taps do instead (nil: none; a tap answers
+    /// at once). A key with one waits a moment after a tap to tell them apart.
+    public var doubleTap: PocketDeckAction?
 
     public init(id: String = UUID().uuidString, title: String, icon: PocketDeckIcon, tint: String = "slate",
-                action: PocketDeckAction) {
+                action: PocketDeckAction, hold: PocketDeckAction? = nil, doubleTap: PocketDeckAction? = nil) {
         self.id = id; self.title = title; self.icon = icon; self.tint = tint; self.action = action
+        self.hold = hold; self.doubleTap = doubleTap
+    }
+
+    /// What `gesture` does on this key.
+    public func action(for gesture: PocketDeckGesture) -> PocketDeckAction {
+        switch gesture {
+        case .tap: action
+        case .hold: hold ?? action
+        case .doubleTap: doubleTap ?? action
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -191,9 +244,11 @@ public struct PocketDeckKey: Codable, Hashable, Sendable, Identifiable {
         tint = try container.decodeIfPresent(String.self, forKey: .tint) ?? "slate"
         // A key a newer Zenith made still shows; pressing it says so.
         action = (try? container.decode(PocketDeckAction.self, forKey: .action)) ?? .unsupported
+        hold = try? container.decodeIfPresent(PocketDeckAction.self, forKey: .hold)
+        doubleTap = try? container.decodeIfPresent(PocketDeckAction.self, forKey: .doubleTap)
     }
 
-    private enum CodingKeys: String, CodingKey { case id, title, icon, tint, action }
+    private enum CodingKeys: String, CodingKey { case id, title, icon, tint, action, hold, doubleTap }
 
     public static let tints = ["blue", "purple", "amber", "emerald", "red", "pink", "cyan", "slate"]
 }
@@ -277,6 +332,12 @@ public enum PocketDeckAction: Codable, Hashable, Sendable {
     case soundboard(PocketDeckSound)
     /// Soundboard: every sound stops.
     case stopSounds
+    /// Multi-action: these, in order (no folders, sounds or other lists inside).
+    case multi([PocketDeckAction])
+    /// Inside a multi-action: a wait before the next step.
+    case pause(milliseconds: Int)
+    /// A dial: turned left or right on the phone, a step at a time.
+    case dial(PocketDeckDial)
     /// A key from a newer Zenith this build doesn't know.
     case unsupported
 
@@ -285,6 +346,45 @@ public enum PocketDeckAction: Codable, Hashable, Sendable {
         switch self {
         case .claude, .folder, .unsupported: true
         default: false
+        }
+    }
+}
+
+/// How a key was pressed on the phone.
+public enum PocketDeckGesture: String, Codable, Hashable, Sendable {
+    case tap, hold, doubleTap
+}
+
+/// What a dial turns. A string, so one a newer Mac adds still reads.
+public enum PocketDeckDial: String, Codable, Hashable, Sendable, CaseIterable {
+    /// The Mac's volume.
+    case volume
+    /// The display's brightness.
+    case brightness
+    /// ⌘- and ⌘= in the front app.
+    case zoom
+    /// ← and → in the front app (a timeline, slides, a photo).
+    case arrows
+    /// The front app's tabs (⌃⇧⇥ and ⌃⇥).
+    case tabs
+    /// Undo and redo (⌘Z and ⇧⌘Z).
+    case history
+
+    /// Steps one turn may send at most.
+    public static let maxSteps = 12
+    /// The longest pause in a multi-action, in milliseconds.
+    public static let maxPause = 5000
+}
+
+extension PocketDeckAction {
+    /// Steps one multi-action holds.
+    public static let maxSteps = 12
+
+    /// May be a step of a multi-action.
+    public var isStep: Bool {
+        switch self {
+        case .folder, .multi, .soundboard, .stopSounds, .claude, .dial, .unsupported: false
+        default: true
         }
     }
 }
@@ -433,9 +533,35 @@ public enum PocketDeckPresentation {
             return PocketDeckFace(title: titled("Stop all"), detail: count > 0 ? "\(count) playing" : nil, alert: count > 0)
         case .unsupported:
             return PocketDeckFace(title: own, detail: "update Pocket")
+        case .multi(let steps):
+            let count = steps.filter { if case .pause = $0 { false } else { true } }.count
+            return PocketDeckFace(title: titled("Steps"), detail: count == 1 ? "1 step" : "\(count) steps")
+        case .dial(let dial):
+            return dialFace(dial, own: own, state: state)
         default:
             return PocketDeckFace(title: own)
         }
+    }
+
+    /// A dial's name, and the level it turns when the Mac says it.
+    private static func dialFace(_ dial: PocketDeckDial, own: String, state: PocketMacState?) -> PocketDeckFace {
+        func titled(_ fallback: String) -> String { own.isEmpty ? fallback : own }
+        switch dial {
+        case .volume:
+            let detail = state?.sound.map { $0.muted ? "muted" : "\($0.volume)%" }
+            return PocketDeckFace(title: titled("Volume"), detail: detail, symbol: "speaker.wave.2.fill",
+                                  progress: state?.sound.map { Double($0.volume) / 100 })
+        case .brightness: return PocketDeckFace(title: titled("Brightness"), symbol: "sun.max.fill")
+        case .zoom: return PocketDeckFace(title: titled("Zoom"), symbol: "plus.magnifyingglass")
+        case .arrows: return PocketDeckFace(title: titled("Scrub"), symbol: "arrow.left.and.right")
+        case .tabs: return PocketDeckFace(title: titled("Tabs"), symbol: "square.on.square")
+        case .history: return PocketDeckFace(title: titled("Undo"), symbol: "arrow.uturn.backward")
+        }
+    }
+
+    /// The small marks a key wears for what else it does: held, tapped twice.
+    public static func logicMarks(_ key: PocketDeckKey) -> [String] {
+        [key.hold.map { _ in "hand.tap.fill" }, key.doubleTap.map { _ in "2.circle.fill" }].compactMap { $0 }
     }
 
     private static func claude(_ own: String, state: PocketMacState?) -> PocketDeckFace {
