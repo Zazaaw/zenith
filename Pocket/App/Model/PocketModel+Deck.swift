@@ -13,8 +13,8 @@ extension PocketModel {
 
     /// A key pressed. Folders open in the view; Claude opens its tab; every
     /// other key goes to the Mac by its id only.
-    func press(_ key: PocketDeckKey) {
-        switch key.action {
+    func press(_ key: PocketDeckKey, gesture: PocketDeckGesture = .tap) {
+        switch key.action(for: gesture) {
         case .folder:
             Haptics.select()
         case .claude:
@@ -24,9 +24,23 @@ extension PocketModel {
             Haptics.warning()
             show("That key needs a newer Pocket.", ok: false)
         default:
-            Haptics.tap()
-            send(.deck(key: key.id))
+            if gesture == .hold { Haptics.success() } else { Haptics.tap() }
+            send(gesture == .tap ? .deck(key: key.id) : .deckGesture(key: key.id, gesture: gesture))
         }
+    }
+
+    /// A dial turned `steps` (negative: left); the view gathers a turn's
+    /// steps and sends them a few times a second, under the Mac's limit.
+    func turn(_ key: PocketDeckKey, steps: Int) {
+        guard steps != 0 else { return }
+        send(.deckDial(key: key.id, steps: max(-PocketDeckDial.maxSteps, min(PocketDeckDial.maxSteps, steps))))
+    }
+
+    /// The keys the deck shows at its top: the front app's profile, unless
+    /// the person chose the main deck.
+    func deckTop(_ deck: PocketDeck, main: Bool) -> (keys: [PocketDeckKey], profile: PocketDeckProfile?) {
+        guard !main, let profile = deck.profile(for: state?.frontApp) else { return (deck.keys, nil) }
+        return (profile.keys, profile)
     }
 
     /// A soundboard folder opened or left here: the Mac puts its sounds on

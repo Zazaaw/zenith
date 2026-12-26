@@ -263,7 +263,8 @@ enum PocketDemo {
     /// A designer's and developer's deck, as the mockup has it.
     static let deck = PocketDeck(keys: [
         key("figma", "Figma", "paintbrush.pointed.fill", "purple", .remote(.openApp(bundleID: "com.figma.Desktop"))),
-        key("song", "", "playpause.fill", "emerald", .remote(.playPause)),
+        PocketDeckKey(id: "song", title: "", icon: .symbol("playpause.fill"), tint: "emerald", action: .remote(.playPause),
+                      hold: .remote(.next), doubleTap: .remote(.previous)),
         key("mic", "", "mic.fill", "red", .muteMic),
         key("frame", "Frame", "square.dashed", "slate", press("g", [.command, .option])),
         key("export", "Export", "square.and.arrow.up.fill", "blue", press("e", [.command, .shift])),
@@ -284,13 +285,23 @@ enum PocketDemo {
         key("shot", "Shot", "camera.viewfinder", "slate", press("4", [.command, .shift])),
         key("prev", "Previous", "backward.fill", "emerald", .remote(.previous)),
         key("next", "Next", "forward.fill", "emerald", .remote(.next)),
-        key("down", "Quieter", "speaker.wave.1.fill", "blue", .remote(.volumeDown)),
-        key("up", "Louder", "speaker.wave.3.fill", "blue", .remote(.volumeUp)),
+        key("volume", "", "dial.medium.fill", "blue", .dial(.volume)),
+        key("standup", "Standup", "list.number", "purple", .multi([.muteMic, .pause(milliseconds: 300),
+                                                                     .remote(.openApp(bundleID: "us.zoom.xos"))])),
         key("awake", "Awake", "cup.and.saucer.fill", "amber", .keepAwake),
         key("lock", "Lock", "lock.fill", "slate", .remote(.lockScreen)),
         key("spaces", "Spaces", "rectangle.3.group.fill", "cyan", .remote(.missionControl)),
         key("left", "Left", "rectangle.lefthalf.filled", "purple", .remote(.placeWindow(.leftHalf))),
         key("right", "Right", "rectangle.righthalf.filled", "purple", .remote(.placeWindow(.rightHalf))),
+    ], profiles: [
+        PocketDeckProfile(id: "figma-profile", bundleID: "com.figma.Desktop", name: "Figma", keys: [
+            key("f-frame", "Frame", "square.dashed", "purple", press("g", [.command, .option])),
+            key("f-comp", "Component", "diamond.fill", "purple", press("k", [.command, .option])),
+            key("f-zoom", "", "plus.magnifyingglass", "blue", .dial(.zoom)),
+            key("f-undo", "", "arrow.uturn.backward", "slate", .dial(.history)),
+            key("f-export", "Export", "square.and.arrow.up.fill", "blue", press("e", [.command, .shift])),
+            key("f-hex", "Hex", "eyedropper.halffull", "cyan", .copyText("#0A84FF")),
+        ]),
     ])
 
     /// The Mac's wallpaper: a file on the host when given, else a soft gradient.

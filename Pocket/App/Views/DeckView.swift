@@ -15,6 +15,8 @@ struct DeckView: View {
     @State private var page: Int? = 0
     @State private var side = false
     @State private var width: CGFloat = 390
+    /// The main deck chosen while an app with a profile is in front.
+    @State private var main = false
 
     var body: some View {
         let deck = model.deck
@@ -55,6 +57,11 @@ struct DeckView: View {
             if let folder, model.deck?.folder(folder) == nil { self.folder = nil; page = 0 }
         }
         .onChange(of: folder) { _, _ in syncSoundboard() }
+        .onChange(of: model.state?.frontApp) { _, _ in
+            // Another app in front: its profile shows, if it has one.
+            main = false
+            if folder == nil { page = 0 }
+        }
         .onAppear { syncSoundboard() }
         .onDisappear { model.setSoundboard(false) }
         #if DEBUG
@@ -83,7 +90,7 @@ struct DeckView: View {
     }
 
     private func keys(_ deck: PocketDeck) -> [PocketDeckKey] {
-        guard let folder else { return deck.keys }
+        guard let folder else { return model.deckTop(deck, main: main).keys }
         return deck.folder(folder) ?? []
     }
 
@@ -98,6 +105,8 @@ struct DeckView: View {
                     .foregroundStyle(K.fg)
                 }
                 .pressable()
+            } else if let profile = model.deck.flatMap({ deck in deck.profile(for: model.state?.frontApp) }) {
+                DeckProfileChip(profile: profile, main: $main, icon: model.deckIcon(profile.bundleID)) { page = 0 }
             } else {
                 SectionLabel(text: "Keys")
             }
@@ -136,6 +145,7 @@ struct DeckSideView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var folder: String?
     @State private var page: Int? = 0
+    @State private var main = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -164,7 +174,7 @@ struct DeckSideView: View {
 
     private var keys: [PocketDeckKey] {
         guard let deck = model.deck else { return [] }
-        guard let folder else { return deck.keys }
+        guard let folder else { return model.deckTop(deck, main: main).keys }
         return deck.folder(folder) ?? []
     }
 
@@ -177,6 +187,9 @@ struct DeckSideView: View {
         let pages = PocketDeckPaging.pages(keys, layout: .side, inFolder: folder != nil).count
         return HStack(spacing: 12) {
             Text(title.uppercased()).font(K.sans(11, bold: true)).tracking(1.2).foregroundStyle(K.faint)
+            if folder == nil, let profile = model.deck?.profile(for: model.state?.frontApp) {
+                DeckProfileChip(profile: profile, main: $main, icon: model.deckIcon(profile.bundleID)) { page = 0 }
+            }
             if model.state?.locked == true { Status(badge: PocketBadge("locked", .attention)) }
             if isSoundboard, let board = model.state?.soundboard {
                 Status(badge: board.onMic ? PocketBadge("on the mic", .good) : PocketBadge("Mac only", .attention))
@@ -275,16 +288,17 @@ struct DeckPages: View {
             .accessibilityLabel("Back")
         case .key(let key):
             let face = PocketDeckPresentation.face(key, state: model.state, now: now)
-            Button {
-                model.press(key)
-                open(key)
-            } label: {
-                DeckKeyView(icon: key.icon, face: face, tint: DeckTint.color(key.tint), keycap: PocketDeckPresentation.keycap(key.action),
-                            folder: { if case .folder = key.action { true } else { false } }(),
-                            mark: model.deckMarks[key.id], image: imageFor(key), size: keySize)
+            let view = DeckKeyView(icon: key.icon, face: face, tint: DeckTint.color(key.tint),
+                                   keycap: PocketDeckPresentation.keycap(key.action),
+                                   folder: { if case .folder = key.action { true } else { false } }(),
+                                   mark: model.deckMarks[key.id], image: imageFor(key), size: keySize)
+            if case .dial = key.action {
+                DeckDialKey(key: key, label: view)
+                    .accessibilityLabel([face.title, face.detail].compactMap { $0 }.joined(separator: ", "))
+            } else {
+                DeckLogicKey(key: key, open: open, label: view)
+                    .accessibilityLabel([face.title, face.detail].compactMap { $0 }.joined(separator: ", "))
             }
-            .pressable(haptic: false)
-            .accessibilityLabel([face.title, face.detail].compactMap { $0 }.joined(separator: ", "))
         }
     }
 
@@ -468,5 +482,177 @@ struct DeckKeyView: View {
                 .foregroundStyle((face.alert ? K.red : tint) ?? K.fg).frame(height: 26)
                 .contentTransition(.symbolEffect(.replace))
         }
+    }
+}
+
+
+// MARK: - Key Logic and dials
+
+/// A key: a tap, and with Key Logic a hold or two taps. A key that knows
+/// two taps waits a moment after one to tell them apart; others answer at once.
+struct DeckLogicKey<Label: View>: View {
+    @Environment(PocketModel.self) private var model
+    let key: PocketDeckKey
+    let open: (PocketDeckKey) -> Void
+    let label: Label
+
+    @State private var held = false
+    @State private var waiting: Task<Void, Never>?
+
+    var body: some View {
+        Button(action: tapped) {
+            label.overlay(alignment: .bottomTrailing) { marks }
+        }
+        .pressable(haptic: false)
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+            guard key.hold != nil else { return }
+            held = true
+            model.press(key, gesture: .hold)
+            // A press the button never finished doesn't swallow the next tap.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                held = false
+            }
+        }, including: key.hold == nil ? .subviews : .all)
+    }
+
+    private func tapped() {
+        // The hold already answered for this press.
+        if held { held = false; return }
+        guard key.doubleTap != nil else {
+            model.press(key)
+            open(key)
+            return
+        }
+        if let waiting {
+            waiting.cancel()
+            self.waiting = nil
+            model.press(key, gesture: .doubleTap)
+            return
+        }
+        waiting = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled else { return }
+            waiting = nil
+            model.press(key)
+            open(key)
+        }
+    }
+
+    /// Small marks for what else the key does.
+    @ViewBuilder private var marks: some View {
+        let symbols = PocketDeckPresentation.logicMarks(key)
+        if !symbols.isEmpty {
+            HStack(spacing: 3) {
+                ForEach(symbols, id: \.self) { Image(systemName: $0).font(.system(size: 8, weight: .bold)) }
+            }
+            .foregroundStyle(K.faint)
+            .padding(8)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A dial: a finger slid left or right turns it a step each few points,
+/// with a tick under the finger; the steps go to the Mac a few times a second.
+struct DeckDialKey<Label: View>: View {
+    @Environment(PocketModel.self) private var model
+    let key: PocketDeckKey
+    let label: Label
+
+    /// Points of slide per step.
+    private let stride: CGFloat = 22
+    @State private var counted = 0
+    @State private var unsent = 0
+    @State private var flushing: Task<Void, Never>?
+    @State private var turning = false
+
+    var body: some View {
+        label
+            .overlay(alignment: .bottom) {
+                HStack {
+                    Image(systemName: "chevron.left")
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(turning ? K.fg : K.faint)
+                .padding(.horizontal, 10).padding(.bottom, 9)
+                .accessibilityHidden(true)
+            }
+            .scaleEffect(turning ? 0.97 : 1)
+            .animation(Motion.quick, value: turning)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 6)
+                .onChanged { drag in
+                    turning = true
+                    let steps = Int((drag.translation.width / stride).rounded(.towardZero))
+                    guard steps != counted else { return }
+                    unsent += steps - counted
+                    counted = steps
+                    Haptics.select()
+                    flushSoon()
+                }
+                .onEnded { _ in
+                    turning = false
+                    counted = 0
+                    flush()
+                })
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: model.turn(key, steps: 1)
+                case .decrement: model.turn(key, steps: -1)
+                @unknown default: break
+                }
+            }
+    }
+
+    private func flushSoon() {
+        guard flushing == nil else { return }
+        flushing = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            flushing = nil
+            flush()
+        }
+    }
+
+    private func flush() {
+        guard unsent != 0 else { return }
+        model.turn(key, steps: unsent)
+        unsent = 0
+    }
+}
+
+/// The app in front has keys of its own: its name, and a tap to the main
+/// deck and back.
+struct DeckProfileChip: View {
+    let profile: PocketDeckProfile
+    @Binding var main: Bool
+    let icon: UIImage?
+    let changed: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            withAnimation(Motion.spring) { main.toggle() }
+            changed()
+        } label: {
+            HStack(spacing: 6) {
+                if let icon, !main {
+                    Image(uiImage: icon).resizable().frame(width: 16, height: 16)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                } else {
+                    Image(systemName: main ? "square.grid.2x2" : "app.fill").font(.system(size: 11, weight: .semibold))
+                }
+                Text(main ? "Main deck" : profile.name).font(K.sans(13, bold: true)).lineLimit(1)
+                Image(systemName: "arrow.left.arrow.right").font(.system(size: 9, weight: .bold)).foregroundStyle(K.faint)
+            }
+            .foregroundStyle(K.fg)
+            .padding(.horizontal, 11).frame(height: 30)
+            .background(K.wash, in: Capsule())
+            .contentTransition(.opacity)
+        }
+        .pressable()
+        .accessibilityLabel(main ? "Main deck. Shows \(profile.name)'s keys" : "\(profile.name)'s keys. Shows the main deck")
     }
 }

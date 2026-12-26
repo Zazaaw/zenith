@@ -602,9 +602,12 @@ final class PocketModel {
         case .answer(let questionID, _):
             answering.remove(questionID)
             answers[questionID] = line
-        case .deck(let key):
+        case .deck(let key), .deckGesture(let key, _):
             // A key says it on its own face; only a refusal needs words.
             mark(key, ok: result.ok)
+            if !result.ok { show(line, ok: false) }
+        case .deckDial:
+            // A dial turns quietly; only a refusal needs words.
             if !result.ok { show(line, ok: false) }
         default:
             show(line, ok: result.ok)
