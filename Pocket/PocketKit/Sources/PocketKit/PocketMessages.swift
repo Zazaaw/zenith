@@ -47,8 +47,16 @@ public struct PocketMacState: Codable, Hashable, Sendable {
         /// What it wants to run or touch, already shortened by the Mac.
         public var detail: String
         public var askedAt: Date
-        public init(id: String, project: String, tool: String, detail: String, askedAt: Date) {
+        /// True when Claude Code's hook waits for the phone's answer, so
+        /// `.answer` reaches it (the Mac's own dialog stays open too, and the
+        /// first answer wins). nil or false: only the Mac can answer it.
+        public var answerable: Bool? = nil
+        /// When the hook stops waiting for the phone.
+        public var answerDeadline: Date? = nil
+        public init(id: String, project: String, tool: String, detail: String, askedAt: Date,
+                    answerable: Bool? = nil, answerDeadline: Date? = nil) {
             self.id = id; self.project = project; self.tool = tool; self.detail = detail; self.askedAt = askedAt
+            self.answerable = answerable; self.answerDeadline = answerDeadline
         }
     }
 
@@ -235,6 +243,19 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// Mac puts its sounds and the microphone on BlackHole and makes that
     /// the Mac's input, then puts the input back.
     case soundboard(open: Bool)
+    /// Kickoff: start Claude Code in the background on the Mac, in one of
+    /// the folders it listed (`PocketClaude.projects`), with this task.
+    /// `queue` waits for the tasks before it (and for the 5-hour limit to
+    /// renew) instead of starting now. `photoSlot` is a drop slot holding a
+    /// picture for Claude to look at. The Mac starts nothing unless the
+    /// person let the phone do so there.
+    case claudeStart(projectID: String, text: String, queue: Bool, photoSlot: Int?)
+    /// Stop: the session ends its turn before its next step.
+    case claudeStop(sessionID: String)
+    /// Takes a task that hasn't started off the queue.
+    case claudeCancelTask(id: String)
+    /// Overnight: the Mac stays awake while the queue has work.
+    case setOvernight(Bool)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }

@@ -87,6 +87,72 @@ public struct PocketClaude: Codable, Hashable, Sendable {
     /// How long a finished turn waits in Away mode, in minutes; 0 = until the
     /// person is back (a day at most). nil from a Zenith that can't choose.
     public var awayMinutes: Int? = nil
+
+    /// A folder Kickoff may start Claude Code in: one Claude Code worked in
+    /// lately on the Mac. The id is the Mac's; the path never leaves it.
+    public struct Project: Codable, Hashable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var lastUsed: Date
+        public init(id: String, name: String, lastUsed: Date) { self.id = id; self.name = name; self.lastUsed = lastUsed }
+    }
+
+    /// A task sent from the phone (Kickoff), started or waiting its turn.
+    public struct Kickoff: Codable, Hashable, Sendable, Identifiable {
+        public enum State: String, Codable, Sendable {
+            /// Waiting for the tasks before it.
+            case queued
+            /// Waiting for the 5-hour limit to renew (`startsAt`).
+            case waitingForLimit
+            /// Being started.
+            case starting
+            /// Claude is on it.
+            case running
+            /// Claude ended its turn (it may wait for a reply in Away mode).
+            case done
+            /// Couldn't start, or Claude Code stopped with an error (`note`).
+            case failed
+            /// Taken off the queue, or stopped from the phone.
+            case cancelled
+        }
+        public var id: String
+        public var projectID: String
+        public var project: String
+        /// The task as written, shortened by the Mac (≤ 280 characters).
+        public var text: String
+        public var state: State
+        public var hasPhoto: Bool
+        public var createdAt: Date
+        public var startedAt: Date?
+        public var endedAt: Date?
+        /// When a task waiting for the limit starts.
+        public var startsAt: Date?
+        /// Claude Code's session, once known: the same id as in `sessions`.
+        public var sessionID: String?
+        /// Why it failed, or what it waits for, in a sentence.
+        public var note: String?
+        public init(id: String, projectID: String, project: String, text: String, state: State, hasPhoto: Bool = false,
+                    createdAt: Date, startedAt: Date? = nil, endedAt: Date? = nil, startsAt: Date? = nil,
+                    sessionID: String? = nil, note: String? = nil) {
+            self.id = id; self.projectID = projectID; self.project = project; self.text = text; self.state = state
+            self.hasPhoto = hasPhoto; self.createdAt = createdAt; self.startedAt = startedAt; self.endedAt = endedAt
+            self.startsAt = startsAt; self.sessionID = sessionID; self.note = note
+        }
+
+        /// Still to come or under way.
+        public var isOpen: Bool { [.queued, .waitingForLimit, .starting, .running].contains(state) }
+    }
+
+    /// Folders Kickoff may start in; nil while the Mac doesn't let the phone
+    /// start Claude Code (or from an older Zenith).
+    public var projects: [Project]? = nil
+    /// Kickoff's tasks: those to come first, then the latest finished.
+    public var kickoffs: [Kickoff]? = nil
+    /// Overnight: the Mac stays awake while the queue has work.
+    public var overnight: Bool? = nil
+    /// True when the Mac lets the phone stop a session's turn.
+    public var canStop: Bool? = nil
+
     public init(sessions: [Session] = [], usage: Usage? = nil, away: Bool = false) {
         self.sessions = sessions; self.usage = usage; self.away = away
     }
