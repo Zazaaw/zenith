@@ -8,6 +8,7 @@ enum PocketParts {
         // One line per part, e.g. `PocketClaudePart(),`.
         let parts: [PocketPart] = [
             PocketClaudePart(),
+            PocketKickoffPart(), // Zenith fork: Kickoff (after Claude: it adds to its field)
             PocketWatchtowerPart(),
             PocketHealthPart(),
             PocketSoundPart(),

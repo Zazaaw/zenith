@@ -318,6 +318,7 @@ struct MetricsTests {
             ("mechakey", { MechakeyTests.run(suite) }), // Zenith fork: keyboard sounds, from Mechvibes' packs
             ("pocket", { PocketTests.run(suite) }), // Zenith fork: Zenith Pocket's Mac side
             ("pocket-claude", { PocketClaudeTests.run(suite) }), // Zenith fork: Claude Code on the phone, Away mode
+            ("pocket-kickoff", { PocketKickoffTests.run(suite) }), // Zenith fork: Claude Code started from the phone
             ("pocket-settings", { PocketSettingsTests.run(suite) }), // Zenith fork: Settings → iPhone & Watch
             ("pocket-watchtower", { PocketWatchtowerTests.run(suite) }), // Zenith fork: sites and the safety of the person's work
             ("pocket-mac", { PocketMacTests.run(suite) }), // Zenith fork: Zenith Pocket's Mac tab

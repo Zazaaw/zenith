@@ -210,7 +210,7 @@ enum ZenithSettingsSearch {
                  aliases: ["pair", "pasangkan", "pasang hp", "sambungkan hp", "qr", "scan qr hp", "scan",
                            "unpair", "lepas pasangan"]),
             page(.zenithPocketSharing, title: pocket.sharing, icon: "square.and.arrow.up",
-                 keywords: [pocket.shareWallpaper, pocket.shareAgents, pocket.shareNowPlaying, pocket.allowAnswers],
+                 keywords: [pocket.shareWallpaper, pocket.shareAgents, pocket.shareNowPlaying, pocket.allowAnswers, pocket.allowKickoff],
                  aliases: ["wallpaper hp", "claude di hp", "jawab claude", "approve from phone", "berbagi"]),
             page(.zenithPocketWatchtower, title: watchtower.title, icon: "binoculars",
                  keywords: PocketWatchtowerSearch.keywords(language), aliases: PocketWatchtowerSearch.aliases),

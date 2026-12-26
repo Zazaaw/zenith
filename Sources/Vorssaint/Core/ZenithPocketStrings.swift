@@ -77,7 +77,9 @@ struct ZenithPocketStrings {
     let shareNowPlaying = "Now playing"
     let shareNowPlayingCaption = "The song playing on this Mac, with play, pause and skip."
     let allowAnswers = "Let the phone answer Claude Code"
-    let allowAnswersCaption = "Your iPhone can approve or deny Claude Code’s commands on this Mac. Leave it off unless you mean it."
+    let allowAnswersCaption = "Your iPhone can approve or deny Claude Code’s commands on this Mac, and stop a turn. Leave it off unless you mean it."
+    let allowKickoff = "Let the phone start Claude Code"
+    let allowKickoffCaption = "Your iPhone can give Claude Code a task in a folder it worked in lately, now or in a queue. Claude Code asks as usual before it acts."
 
     /// "{n} min" and friends.
     func count(_ template: String, _ value: Int) -> String {

@@ -24,6 +24,9 @@ enum PocketDefaults {
     /// Whether the phone may answer Claude Code's questions. Off by default:
     /// approving a command from another device is a decision to make on purpose.
     static let allowAnswers = "zenithPocketAllowAnswers"       // Bool, default false
+    /// Zenith fork: whether the phone may start Claude Code in a folder it
+    /// worked in lately (Kickoff). Off by default, for the same reason.
+    static let allowKickoff = "zenithPocketAllowKickoff"       // Bool, default false
 
     /// ZenithSecretStore names (owner-only files, never in preferences or backups).
     static let relaySecret = "pocket-relay"       // JSON PocketRelayConfig

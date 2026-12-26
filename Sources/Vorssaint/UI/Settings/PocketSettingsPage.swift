@@ -16,6 +16,7 @@ struct PocketSettingsPage: View {
     @AppStorage(PocketDefaults.shareAgents) private var shareAgents = true
     @AppStorage(PocketDefaults.shareNowPlaying) private var shareNowPlaying = true
     @AppStorage(PocketDefaults.allowAnswers) private var allowAnswers = false
+    @AppStorage(PocketDefaults.allowKickoff) private var allowKickoff = false
 
     @State private var draft = PocketRelayDraft(url: "", key: "")
     /// Set by Save: from then on the fields say what is wrong as they change.
@@ -316,6 +317,7 @@ struct PocketSettingsPage: View {
             ZenithRow(text.shareNowPlaying, isOn: $shareNowPlaying, info: text.shareNowPlayingCaption)
             ZenithMoreOptions(id: "pocket") {
                 ZenithRow(text.allowAnswers, isOn: $allowAnswers, info: text.allowAnswersCaption)
+                ZenithRow(text.allowKickoff, isOn: $allowKickoff, info: text.allowKickoffCaption)
                 PocketMacSettingsRows()
             }
         }
