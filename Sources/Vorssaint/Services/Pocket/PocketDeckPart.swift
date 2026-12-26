@@ -21,6 +21,8 @@ final class PocketDeckPart: PocketPart {
     /// Typing a key's title changes the deck at every letter: it goes once
     /// the typing pauses.
     private var pendingPublish: DispatchWorkItem?
+    private var frontObserver: NSObjectProtocol?
+    private var frontApp: String?
 
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: PocketDefaults.deckEnabled) as? Bool ?? true
@@ -38,6 +40,11 @@ final class PocketDeckPart: PocketPart {
                 self?.context?.changed()
             },
         ]
+        // Zenith fork: the app in front picks a profile on the phone.
+        let workspace = NSWorkspace.shared.notificationCenter
+        frontObserver = workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                              queue: .main) { [weak self] _ in self?.frontChanged() }
+        frontApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         PocketSoundboard.shared.recover()
         publish()
     }
@@ -47,6 +54,8 @@ final class PocketDeckPart: PocketPart {
         pendingPublish?.cancel(); pendingPublish = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        if let frontObserver { NSWorkspace.shared.notificationCenter.removeObserver(frontObserver) }
+        frontObserver = nil
         context = nil
         sentHash = nil
         sending = nil
@@ -56,6 +65,15 @@ final class PocketDeckPart: PocketPart {
     func fill(_ state: inout PocketMacState) {
         state.deckHash = enabled ? sentHash : nil
         state.soundboard = enabled ? PocketSoundboard.shared.state : nil
+        // Only while the deck has profiles: otherwise the app in front isn't the phone's business.
+        state.frontApp = enabled && !PocketDeckStore.shared.deck.profiles.isEmpty ? frontApp : nil
+    }
+
+    private func frontChanged() {
+        let next = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        guard next != frontApp else { return }
+        frontApp = next
+        if !PocketDeckStore.shared.deck.profiles.isEmpty { context?.changed() }
     }
 
     /// The phone went away: a soundboard it left open gives the microphone back.
@@ -122,12 +140,48 @@ final class PocketDeckPart: PocketPart {
             context?.reply(id, problem == nil, problem)
             return true
         }
-        guard case .deck(let keyID) = command else { return false }
-        let step = PocketDeckRules.plan(PocketDeckStore.shared.deck.key(keyID), enabled: enabled,
-                                        locked: RemoteControlService.screenLocked(), now: Self.now(),
-                                        fileExists: { FileManager.default.fileExists(atPath: $0) })
-        run(step, key: keyID, id: id)
+        let deck = PocketDeckStore.shared.deck
+        let locked = RemoteControlService.screenLocked()
+        switch command {
+        case .deck(let keyID):
+            run(PocketDeckRules.plan(deck.key(keyID), enabled: enabled, locked: locked, now: Self.now(),
+                                     fileExists: { FileManager.default.fileExists(atPath: $0) }), key: keyID, id: id)
+        case .deckGesture(let keyID, let gesture):
+            run(PocketDeckRules.plan(deck.key(keyID), gesture: gesture, enabled: enabled, locked: locked, now: Self.now(),
+                                     fileExists: { FileManager.default.fileExists(atPath: $0) }), key: keyID, id: id)
+        case .deckDial(let keyID, let steps):
+            run(PocketDeckRules.plan(dial: deck.key(keyID), steps: steps, enabled: enabled, locked: locked), key: keyID, id: id)
+        default:
+            return false
+        }
         return true
+    }
+
+    /// Zenith fork: a multi-action or a dial's turn, one step after another
+    /// (waits included). Only the last step answers the phone, or the first
+    /// that fails; the others answer under ids of their own, which the phone
+    /// ignores.
+    private func runSequence(_ steps: [PocketDeckStep], key: String, id: UUID) {
+        guard let first = steps.first else {
+            context?.reply(id, true, nil)
+            return
+        }
+        let rest = Array(steps.dropFirst())
+        if case .wait(let milliseconds) = first {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(milliseconds)) { [weak self] in
+                self?.runSequence(rest, key: key, id: id)
+            }
+            return
+        }
+        if rest.isEmpty {
+            run(first, key: key, id: id)
+            return
+        }
+        run(first, key: key, id: UUID())
+        // A beat between steps, so the front app takes each one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(60)) { [weak self] in
+            self?.runSequence(rest, key: key, id: id)
+        }
     }
 
     private func run(_ step: PocketDeckStep, key: String, id: UUID) {
@@ -162,6 +216,10 @@ final class PocketDeckPart: PocketPart {
             context.reply(id, true, nil)
         case .refuse(let message):
             context.reply(id, false, message)
+        case .sequence(let steps):
+            runSequence(steps, key: key, id: id)
+        case .wait:
+            context.reply(id, true, nil)
         }
     }
 

@@ -13,6 +13,61 @@ enum PocketDeckMacTests {
         suite.run("pocket-deck-words") { words(suite) }
         suite.run("pocket-deck-soundboard") { soundboard(suite) }
         suite.run("pocket-deck-pictures") { pictures(suite) }
+        suite.run("pocket-deck-v2") { deckTwo(suite) }
+    }
+
+    /// Zenith fork: Key Logic, multi-actions, dials and profiles.
+    private static func deckTwo(_ suite: TestSuite) {
+        let song = PocketDeckKey(id: "s", title: "", icon: .symbol("star"), action: .remote(.playPause),
+                                 hold: .remote(.next), doubleTap: .remote(.previous))
+        func gesture(_ g: PocketDeckGesture, _ key: PocketDeckKey = song, locked: Bool = false) -> PocketDeckStep {
+            PocketDeckRules.plan(key, gesture: g, enabled: true, locked: locked, now: now, fileExists: { _ in true })
+        }
+        suite.expect(gesture(.tap) == .remote(.playPause) && gesture(.hold) == .remote(.next),
+                     "a tap and a hold do each their own")
+        suite.expect(gesture(.hold, key(.keepAwake)) == .command(.keepAwake(minutes: 0)), "a key without a hold does its tap")
+
+        let steps = plan(.multi([.muteMic, .pause(milliseconds: 300), .openURL("https://example.com")]))
+        suite.expect(steps == .sequence([.command(.muteMic(true)), .wait(300), .open(URL(string: "https://example.com")!)]),
+                     "a multi-action's steps in order, pauses kept")
+        suite.expect(plan(.multi([.muteMic, .openURL("javascript:alert(1)")])) == .refuse(PocketDeckRules.badLink),
+                     "one step that can't run stops all of them first")
+        suite.expect(plan(.multi([])) == .refuse(PocketDeckRules.noSteps), "a multi-action without steps says so")
+        suite.expect(plan(.multi([.folder([])])) == .refuse(PocketDeckRules.badSteps), "no folders inside")
+        suite.expect(plan(.multi(Array(repeating: .muteMic, count: PocketDeckAction.maxSteps + 1))) == .refuse(PocketDeckRules.badSteps),
+                     "twelve steps at most")
+        suite.expect(plan(.pause(milliseconds: 99_999)) == .wait(PocketDeckDial.maxPause), "a pause five seconds at most")
+        suite.expect(plan(.multi([.muteMic, .openURL("https://example.com")]), locked: true) == .refuse(PocketDeckRules.locked),
+                     "a locked Mac runs a multi-action only when it would run every step")
+
+        func dial(_ d: PocketDeckDial, _ steps: Int, locked: Bool = false) -> PocketDeckStep {
+            PocketDeckRules.plan(dial: key(.dial(d)), steps: steps, enabled: true, locked: locked)
+        }
+        suite.expect(dial(.volume, 3) == .sequence(Array(repeating: .remote(.volumeUp), count: 3)), "volume turned up three")
+        suite.expect(dial(.volume, -2) == .sequence(Array(repeating: .remote(.volumeDown), count: 2)), "and down two")
+        suite.expect(dial(.zoom, 99) == .sequence(Array(repeating: .remote(.shortcut(PocketRemoteKeyPress(.character("="), [.command]))),
+                                                         count: PocketDeckDial.maxSteps)), "a turn sends twelve steps at most")
+        suite.expect(dial(.history, -1) == .sequence([.remote(.shortcut(PocketRemoteKeyPress(.character("z"), [.command])))]),
+                     "left on the history dial undoes")
+        suite.expect(dial(.arrows, 1, locked: true) == .refuse(PocketDeckRules.locked) && dial(.volume, 1, locked: true) != .refuse(PocketDeckRules.locked),
+                     "a locked Mac turns volume, never keystrokes")
+        suite.expect(PocketDeckRules.plan(dial: key(.keepAwake), steps: 1, enabled: true, locked: false) == .refuse(PocketDeckRules.notADial),
+                     "only a dial turns")
+        suite.expect(plan(.dial(.volume)) == .refuse(PocketDeckRules.turnIt), "a dial tapped says to turn it")
+
+        var deck = PocketDeck(keys: [key(.keepAwake, "top")])
+        let profile = deck.addProfile(bundleID: "com.figma.Desktop", name: "Figma")
+        suite.expect(profile != nil && deck.addProfile(bundleID: "com.figma.Desktop", name: "Figma") == profile,
+                     "one profile per app")
+        suite.expect(deck.insert(key(.muteMic, "inside"), in: profile) && deck.keys(in: profile).map(\.id) == ["inside"],
+                     "keys go into a profile as into a folder")
+        suite.expect(!deck.insert(key(.folder([]), "f"), in: profile), "a folder never goes into a profile")
+        suite.expect(deck.folder(holding: "inside") == profile && deck.key("inside") != nil, "a profile's key is found")
+        deck.update("inside") { $0.title = "Mic" }
+        suite.expect(deck.key("inside")?.title == "Mic", "and changed")
+        suite.expect(deck.withoutIcons.profiles.count == 1, "the saved deck keeps its profiles")
+        deck.removeProfile(profile ?? "")
+        suite.expect(deck.profiles.isEmpty && deck.key("inside") == nil, "a profile goes with its keys")
     }
 
     private static func pictures(_ suite: TestSuite) {

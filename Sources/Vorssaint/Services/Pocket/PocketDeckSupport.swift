@@ -38,6 +38,10 @@ enum PocketDeckStep: Equatable {
     /// Soundboard: plays the key's sound, or stops it when it plays.
     case sound(PocketDeckSound)
     case stopSounds
+    /// Zenith fork: a multi-action or a dial's turn: these in order.
+    case sequence([PocketDeckStep])
+    /// Inside a sequence: a wait, in milliseconds.
+    case wait(Int)
     case refuse(String)
 }
 
@@ -45,6 +49,10 @@ enum PocketDeckRules {
     static let off = "Deck is off on this Mac."
     static let unknownKey = "That key isn't on your Mac's deck any more. Pull down to refresh."
     static let onPhone = "That key works on the phone."
+    static let notADial = "That key isn't a dial."
+    static let turnIt = "Turn that key: slide your finger left or right on it."
+    static let noSteps = "That key has no steps yet. Add some in Zenith."
+    static let badSteps = "That key's steps can't all run here."
     static let newer = "That key is from a newer Zenith."
     static let locked = "Your Mac is locked. Unlock it first."
     static let micOff = "Mic Mute is off in Zenith."
@@ -57,11 +65,41 @@ enum PocketDeckRules {
 
     static let maximumText = 4_000
 
-    static func plan(_ key: PocketDeckKey?, enabled: Bool, locked: Bool, now: PocketDeckNow,
-                     fileExists: (String) -> Bool) -> PocketDeckStep {
+    static func plan(_ key: PocketDeckKey?, gesture: PocketDeckGesture = .tap, enabled: Bool, locked: Bool,
+                     now: PocketDeckNow, fileExists: (String) -> Bool) -> PocketDeckStep {
         guard enabled else { return .refuse(off) }
         guard let key else { return .refuse(unknownKey) }
-        let action = key.action
+        return plan(key.action(for: gesture), title: key.title, locked: locked, now: now, fileExists: fileExists)
+    }
+
+    /// Zenith fork: a dial turned `steps` (negative: left), at most
+    /// `PocketDeckDial.maxSteps` at once.
+    static func plan(dial key: PocketDeckKey?, steps: Int, enabled: Bool, locked: Bool) -> PocketDeckStep {
+        guard enabled else { return .refuse(off) }
+        guard let key else { return .refuse(unknownKey) }
+        guard case .dial(let dial) = key.action else { return .refuse(notADial) }
+        let count = min(abs(steps), PocketDeckDial.maxSteps)
+        guard count > 0 else { return .sequence([]) }
+        let right = steps > 0
+        let press = { (key: PocketRemoteKey, modifiers: PocketModifiers) in
+            PocketRemoteAction.shortcut(PocketRemoteKeyPress(key, modifiers))
+        }
+        let action: PocketRemoteAction
+        switch dial {
+        case .volume: action = right ? .volumeUp : .volumeDown
+        case .brightness: action = right ? .brightnessUp : .brightnessDown
+        case .zoom: action = press(.character(right ? "=" : "-"), [.command])
+        case .arrows: action = press(right ? .right : .left, [])
+        case .tabs: action = press(.tab, right ? [.control] : [.control, .shift])
+        case .history: action = press(.character("z"), right ? [.command, .shift] : [.command])
+        }
+        // A locked Mac turns only what makes no keystroke.
+        if locked, dial != .volume, dial != .brightness { return .refuse(Self.locked) }
+        return .sequence(Array(repeating: .remote(action), count: count))
+    }
+
+    private static func plan(_ action: PocketDeckAction, title: String, locked: Bool, now: PocketDeckNow,
+                             fileExists: (String) -> Bool) -> PocketDeckStep {
         if locked, !allowedWhileLocked(action) { return .refuse(Self.locked) }
         switch action {
         case .remote(let remote):
@@ -87,7 +125,7 @@ enum PocketDeckRules {
             guard let muted = now.micMuted else { return .refuse(micOff) }
             return .command(.muteMic(!muted))
         case .timer(let minutes):
-            return .command(.timer(minutes: now.timerRunning ? nil : minutes, label: key.title.isEmpty ? nil : key.title))
+            return .command(.timer(minutes: now.timerRunning ? nil : minutes, label: title.isEmpty ? nil : title))
         case .setting(let id):
             guard let on = now.settings[id] else { return .refuse(unknownSetting) }
             return .command(.setSetting(id: id, on: !on))
@@ -102,6 +140,21 @@ enum PocketDeckRules {
             return .refuse(onPhone)
         case .unsupported:
             return .refuse(newer)
+        case .multi(let actions):
+            guard !actions.isEmpty else { return .refuse(noSteps) }
+            guard actions.count <= PocketDeckAction.maxSteps, actions.allSatisfy(\.isStep) else { return .refuse(badSteps) }
+            var steps: [PocketDeckStep] = []
+            for action in actions {
+                let step = plan(action, title: title, locked: locked, now: now, fileExists: fileExists)
+                // One step that can't run stops the whole key before anything happens.
+                if case .refuse = step { return step }
+                steps.append(step)
+            }
+            return .sequence(steps)
+        case .pause(let milliseconds):
+            return .wait(min(max(milliseconds, 0), PocketDeckDial.maxPause))
+        case .dial:
+            return .refuse(turnIt)
         }
     }
 
@@ -109,7 +162,8 @@ enum PocketDeckRules {
     /// awake, the timer. Remote's own rules answer for its buttons.
     static func allowedWhileLocked(_ action: PocketDeckAction) -> Bool {
         switch action {
-        case .remote, .muteMic, .keepAwake, .timer, .soundboard, .stopSounds: true
+        case .remote, .muteMic, .keepAwake, .timer, .soundboard, .stopSounds, .pause: true
+        case .multi(let actions): actions.allSatisfy(allowedWhileLocked)
         default: false
         }
     }
@@ -131,24 +185,46 @@ enum PocketDeckRules {
 /// What the editor does to the deck: the top level or one folder's keys.
 /// Folders hold keys, not other folders.
 extension PocketDeck {
-    /// The keys at the top (`folder` nil) or inside a folder key.
+    /// The keys at the top (`folder` nil), inside a folder key, or in a
+    /// profile (Zenith fork: a profile is edited as a folder is).
     func keys(in folder: String?) -> [PocketDeckKey] {
         guard let folder else { return keys }
+        if let profile = profiles.first(where: { $0.id == folder }) { return profile.keys }
         return self.folder(folder) ?? []
     }
 
     mutating func setKeys(_ next: [PocketDeckKey], in folder: String?) {
         guard let folder else { keys = next; return }
+        if let index = profiles.firstIndex(where: { $0.id == folder }) { profiles[index].keys = next; return }
         guard let index = keys.firstIndex(where: { $0.id == folder }), case .folder = keys[index].action else { return }
         keys[index].action = .folder(next)
     }
 
-    /// The folder key holding `id`; nil at the top or when it isn't on the deck.
+    /// The folder key or profile holding `id`; nil at the top or when it isn't on the deck.
     func folder(holding id: String) -> String? {
         for key in keys {
             if case .folder(let inside) = key.action, inside.contains(where: { $0.id == id }) { return key.id }
         }
-        return nil
+        return profiles.first { $0.keys.contains { $0.id == id } }?.id
+    }
+
+    /// Zenith fork: whether `id` is a profile's, not a folder key's.
+    func isProfile(_ id: String?) -> Bool {
+        guard let id else { return false }
+        return profiles.contains { $0.id == id }
+    }
+
+    /// Zenith fork: a profile for the app, or the one it has. Nil past the limit.
+    mutating func addProfile(bundleID: String, name: String) -> String? {
+        if let existing = profiles.first(where: { $0.bundleID == bundleID }) { return existing.id }
+        guard profiles.count < Self.maxProfiles else { return nil }
+        let profile = PocketDeckProfile(bundleID: bundleID, name: name)
+        profiles.append(profile)
+        return profile.id
+    }
+
+    mutating func removeProfile(_ id: String) {
+        profiles.removeAll { $0.id == id }
     }
 
     /// Adds `key` at `index` (the end when nil). A folder doesn't go into a
@@ -215,7 +291,7 @@ extension PocketDeck {
 
     /// The deck as it goes into a file: without the icons, which the Mac
     /// draws again from the apps.
-    var withoutIcons: PocketDeck { PocketDeck(keys: keys) }
+    var withoutIcons: PocketDeck { PocketDeck(keys: keys, profiles: profiles) }
 }
 
 // MARK: The first deck
@@ -271,6 +347,53 @@ enum PocketDeckText {
         case .soundboard(let sound): "Soundboard, " + (sound.file as NSString).deletingPathExtension
         case .stopSounds: "Soundboard, stops every sound"
         case .unsupported: "From a newer Zenith"
+        case .multi(let steps): steps.count == 1 ? "1 step" : "\(steps.count) steps"
+        case .pause(let milliseconds): "Waits \(PocketDeckText.seconds(milliseconds))"
+        case .dial(let dial): "Dial, " + PocketDeckText.dial(dial)
+        }
+    }
+
+    /// Zenith fork: what a step, a hold or two taps may do, by section, for
+    /// the editor's menus (pickers that open a panel come apart).
+    static let choices: [(String, [(String, PocketDeckAction)])] = {
+        let press = { (key: PocketRemoteKey, modifiers: PocketModifiers) in
+            PocketDeckAction.remote(.shortcut(PocketRemoteKeyPress(key, modifiers)))
+        }
+        return [
+            ("Keyboard", [("Shortcut", press(.character("c"), [.command])), ("Type text", .typeText("")),
+                          ("Copy text", .copyText(""))]),
+            ("Open", [("Link", .openURL("https://"))]),
+            ("Media & sound", [("Play or pause", .remote(.playPause)), ("Next track", .remote(.next)),
+                               ("Previous track", .remote(.previous)), ("Volume up", .remote(.volumeUp)),
+                               ("Volume down", .remote(.volumeDown)), ("Mute", .remote(.mute)), ("Mic", .muteMic)]),
+            ("System", [("Lock screen", .remote(.lockScreen)), ("Keep Awake", .keepAwake),
+                        ("Mission Control", .remote(.missionControl)), ("Show desktop", .remote(.showDesktop)),
+                        ("Screenshot", press(.character("4"), [.command, .shift])),
+                        ("Window left", .remote(.placeWindow(.leftHalf))), ("Window right", .remote(.placeWindow(.rightHalf))),
+                        ("Full screen", .remote(.fullScreen))]),
+            ("Flow", [("macOS Shortcut", .runShortcut(name: "")), ("Timer", .timer(minutes: 25))]),
+        ]
+    }()
+
+    /// "0.3 s".
+    static func seconds(_ milliseconds: Int) -> String {
+        String(format: "%.1f s", Double(milliseconds) / 1000)
+    }
+
+    /// "Volume", for the dial picker.
+    static func dialTitle(_ dial: PocketDeckDial) -> String {
+        let words = Self.dial(dial)
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    static func dial(_ dial: PocketDeckDial) -> String {
+        switch dial {
+        case .volume: "volume"
+        case .brightness: "brightness"
+        case .zoom: "zoom in the front app"
+        case .arrows: "← and → in the front app"
+        case .tabs: "the front app's tabs"
+        case .history: "undo and redo"
         }
     }
 

@@ -44,7 +44,10 @@ struct PocketDeckEditor: View {
     @State private var selection: String?
 
     private var keys: [PocketDeckKey] { store.deck.keys(in: folder) }
-    private var pages: [[PocketDeckSlot]] { PocketDeckPaging.pages(keys, layout: layout, inFolder: folder != nil) }
+    /// Zenith fork: a profile is a deck of its own on the phone, with no Back key.
+    private var inProfile: Bool { store.deck.isProfile(folder) }
+    private var inFolder: Bool { folder != nil && !inProfile }
+    private var pages: [[PocketDeckSlot]] { PocketDeckPaging.pages(keys, layout: layout, inFolder: inFolder) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -62,7 +65,7 @@ struct PocketDeckEditor: View {
         .onChange(of: layout) { _, _ in keepSelectionInView() }
         .onChange(of: store.deck) { _, _ in
             page = min(page, pages.count - 1)
-            if let folder, store.deck.folder(folder) == nil { self.folder = nil; page = 0 }
+            if let folder, store.deck.folder(folder) == nil, !store.deck.isProfile(folder) { self.folder = nil; page = 0 }
             if let selection, store.deck.key(selection) == nil { self.selection = nil }
         }
         .onDeleteCommand {
@@ -89,7 +92,8 @@ struct PocketDeckEditor: View {
             pageTabs
             PocketDeckGrid(slots: pages[min(page, pages.count - 1)], layout: layout, selection: $selection,
                            openFolder: open, closeFolder: close)
-            Text(folder == nil ? "Drag keys to change their order. Double-click a folder to open it. ⌫ deletes the picked key."
+            Text(inProfile ? "Shown on the phone while this app is in front on the Mac, the main deck a tap away."
+                 : folder == nil ? "Drag keys to change their order. Double-click a folder to open it. ⌫ deletes the picked key."
                                : "This folder's keys. Back, on each page, is the phone's way out.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
@@ -100,17 +104,58 @@ struct PocketDeckEditor: View {
 
     private var crumbs: some View {
         HStack(spacing: 6) {
-            Button { close() } label: {
-                Text("Deck").font(.system(size: 17, weight: .semibold))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(folder == nil ? .primary : .secondary)
-            if let folder, let key = store.deck.key(folder) {
+            profileMenu
+            if inFolder, let folder, let key = store.deck.key(folder) {
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
                 Text(key.title.isEmpty ? "Folder" : key.title).font(.system(size: 17, weight: .semibold))
             }
             Text(countLine).font(.system(size: 12)).foregroundStyle(.secondary).padding(.leading, 6)
         }
+    }
+
+    /// Zenith fork: the main deck, or one app's profile.
+    private var profileMenu: some View {
+        let profile = store.deck.profiles.first { $0.id == folder }
+        return Menu {
+            Button("Main deck") { show(nil) }
+            if !store.deck.profiles.isEmpty {
+                Section("Profiles") {
+                    ForEach(store.deck.profiles) { item in Button(item.name) { show(item.id) } }
+                }
+            }
+            Divider()
+            Button("New profile for an app…") { newProfile() }
+                .disabled(store.deck.profiles.count >= PocketDeck.maxProfiles)
+            if let profile {
+                Button("Delete the \(profile.name) profile", role: .destructive) {
+                    store.update { $0.removeProfile(profile.id) }
+                    show(nil)
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                if let profile, let icon = PocketDeckIcons.image(profile.bundleID) {
+                    Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                }
+                Text(profile?.name ?? "Deck").font(.system(size: 17, weight: .semibold))
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
+    private func show(_ container: String?) {
+        folder = container
+        page = 0
+        selection = nil
+    }
+
+    private func newProfile() {
+        guard let url = PocketDeckPickers.app(), let bundle = Bundle(url: url), let bundleID = bundle.bundleIdentifier else { return }
+        let name = PocketDeckIcons.appName(bundleID) ?? url.deletingPathExtension().lastPathComponent
+        var made: String?
+        store.update { made = $0.addProfile(bundleID: bundleID, name: name) }
+        if let made { show(made) } else { ZenithQuiet.beep() }
     }
 
     private var countLine: String {
@@ -140,7 +185,7 @@ struct PocketDeckEditor: View {
         store.update { added = $0.insert(key, in: folder) }
         guard added else { ZenithQuiet.beep(); return }
         selection = key.id
-        page = PocketDeckPaging.page(of: key.id, in: keys, layout: layout, inFolder: folder != nil)
+        page = PocketDeckPaging.page(of: key.id, in: keys, layout: layout, inFolder: inFolder)
     }
 
     private func open(_ id: String) {
@@ -151,7 +196,7 @@ struct PocketDeckEditor: View {
     }
 
     private func close() {
-        guard let folder else { return }
+        guard let folder, !inProfile else { return }
         self.folder = nil
         selection = folder
         keepSelectionInView()
@@ -159,7 +204,7 @@ struct PocketDeckEditor: View {
 
     private func keepSelectionInView() {
         guard let selection else { page = min(page, pages.count - 1); return }
-        page = PocketDeckPaging.page(of: selection, in: keys, layout: layout, inFolder: folder != nil)
+        page = PocketDeckPaging.page(of: selection, in: keys, layout: layout, inFolder: inFolder)
     }
 }
 
@@ -368,6 +413,8 @@ private struct PocketDeckLibrary: View {
         var flow = [
             item("macOS Shortcut", "square.stack.3d.up.fill", "pink", keyTitle: "", .runShortcut(name: "")),
             item("Timer", "timer", "purple", keyTitle: "Focus", .timer(minutes: 25)),
+            item("Several steps", "list.number", "purple", keyTitle: "Steps", .multi([])),
+            item("Dial", "dial.medium.fill", "blue", keyTitle: "", .dial(.volume)),
         ]
         if !inFolder { flow.insert(item("Folder", "folder.fill", "slate", .folder([])), at: 0) }
         let press = { (key: PocketRemoteKey, modifiers: PocketModifiers) in
@@ -560,7 +607,11 @@ private struct PocketDeckInspector: View {
                     tintPicker(key)
                     Divider()
                     actionEditor(key)
-                    if !isFolder(key) { folderPicker(key) }
+                    if !isFolder(key), !isDial(key) {
+                        Divider()
+                        logicEditor(key)
+                    }
+                    if !isFolder(key), !store.deck.isProfile(store.deck.folder(holding: key.id)) { folderPicker(key) }
                     Divider()
                     HStack {
                         Button("Duplicate") {
@@ -722,11 +773,22 @@ private struct PocketDeckInspector: View {
 
     // MARK: What it does
 
-    @ViewBuilder
     private func actionEditor(_ key: PocketDeckKey) -> some View {
         let id = key.id
-        let set: (PocketDeckAction) -> Void = { next in store.update { $0.update(id) { $0.action = next } } }
-        switch key.action {
+        return editor(for: key.action, keyID: id, main: true) { next in store.update { $0.update(id) { $0.action = next } } }
+    }
+
+    /// Zenith fork: what an action asks for, for a key's own action, what
+    /// holding or tapping it twice does, or one step of a multi-action.
+    private func editor(for action: PocketDeckAction, keyID id: String, main: Bool,
+                        set: @escaping (PocketDeckAction) -> Void) -> AnyView {
+        AnyView(editorBody(action, keyID: id, main: main, set: set))
+    }
+
+    @ViewBuilder
+    private func editorBody(_ action: PocketDeckAction, keyID id: String, main: Bool,
+                            set: @escaping (PocketDeckAction) -> Void) -> some View {
+        switch action {
         case .remote(.shortcut(let press)):
             field("Shortcut") {
                 PocketDeckShortcutField(press: press) { set(.remote(.shortcut($0))) }
@@ -739,6 +801,7 @@ private struct PocketDeckInspector: View {
                     Spacer()
                     Button("Choose…") {
                         guard let url = PocketDeckPickers.app(), let next = Bundle(url: url)?.bundleIdentifier else { return }
+                        guard main else { set(.remote(.openApp(bundleID: next))); return }
                         store.update { $0.update(id) { key in
                             key.action = .remote(.openApp(bundleID: next))
                             if case .app = key.icon { key.icon = .app(next) }
@@ -855,6 +918,141 @@ private struct PocketDeckInspector: View {
             note("Stops every Soundboard sound playing.")
         case .unsupported:
             note("A newer Zenith made this key.")
+        case .multi(let steps):
+            stepsEditor(steps, keyID: id, set: set)
+        case .pause(let milliseconds):
+            field("Wait") {
+                Stepper(PocketDeckText.seconds(milliseconds), value: Binding(get: { milliseconds }, set: { set(.pause(milliseconds: $0)) }),
+                        in: 100...PocketDeckDial.maxPause, step: 100)
+            }
+        case .dial(let dial):
+            field("Dial") {
+                Picker("", selection: Binding(get: { dial }, set: { set(.dial($0)) })) {
+                    ForEach(PocketDeckDial.allCases, id: \.self) { Text(PocketDeckText.dialTitle($0)).tag($0) }
+                }
+                .labelsHidden()
+                Text("Slide a finger left or right on the key to turn it, a step at a time.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Multi-actions and Key Logic
+
+    /// The steps in order, each editable, with a pause where one is wanted.
+    private func stepsEditor(_ steps: [PocketDeckAction], keyID id: String, set: @escaping (PocketDeckAction) -> Void) -> some View {
+        field("Steps, in order") {
+            VStack(alignment: .leading, spacing: 10) {
+                if steps.isEmpty {
+                    Text("No steps yet. Add the first one below.").font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Text("\(index + 1)").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.secondary).frame(width: 16)
+                            Text(PocketDeckText.action(step)).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            Spacer()
+                            Button { set(.multi(Self.moved(steps, index, by: -1))) } label: { Image(systemName: "chevron.up") }
+                                .disabled(index == 0).help("Earlier")
+                            Button { set(.multi(Self.moved(steps, index, by: 1))) } label: { Image(systemName: "chevron.down") }
+                                .disabled(index == steps.count - 1).help("Later")
+                            Button { var next = steps; next.remove(at: index); set(.multi(next)) } label: { Image(systemName: "minus.circle") }
+                                .help("Remove this step")
+                        }
+                        .buttonStyle(.borderless)
+                        if Self.hasOptions(step) {
+                            editor(for: step, keyID: id, main: false) { changed in
+                                var next = steps
+                                if index < next.count { next[index] = changed }
+                                set(.multi(next))
+                            }
+                            .padding(.leading, 22)
+                        }
+                    }
+                }
+                if steps.count < PocketDeckAction.maxSteps {
+                    HStack {
+                        actionMenu("Add step", steps: true) { set(.multi(steps + [$0])) }
+                        Button("Add pause") { set(.multi(steps + [.pause(milliseconds: 300)])) }
+                    }
+                }
+                Text("Run one after another on the Mac. If one can't run, none do.").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Key Logic: what holding the key, or tapping it twice, does instead.
+    private func logicEditor(_ key: PocketDeckKey) -> some View {
+        let id = key.id
+        return VStack(alignment: .leading, spacing: 14) {
+            logicRow("When held", action: key.hold, keyID: id) { next in store.update { $0.update(id) { $0.hold = next } } }
+            logicRow("Tapped twice", action: key.doubleTap, keyID: id) { next in store.update { $0.update(id) { $0.doubleTap = next } } }
+            if key.doubleTap != nil {
+                Text("A key that knows two taps waits a moment after one, to tell them apart.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func logicRow(_ title: String, action: PocketDeckAction?, keyID id: String,
+                          set: @escaping (PocketDeckAction?) -> Void) -> some View {
+        field(title) {
+            HStack {
+                Text(action.map(PocketDeckText.action) ?? "Same as a tap").font(.system(size: 12))
+                    .foregroundStyle(action == nil ? .secondary : .primary).lineLimit(1)
+                Spacer()
+                actionMenu(action == nil ? "Choose" : "Change", steps: false) { set($0) }
+                if action != nil { Button("Clear") { set(nil) } }
+            }
+            if let action, Self.hasOptions(action) {
+                editor(for: action, keyID: id, main: false) { set($0) }
+            }
+        }
+    }
+
+    /// The actions a step or a gesture may be: as the library has them,
+    /// without folders, sounds or lists.
+    private func actionMenu(_ title: String, steps: Bool, pick: @escaping (PocketDeckAction) -> Void) -> some View {
+        Menu(title) {
+            ForEach(PocketDeckText.choices.indices, id: \.self) { section in
+                Section(PocketDeckText.choices[section].0) {
+                    ForEach(PocketDeckText.choices[section].1.indices, id: \.self) { index in
+                        let choice = PocketDeckText.choices[section].1[index]
+                        Button(choice.0) { pick(choice.1) }
+                    }
+                }
+            }
+            if !steps {
+                Section("Steps") { Button("Several steps") { pick(.multi([])) } }
+            }
+            Button("App…") {
+                if let url = PocketDeckPickers.app(), let bundleID = Bundle(url: url)?.bundleIdentifier {
+                    pick(.remote(.openApp(bundleID: bundleID)))
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    private static func moved(_ steps: [PocketDeckAction], _ index: Int, by offset: Int) -> [PocketDeckAction] {
+        var next = steps
+        let target = index + offset
+        guard next.indices.contains(index), next.indices.contains(target) else { return steps }
+        next.swapAt(index, target)
+        return next
+    }
+
+    /// Whether an action has something to set (a pause does; Lock doesn't).
+    private static func hasOptions(_ action: PocketDeckAction) -> Bool {
+        switch action {
+        case .keepAwake, .muteMic, .claude, .stopSounds, .unsupported: false
+        case .remote(let remote):
+            switch remote {
+            case .shortcut, .openApp, .placeWindow: true
+            default: false
+            }
+        default: true
         }
     }
 
@@ -889,6 +1087,11 @@ private struct PocketDeckInspector: View {
 
     private func isFolder(_ key: PocketDeckKey) -> Bool {
         if case .folder = key.action { return true }
+        return false
+    }
+
+    private func isDial(_ key: PocketDeckKey) -> Bool {
+        if case .dial = key.action { return true }
         return false
     }
 

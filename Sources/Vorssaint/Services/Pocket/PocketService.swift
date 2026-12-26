@@ -449,6 +449,8 @@ final class PocketService {
         else if case .files = command { light = true } // Zenith fork: browsing asks often (folders, previews)
         else if case .throwHold = command { light = true } // Zenith fork: Throw's hold, before each throw
         else if case .deck = command { light = true } // Zenith fork: Pocket Deck's keys, pressed as a deck's are
+        else if case .deckGesture = command { light = true } // Zenith fork: a key held or tapped twice
+        else if case .deckDial = command { light = true } // Zenith fork: a dial's turns, a few a second
         else if case .soundboard = command { light = true } // Zenith fork: Pocket Deck's soundboard opened or left
         else { light = false }
         guard light ? lightLimiter.allow(at: Date()) : limiter.allow(at: Date()) else {
