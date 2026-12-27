@@ -377,7 +377,7 @@ enum PocketDeckText {
 
     /// "0.3 s".
     static func seconds(_ milliseconds: Int) -> String {
-        String(format: "%.1f s", Double(milliseconds) / 1000)
+        String(format: "%.1f s", locale: Locale(identifier: "en_US_POSIX"), Double(milliseconds) / 1000)
     }
 
     /// "Volume", for the dial picker.
