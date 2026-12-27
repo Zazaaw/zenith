@@ -22,7 +22,12 @@ enum ZenithGPTTests {
             let models = ZenithGPTSupport.chatModels(from: Data(json.utf8))
             suite.expect(models == ["gpt-4o-mini", "gpt-5-mini", "o3"], "chat models only, sorted: \(models)")
             suite.expect(ZenithGPTSupport.defaultModel(among: models) == "gpt-5-mini", "the preferred one")
-            suite.expect(ZenithGPTSupport.defaultModel(among: ["o3"]) == "o3", "else the first")
+            suite.expect(ZenithGPTSupport.defaultModel(among: ["gpt-5-mini", "gpt-6-luna"]) == "gpt-6-luna", "the cheap new one first")
+            suite.expect(ZenithGPTSupport.defaultModel(among: ["gpt-4.1", "o3"]) == "o3", "else the first that stays")
+            suite.expect(ZenithGPTSupport.defaultModel(among: ["gpt-4.1"]) == "gpt-4.1", "else what there is")
+            suite.expect(ZenithGPTSupport.order(chosen: "") == ZenithGPTSupport.preferred, "nothing chosen")
+            suite.expect(ZenithGPTSupport.order(chosen: "gpt-4.1-mini") == ZenithGPTSupport.preferred + ["gpt-4.1-mini"], "a retiring choice last")
+            suite.expect(ZenithGPTSupport.order(chosen: "gpt-6.1-terra") == ["gpt-6.1-terra", "gpt-6-luna", "gpt-5-mini"], "the choice first, once")
             suite.expect(ZenithGPTSupport.defaultModel(among: []) == nil, "none")
             suite.expect(ZenithGPTSupport.chatModels(from: Data("nope".utf8)).isEmpty, "not JSON")
         }
@@ -54,6 +59,9 @@ enum ZenithGPTTests {
                          "text only")
             suite.expect(!ZenithGPTSupport.isReasoning("gpt-5-chat-latest"), "the chat snapshot isn't reasoning")
             suite.expect(ZenithGPTSupport.isReasoning("o4-mini"), "o series")
+            suite.expect(ZenithGPTSupport.isReasoning("gpt-6-luna") && ZenithGPTSupport.isReasoning("gpt-6.1-terra"), "GPT-6")
+            let luna = object(ZenithGPTSupport.body(model: "gpt-6-luna", instructions: "i", text: "t", json: true))
+            suite.expect(luna["reasoning_effort"] as? String == "low" && luna["max_completion_tokens"] as? Int == 4000, "room to think")
         }
         suite.run("gpt: the framing grid") {
             func jpeg(width: Int, height: Int) -> Data? {
@@ -77,7 +85,6 @@ enum ZenithGPTTests {
             suite.expect(size == CGSize(width: 768, height: 1024), "the same size with the grid: \(String(describing: size))")
             suite.expect(gridded != picture, "something drawn")
             suite.expect(PocketAskGrid.drawn(on: Data("not a picture".utf8)) == nil, "not a picture")
-            suite.expect(ZenithGPTSupport.framingModel == "gpt-4.1", "framing asks a full model")
         }
         suite.run("gpt: replies and failures") {
             let reply = #"{"choices": [{"message": {"role": "assistant", "content": "  Hello  "}}]}"#

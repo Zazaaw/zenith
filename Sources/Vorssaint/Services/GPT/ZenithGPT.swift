@@ -18,11 +18,18 @@ enum ZenithGPT {
 
     private static var key: String? { ZenithSecretStore.read(ZenithGPTDefaults.secret) }
 
-    /// The model asked, or the default for a key saved before a model was chosen.
-    static var model: String {
-        let stored = UserDefaults.standard.string(forKey: ZenithGPTDefaults.model) ?? ""
-        return stored.isEmpty ? ZenithGPTSupport.preferred[0] : stored
+    /// Models this key was turned down for, not asked again until Zenith restarts.
+    private static var refused: Set<String> = []
+
+    private static var order: [String] {
+        let all = ZenithGPTSupport.order(chosen: UserDefaults.standard.string(forKey: ZenithGPTDefaults.model) ?? "")
+        let left = all.filter { !refused.contains($0) }
+        return left.isEmpty ? all : left
     }
+
+    /// The model asked: the one chosen, or the default when none is or the
+    /// chosen one is being turned off.
+    static var model: String { order[0] }
 
     // MARK: Key
 
@@ -41,7 +48,8 @@ enum ZenithGPT {
                 return
             }
             let stored = UserDefaults.standard.string(forKey: ZenithGPTDefaults.model) ?? ""
-            if stored.isEmpty || !models.contains(stored), let pick = ZenithGPTSupport.defaultModel(among: models) {
+            refused = []
+            if stored.isEmpty || !models.contains(stored) || ZenithGPTSupport.isRetiring(stored), let pick = ZenithGPTSupport.defaultModel(among: models) {
                 UserDefaults.standard.set(pick, forKey: ZenithGPTDefaults.model)
             }
             done(.success(models))
@@ -50,6 +58,7 @@ enum ZenithGPT {
 
     static func removeKey() {
         ZenithSecretStore.delete(ZenithGPTDefaults.secret)
+        refused = []
     }
 
     /// The chat models the saved key may use.
@@ -71,17 +80,29 @@ enum ZenithGPT {
 
     // MARK: Asking
 
-    /// One question: instructions, text, and pictures; `model` instead of the chosen one.
-    static func ask(instructions: String, text: String, jpegs: [Data] = [], detail: String = "low", model: String? = nil,
+    /// One question: instructions, text, and pictures. A key that can't use
+    /// the model is asked again with the next one.
+    static func ask(instructions: String, text: String, jpegs: [Data] = [], detail: String = "low",
                     json: Bool = false, done: @escaping Done) {
+        ask(order, instructions: instructions, text: text, jpegs: jpegs, detail: detail, json: json, done: done)
+    }
+
+    private static func ask(_ models: [String], instructions: String, text: String, jpegs: [Data], detail: String,
+                            json: Bool, done: @escaping Done) {
         guard let key else { done(.failure(Failure(line: ZenithGPTSupport.noKey))); return }
         var request = URLRequest(url: ZenithGPTSupport.completions, timeoutInterval: ZenithGPTSupport.timeout)
         request.httpMethod = "POST"
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = ZenithGPTSupport.body(model: model ?? self.model, instructions: instructions, text: text,
+        request.httpBody = ZenithGPTSupport.body(model: models[0], instructions: instructions, text: text,
                                                  jpegs: jpegs, detail: detail, json: json)
         send(request) { result in
+            if case .failure(let failure) = result, let status = failure.status, [403, 404].contains(status), models.count > 1 {
+                refused.insert(models[0])
+                ask(Array(models.dropFirst()), instructions: instructions, text: text, jpegs: jpegs, detail: detail,
+                    json: json, done: done)
+                return
+            }
             done(result.flatMap { data in
                 ZenithGPTSupport.reply(from: data).map { .success($0) } ?? .failure(Failure(line: ZenithGPTSupport.empty))
             })

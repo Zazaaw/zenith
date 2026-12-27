@@ -45,8 +45,20 @@ enum ZenithGPTSupport {
 
     // MARK: Models
 
-    /// Most to least wanted when the key is saved: small and quick, able to see images.
-    static let preferred = ["gpt-5-mini", "gpt-5.1-mini", "gpt-4.1-mini", "gpt-4o-mini", "gpt-5", "gpt-4.1", "gpt-4o"]
+    /// Most to least wanted: the cheapest that sees pictures well enough first.
+    static let preferred = ["gpt-6-luna", "gpt-6.1-terra", "gpt-5-mini"]
+
+    /// OpenAI turns gpt-4o, gpt-4.1 and their minis off on 14 January 2027.
+    static func isRetiring(_ id: String) -> Bool { id.lowercased().hasPrefix("gpt-4") }
+
+    /// The models to try, in order: the one chosen, then the preferred ones a
+    /// key may use instead. A retiring choice comes last, for a key that has
+    /// nothing newer.
+    static func order(chosen: String) -> [String] {
+        let rest = preferred.filter { $0 != chosen }
+        if chosen.isEmpty { return rest }
+        return isRetiring(chosen) ? rest + [chosen] : [chosen] + rest
+    }
 
     /// Models that answer chat with text: GPT and the o series, not audio,
     /// speech, images, embeddings, search or moderation.
@@ -65,21 +77,18 @@ enum ZenithGPTSupport {
         return list.compactMap { $0["id"] as? String }.filter(isChatModel).sorted()
     }
 
-    /// Pocket Camera's framing reads where things are in a picture: a full
-    /// model does that far better than a mini one, whichever is chosen.
-    static let framingModel = "gpt-4.1"
-
-    /// The first preferred model the key can use, else the first chat model.
+    /// The first preferred model the key can use, else the first chat model
+    /// that stays, else any.
     static func defaultModel(among models: [String]) -> String? {
-        preferred.first(where: models.contains) ?? models.first
+        preferred.first(where: models.contains) ?? models.first { !isRetiring($0) } ?? models.first
     }
 
-    /// Reasoning models take an effort and refuse a temperature; the chat
-    /// snapshots of GPT-5 aren't among them.
+    /// Reasoning models (GPT-5 and later, the o series) take an effort and
+    /// refuse a temperature; the chat snapshots aren't among them.
     static func isReasoning(_ model: String) -> Bool {
         let model = model.lowercased()
         guard !model.contains("chat") else { return false }
-        return model.hasPrefix("gpt-5") || model.range(of: #"^o\d"#, options: .regularExpression) != nil
+        return model.range(of: #"^(o\d|gpt-([5-9]|\d\d))"#, options: .regularExpression) != nil
     }
 
     // MARK: Request

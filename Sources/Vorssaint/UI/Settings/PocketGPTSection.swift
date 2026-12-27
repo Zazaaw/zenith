@@ -69,9 +69,10 @@ struct PocketGPTSection: View {
         .onAppear(perform: loadModels)
     }
 
-    /// The key's models, with the chosen one first seen even before the list arrives.
+    /// The key's models that stay, with the chosen one first seen even before the list arrives.
     private var choices: [String] {
-        models.contains(model) ? models : [model] + models
+        let models = models.filter { !ZenithGPTSupport.isRetiring($0) }
+        return models.contains(model) ? models : [model] + models
     }
 
     private func choose(model name: String) {
