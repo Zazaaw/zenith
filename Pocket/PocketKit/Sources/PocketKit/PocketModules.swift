@@ -15,6 +15,10 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case camera
     /// Deck: keys for the Mac, made in Zenith, as a stream deck's.
     case deck
+    /// E-money: the card Celengan keeps, its number one tap away.
+    case emoney
+    /// Renew: how long the apps signed for 7 days have left, and doing it now.
+    case renew
     public var id: String { rawValue }
 }
 

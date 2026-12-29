@@ -26,8 +26,17 @@ final class PocketRenewer: ObservableObject {
     /// Each app's last attempt this launch.
     @Published private(set) var last: [String: (at: Date, outcome: SideloadOutcome)] = [:]
 
+    /// How far the script running now has come.
+    @Published private(set) var phase = PocketRenew.Phase.reaching
+    /// The apps asked for together (the phone's Renew, Settings' button), in turn.
+    @Published private(set) var asked: (apps: [String], since: Date)?
+    /// Where an asked renewal stopped, until the next one.
+    @Published private(set) var failure: PocketRenew.Failure?
+
     private var running = false
+    private var phaseTimer: Timer?
     private var timer: Timer?
+    private var started = Date()
     private var process: Process?
 
     private init() {}
@@ -46,9 +55,29 @@ final class PocketRenewer: ObservableObject {
 
     /// Settings' and the notice's button: now, whatever the date.
     func renewNow(_ bundle: String) {
+        if !renew([bundle]) { ZenithQuiet.beep() }
+    }
+
+    /// Renews these apps one after the other, whatever their dates; false
+    /// when one is being renewed already or none is known.
+    @discardableResult
+    func renew(_ bundles: [String]) -> Bool {
         reload()
-        guard renewing == nil, !ZenithQuiet.isOn, let record = record(bundle) else { ZenithQuiet.beep(); return }
-        attempt(record)
+        let turn = SideloadRenewRules.turn(bundles, records: records)
+        guard renewing == nil, asked == nil, !ZenithQuiet.isOn, let first = turn.first.flatMap(record) else { return false }
+        failure = nil
+        asked = (turn, Date())
+        attempt(first)
+        return true
+    }
+
+    /// What the phone's Renew page shows.
+    func shared() -> PocketRenew? {
+        guard !records.isEmpty else { return nil }
+        var renew = PocketRenew(apps: records.map { .init(id: $0.bundle, name: $0.name, expiresAt: $0.expiresAt, installedAt: $0.installedAt) },
+                                failure: failure, auto: SideloadRenewRules.autoOn())
+        if let renewing { renew.job = .init(apps: asked?.apps ?? [renewing], current: renewing, phase: phase, startedAt: asked?.since ?? started) }
+        return renew
     }
 
     // MARK: Scheduling
@@ -62,7 +91,7 @@ final class PocketRenewer: ObservableObject {
     private func schedule(now: Date) {
         timer?.invalidate()
         timer = nil
-        guard running, SideloadRenewRules.autoOn() else { return }
+        guard running, asked == nil, SideloadRenewRules.autoOn() else { return }
         if renewing == nil, let due = records.first(where: { isDue($0, now: now) }) {
             attempt(due)
             return   // the attempt's end schedules again
@@ -115,6 +144,7 @@ final class PocketRenewer: ObservableObject {
         process.currentDirectoryURL = command.directory
         var environment = ProcessInfo.processInfo.environment
         environment["DEVELOPER_DIR"] = environment["DEVELOPER_DIR"] ?? "/Applications/Xcode.app/Contents/Developer"
+        if asked != nil { environment.merge(SideloadRenewRules.askedEnvironment) { _, new in new } }
         process.environment = environment
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output ?? FileHandle.nullDevice
@@ -133,10 +163,31 @@ final class PocketRenewer: ObservableObject {
             return
         }
         self.process = process
+        phase = .reaching
+        started = Date()
         renewing = record.bundle
+        followPhase(log)
+    }
+
+    /// The script says where it is in its log; read once a second while it runs.
+    private func followPhase(_ log: URL) {
+        phaseTimer?.invalidate()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.readPhase(log) }
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        phaseTimer = timer
+    }
+
+    private func readPhase(_ log: URL) {
+        guard let text = try? String(contentsOf: log, encoding: .utf8) else { return }
+        let next = SideloadRenewRules.phase(log: text)
+        if next != phase { phase = next }
     }
 
     private func ended(_ before: SideloadRecord, status: Int32) {
+        readPhase(SideloadRenewRules.log(for: before))
+        phaseTimer?.invalidate()
+        phaseTimer = nil
         process = nil
         renewing = nil
         reload()
@@ -146,6 +197,22 @@ final class PocketRenewer: ObservableObject {
     private func finish(_ record: SideloadRecord, outcome: SideloadOutcome) {
         let now = Date()
         last[record.bundle] = (now, outcome)
+        if let asked, asked.apps.contains(record.bundle) {
+            if let reason = SideloadRenewRules.reason(outcome, phase: phase) {
+                failure = .init(apps: asked.apps, app: record.bundle, reason: reason, at: now)
+                self.asked = nil
+            } else if let index = asked.apps.firstIndex(of: record.bundle), index + 1 < asked.apps.count,
+                      let next = self.record(asked.apps[index + 1]) {
+                attempt(next)
+            } else {
+                self.asked = nil
+            }
+        } else if SideloadRenewRules.reason(outcome, phase: phase) == .signedOut {
+            // On its own it would fail every time without a word.
+            failure = .init(apps: [record.bundle], app: record.bundle, reason: .signedOut, at: now)
+        } else if failure?.reason == .signedOut, case .renewed = outcome {
+            failure = nil
+        }
         if case .renewed(let until) = outcome {
             let words = SideloadText.renewed(self.record(record.bundle) ?? record, until: until,
                                              locale: L10n.shared.language.formattingLocale(), text: text)
@@ -159,5 +226,5 @@ final class PocketRenewer: ObservableObject {
     }
 
     /// Pocket's bundle, as its install script notes it.
-    static let pocketBundle = "id.satuvisual.zenith.pocket"
+    static let pocketBundle = PocketRenew.pocket
 }

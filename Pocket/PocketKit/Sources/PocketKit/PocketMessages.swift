@@ -146,6 +146,8 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     public var prayersAhead: [Prayer]? = nil
     /// Nobody touched the Mac for two minutes; only told while Claude waits.
     public var idle: Bool? = nil
+    /// The apps signed for 7 days at a time, and their renewal (PocketRenew.swift).
+    public var renew: PocketRenew? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],
@@ -270,6 +272,9 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     case claudeCancelTask(id: String)
     /// Overnight: the Mac stays awake while the queue has work.
     case setOvernight(Bool)
+    /// Renew: sign and install these apps again, in turn. The Mac knows only
+    /// the ones its own install scripts noted; any other id is refused.
+    case renew(apps: [String])
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }

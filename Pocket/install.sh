@@ -145,7 +145,7 @@ fi
 # Xcode keeps signing with the profile it has until that runs out, so a build
 # in the last days would install the same date again. Pocket's profiles with
 # under three days left are set aside first, and Xcode makes new ones; if the
-# build fails they go back.
+# build fails they go back. RENEW_WITHIN_DAYS=7 asks for new ones whatever is left.
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 aside="build/old-profiles"
 set_aside=()
@@ -155,7 +155,7 @@ for profile in "$profiles"/*.mobileprovision(N); do
     [[ "$id" == "$team.$BUNDLE_ID" || "$id" == "$team.$BUNDLE_ID".* ]] || continue
     ends=$(plutil -extract ExpirationDate raw - 2>/dev/null <<< "$plist") || continue
     left=$(( $(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$ends" +%s) - $(date +%s) ))
-    (( left < 3 * 86400 )) || continue
+    (( left < ${RENEW_WITHIN_DAYS:-3} * 86400 )) || continue
     mkdir -p "$aside"
     mv "$profile" "$aside/" && set_aside+=("${profile:t}")
 done
@@ -180,6 +180,10 @@ if ! xcodebuild -project Pocket.xcodeproj -scheme Pocket -configuration Release 
         -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
         DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic build > "$log" 2>&1; then
     put_back
+    if (( RENEW )) && grep -q "No Accounts" "$log"; then
+        print -u2 "\n✗ Xcode is signed out: Xcode → Settings → Accounts, add your Apple ID."
+        exit 4
+    fi
     grep -E "error:" "$log" | sort -u | head -10 >&2 || true
     fail "The build failed (full log: Pocket/$log)." \
         "No account or certificate: Xcode → Settings → Accounts, add your Apple ID, then try again." \

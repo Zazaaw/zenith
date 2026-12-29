@@ -51,6 +51,7 @@ struct ZenithPocketExpiryStrings {
     let autoRenew = "Renew Pocket on its own"
     let autoRenewCaption = "In the last two days before it expires, Zenith builds and installs Pocket again whenever your iPhone is on this Mac’s Wi-Fi or cable, and says so in the island. It needs Xcode signed in with the same Apple ID, and Pocket installed once with Pocket/install.sh."
     let renewNow = "Renew Now"
+    let signedOut = "Xcode is signed out. Add your Apple ID in Xcode → Settings → Accounts, then renew."
     let renewLog = "Show Log"
     let manualOnly = "Renewing on its own is off: use Renew Now before it expires."
     let notInstalledYet = "Install Pocket once with Pocket/install.sh: after that, Zenith can renew it."

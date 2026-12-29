@@ -22,7 +22,7 @@ import Testing
         // Duplicates dropped, missing modules added at the end, pins only
         // those on, in the Shelf's order, and no more than fit.
         let prefs = PocketModulePrefs(order: [.devices, .devices], off: [.files], pinned: [.files, .remote, .devices, .remote])
-        #expect(prefs.order == [.devices, .remote, .files, .throwing, .camera, .deck])
+        #expect(prefs.order == [.devices, .remote, .files, .throwing, .camera, .deck, .emoney, .renew])
         #expect(prefs.pinned == [.devices, .remote])
     }
 
@@ -30,7 +30,7 @@ import Testing
         var prefs = PocketModulePrefs.standard
         prefs.setOn(.remote, false)
         #expect(!prefs.isOn(.remote) && !prefs.isPinned(.remote))
-        #expect(prefs.on == [.files, .devices, .throwing, .camera, .deck])
+        #expect(prefs.on == [.files, .devices, .throwing, .camera, .deck, .emoney, .renew])
         // Off can't be pinned; on again, it can.
         #expect(!pin(&prefs, .remote, true))
         prefs.setOn(.remote, true)
@@ -51,18 +51,18 @@ import Testing
     @Test func moveKeepsPinsInShelfOrder() {
         var prefs = PocketModulePrefs.standard
         prefs.move(.devices, to: 0)
-        #expect(prefs.order == [.devices, .remote, .files, .throwing, .camera, .deck])
+        #expect(prefs.order == [.devices, .remote, .files, .throwing, .camera, .deck, .emoney, .renew])
         #expect(prefs.pinned == [.devices, .remote])
         prefs.move(.devices, to: 99)
-        #expect(prefs.order == [.remote, .files, .throwing, .camera, .deck, .devices])
+        #expect(prefs.order == [.remote, .files, .throwing, .camera, .deck, .emoney, .renew, .devices])
         prefs.move(.files, to: -3)
-        #expect(prefs.order == [.files, .remote, .throwing, .camera, .deck, .devices])
+        #expect(prefs.order == [.files, .remote, .throwing, .camera, .deck, .emoney, .renew, .devices])
     }
 
     @Test func readsUnknownModules() throws {
         let json = Data(#"{"order":["meter","files"],"off":["dial","devices"],"pinned":["meter","files"]}"#.utf8)
         let prefs = try JSONDecoder().decode(PocketModulePrefs.self, from: json)
-        #expect(prefs.order == [.files, .remote, .devices, .throwing, .camera, .deck])
+        #expect(prefs.order == [.files, .remote, .devices, .throwing, .camera, .deck, .emoney, .renew])
         #expect(prefs.off == [.devices])
         #expect(PocketModuleID.throwing.rawValue == "throw")
         #expect(prefs.pinned == [.files])

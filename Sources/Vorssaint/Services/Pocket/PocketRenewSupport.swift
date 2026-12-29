@@ -59,6 +59,8 @@ enum SideloadRenewRules {
     static let retryFailed: TimeInterval = 2 * 3600
     /// The script's exit status for "the iPhone can't be reached right now".
     static let exitAway: Int32 = 3
+    /// The script's exit status for "Xcode has no Apple ID to sign with".
+    static let exitSignedOut: Int32 = 4
     /// The flag that makes a script quiet and exit with `exitAway` when away.
     static let renewFlag = "--renew"
 
@@ -138,6 +140,33 @@ enum SideloadRenewRules {
                 [directory.appendingPathComponent(record.script).path, renewFlag], directory)
     }
 
+    /// What a renewal asked for by hand adds: new profiles whatever is left,
+    /// since the scripts keep one with over three days in it.
+    static let askedEnvironment = ["RENEW_WITHIN_DAYS": "7"]
+
+    /// How far the script has come, from what it printed.
+    static func phase(log: String) -> PocketRenew.Phase {
+        if log.contains("▸ Installing") { return .installing }
+        return log.contains("▸ Building") ? .signing : .reaching
+    }
+
+    /// The apps asked for, as they are renewed: only noted ones, each once,
+    /// Pocket last (installing it closes the app that asked).
+    static func turn(_ asked: [String], records: [SideloadRecord]) -> [String] {
+        let known = records.map(\.bundle).filter(asked.contains)
+        return known.filter { $0 != PocketRenew.pocket } + known.filter { $0 == PocketRenew.pocket }
+    }
+
+    /// Why an asked renewal stopped; nil when it didn't.
+    static func reason(_ outcome: SideloadOutcome, phase: PocketRenew.Phase) -> PocketRenew.Reason? {
+        switch outcome {
+        case .renewed: nil
+        case .away: phase == .installing ? .locked : .away
+        case .failed(exitSignedOut): .signedOut
+        case .failed: .failed
+        }
+    }
+
     /// Each app's own log of its last attempt.
     static func log(for record: SideloadRecord, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         home.appendingPathComponent("Library/Logs/Zenith/renew-\(record.bundle).log")
@@ -160,6 +189,7 @@ enum SideloadText {
         if renewing { return text.renewing(record.name, phone: phone) }
         switch last {
         case .away?: return text.waitingFor(phone)
+        case .failed(SideloadRenewRules.exitSignedOut)?: return text.signedOut
         case .failed?: return text.renewFailed(record.name)
         case .renewed?, nil: break
         }

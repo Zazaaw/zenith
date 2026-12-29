@@ -14,6 +14,7 @@ enum PocketRenewTests {
         suite.run("pocket-renew-schedule") { schedule(suite) }
         suite.run("pocket-renew-outcome") { outcome(suite) }
         suite.run("pocket-renew-words") { words(suite) }
+        suite.run("pocket-renew-asked") { asked(suite) }
     }
 
     private static let jakarta: Calendar = {
@@ -34,6 +35,29 @@ enum PocketRenewTests {
         SideloadRecord(bundle: "id.satuvisual.zenith.pocket", name: "Pocket", project: "/Users/faiz/Developer/personal/Swift/Pocket",
                        script: "install.sh", device: "00008110-000E553E36B9401E", deviceName: "paiz",
                        expiresAt: expires, installedAt: installed)
+    }
+
+    // MARK: Asked from the phone
+
+    private static func asked(_ suite: TestSuite) {
+        var celengan = record()
+        celengan.bundle = "id.satuvisual.celengan"
+        celengan.name = "Celengan"
+        let records = [record(), celengan]
+        suite.expect(SideloadRenewRules.turn([PocketRenew.pocket, celengan.bundle, "com.evil"], records: records) == [celengan.bundle, PocketRenew.pocket],
+                     "Pocket goes last, and an app without a note isn't renewed")
+        suite.expect(SideloadRenewRules.turn(["com.evil"], records: records).isEmpty, "nothing known, nothing runs")
+        suite.expect(SideloadRenewRules.phase(log: "") == .reaching && SideloadRenewRules.phase(log: "▸ Team\n▸ iPhone paiz") == .reaching,
+                     "before the build it is reaching the iPhone")
+        suite.expect(SideloadRenewRules.phase(log: "▸ Building (signed)") == .signing, "building is signing")
+        suite.expect(SideloadRenewRules.phase(log: "▸ Building (signed)\n✓ Built\n▸ Installing on paiz") == .installing, "then installing")
+        suite.expect(SideloadRenewRules.reason(.away, phase: .reaching) == .away && SideloadRenewRules.reason(.away, phase: .installing) == .locked,
+                     "away while installing means it locked halfway")
+        suite.expect(SideloadRenewRules.reason(.failed(4), phase: .signing) == .signedOut, "no Apple ID in Xcode is said as such")
+        suite.expect(SideloadText.status(record(), renewing: false, last: .failed(4), auto: true, now: at(29, 9), locale: locale, text: text) == text.signedOut,
+                     "Settings says it too")
+        suite.expect(SideloadRenewRules.reason(.failed(1), phase: .signing) == .failed && SideloadRenewRules.reason(.renewed(nil), phase: .installing) == nil,
+                     "a failed build says so, a renewal has no reason")
     }
 
     // MARK: Note
