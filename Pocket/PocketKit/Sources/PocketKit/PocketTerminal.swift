@@ -148,6 +148,23 @@ public enum PocketTerminal {
         return lines
     }
 
+    /// What reloads the widget when it changes: not the step Claude is on,
+    /// nor when the Mac was heard, which would spend iOS's reloads.
+    static func glance(_ snapshot: PocketWidgetSnapshot?, now: Date) -> [String] {
+        func plain(_ lines: [Line]) -> String {
+            lines.map { line in
+                line.map { part in
+                    switch part {
+                    case .text(let text, _): return text
+                    case .clock: return ""
+                    case .since(let date, _): return "\(Int(date.timeIntervalSince1970))"
+                    }
+                }.joined()
+            }.filter { !$0.hasPrefix("heard from") && !$0.hasPrefix("now ") }.joined(separator: "/")
+        }
+        return [plain(mac(snapshot, paired: true, now: now)), plain(claude(snapshot, paired: true, now: now))]
+    }
+
     /// Whether there is a turn to put on the Lock Screen.
     public static func canFollow(_ snapshot: PocketWidgetSnapshot?, now: Date) -> Bool {
         guard let mac = snapshot?.mac, PocketWidgetPresentation.reachable(mac, now: now) else { return false }

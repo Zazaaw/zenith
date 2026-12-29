@@ -307,6 +307,9 @@ public enum PocketWidgetPresentation {
             let away = min(heard, now).addingTimeInterval(PocketPresentation.offlineAfter + 1)
             if away > now, away < end { dates.insert(away) }
         }
+        // The terminal's clock counts from midnight.
+        let calendar = PocketRecapPresentation.calendar()
+        if let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)), midnight < end { dates.insert(midnight) }
         return dates.sorted()
     }
 
@@ -328,6 +331,7 @@ public enum PocketWidgetPresentation {
                      "\(awakeIsOn(snapshot, now: now))", "\(micIsOn(snapshot))", state?.macName ?? ""]
         let items = PocketPresentation.batteryItems(state, phone: snapshot?.phone, watch: snapshot?.watch, now: now)
         parts += items.prefix(4).map { "\($0.id):\($0.percent ?? -1):\($0.charging):\($0.seenAt != nil)" }
+        parts += PocketTerminal.glance(snapshot, now: now)
         return parts.joined(separator: "|")
     }
 }
