@@ -7,8 +7,9 @@ import Foundation
 // A free Apple ID has no push notifications, so the Mac wakes a closed
 // Pocket over Bluetooth instead: the phone offers a service only its Mac
 // knows, the Mac writes a counter there, and iOS gives Pocket a few seconds
-// in the background for it. The signal says only "something changed": what
-// changed is read, sealed, from the Mac's box as always.
+// in the background for it. With the signal comes the Mac's state, sealed as
+// in its box (`PocketParcel`), because a locked phone's network mostly stays
+// asleep. A Pocket that can't take it gets the bare counter and reads the box.
 //
 // The Mac is the one that connects, not the phone: macOS keeps a link of its
 // own to the owner's iPhone (Handoff and the like), and refuses a second one
@@ -19,6 +20,8 @@ extension PocketPairing {
     public var wakeServiceID: UUID { deriveUUID("bluetooth/service") }
     /// The Mac writes here when something worth a look changed.
     public var wakeCharacteristicID: UUID { deriveUUID("bluetooth/wake") }
+    /// The Mac writes its sealed state here, in parts (`PocketParcel`).
+    public var parcelCharacteristicID: UUID { deriveUUID("bluetooth/parcel") }
     /// What the phone asks of its Mac, one byte (`PocketWake.Asks`).
     public var followsCharacteristicID: UUID { deriveUUID("bluetooth/follows") }
 

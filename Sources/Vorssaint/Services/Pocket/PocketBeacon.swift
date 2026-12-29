@@ -8,8 +8,8 @@ import os
 /// Zenith fork: wakes a closed Pocket over Bluetooth (PocketWake.swift). The
 /// phone offers one service whose id comes from the pairing; the Mac finds
 /// it, over the link macOS already keeps to the iPhone or by its
-/// advertisement, and writes a counter there once the box holds the news.
-/// No content travels here. Used on the main thread; Bluetooth answers there.
+/// advertisement, and writes the sealed state there (PocketParcel.swift), or
+/// only a counter to a Pocket that can't take it. Used on the main thread; Bluetooth answers there.
 final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint", category: "pocket.beacon")
     /// What an iPhone offers on macOS's own link to it: Continuity, Battery
@@ -22,10 +22,16 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private var service: CBUUID?
     private var wakeID: CBUUID?
     private var followsID: CBUUID?
+    private var parcelID: CBUUID?
     /// Devices being asked whether they are the phone (Bluetooth keeps none alive itself).
     private var asked: [UUID: CBPeripheral] = [:]
     private var phone: CBPeripheral?
     private var wake: CBCharacteristic?
+    private var parcel: CBCharacteristic?
+    /// The state as last written to the box, sealed for this link.
+    private var state: Data?
+    /// What is left to write of the parcel on its way.
+    private var parts: ArraySlice<Data> = []
     private var lookTimer: Timer?
     private var counter: UInt32 = 0
     /// The last signal the phone took; behind `counter`, it missed some.
@@ -46,6 +52,7 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         service = CBUUID(nsuuid: pairing.wakeServiceID)
         wakeID = CBUUID(nsuuid: pairing.wakeCharacteristicID)
         followsID = CBUUID(nsuuid: pairing.followsCharacteristicID)
+        parcelID = CBUUID(nsuuid: pairing.parcelCharacteristicID)
         manager = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
     }
 
@@ -60,11 +67,15 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             }
         }
         manager = nil
+        state = nil
         asked = [:]
         lost()
     }
 
-    /// The box was just written: tell the phone to read it.
+    /// The state in the box now, for the next signal.
+    func carry(_ sealed: Data?) { state = sealed }
+
+    /// The box was just written: tell the phone.
     func signal() {
         againTimer?.invalidate(); againTimer = nil
         counter &+= 1
@@ -85,6 +96,8 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private func lost() {
         phone = nil
         wake = nil
+        parcel = nil
+        parts = []
         writing = nil
         followsSteps = false
         againTimer?.invalidate(); againTimer = nil
@@ -93,7 +106,22 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private func send() {
         guard let phone, let wake, phone.state == .connected, writing == nil else { return }
         writing = counter
+        if parcel != nil, let state {
+            // What fits one packet: longer writes would be cut up again below.
+            let size = min(phone.maximumWriteValueLength(for: .withoutResponse), 512)
+            parts = PocketParcel.parts(state, counter: counter, size: size)[...]
+            if !parts.isEmpty {
+                Self.log.notice("sending \(state.count) bytes in \(self.parts.count) parts")
+                sendPart()
+                return
+            }
+        }
         phone.writeValue(PocketWake.payload(counter), for: wake, type: .withResponse)
+    }
+
+    private func sendPart() {
+        guard let phone, let parcel, let part = parts.popFirst() else { return }
+        phone.writeValue(part, for: parcel, type: .withResponse)
     }
 
     // MARK: Finding the phone
@@ -153,7 +181,7 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     // MARK: On the phone
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard asked[peripheral.identifier] != nil, let service, let wakeID, let followsID else { return }
+        guard asked[peripheral.identifier] != nil, let service, let wakeID, let followsID, let parcelID else { return }
         guard let offer = peripheral.services?.first(where: { $0.uuid == service }) else {
             // Another device, or Pocket isn't running there: asked again
             // later, or as soon as it advertises.
@@ -161,7 +189,7 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             if let manager, manager.state == .poweredOn, !manager.isScanning { manager.scanForPeripherals(withServices: [service]) }
             return
         }
-        peripheral.discoverCharacteristics([wakeID, followsID], for: offer)
+        peripheral.discoverCharacteristics([wakeID, followsID, parcelID], for: offer)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
@@ -176,6 +204,8 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         Self.log.notice("phone found")
         phone = peripheral
         wake = found
+        parcel = service.characteristics?.first { $0.uuid == parcelID }
+        parts = []
         writing = nil
         manager?.stopScan()
         if let follows = service.characteristics?.first(where: { $0.uuid == followsID }) {
@@ -195,6 +225,7 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         guard peripheral.identifier == phone?.identifier, let sent = writing else { return }
+        if error == nil, !parts.isEmpty { sendPart(); return }
         writing = nil
         if let error {
             Self.log.notice("signal lost: \(error.localizedDescription, privacy: .public)")

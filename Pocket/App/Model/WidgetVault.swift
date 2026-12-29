@@ -44,7 +44,7 @@ enum WidgetVault {
         let age = now.timeIntervalSince(saved.mac?.heardAt ?? .distantPast)
         guard force || age > PocketWidgetPresentation.refetchAfter,
               let envelope = try? await PocketCourier(pairing: pairing, me: .phone).macState() else { return saved }
-        return take(envelope, else: saved)
+        return take(envelope)
     }
 
     /// Reads the box within the few seconds iOS gives a closed app; false
@@ -59,7 +59,7 @@ enum WidgetVault {
             defer { session.finishTasksAndInvalidate() }
             do {
                 if let envelope = try await PocketCourier(pairing: pairing, me: .phone, session: session).macState() {
-                    _ = take(envelope, else: PocketWidgetSnapshot())
+                    take(envelope)
                 }
                 return true
             } catch { continue }
@@ -67,9 +67,11 @@ enum WidgetVault {
         return false
     }
 
-    private static func take(_ envelope: PocketEnvelope<PocketMacState>, else saved: PocketWidgetSnapshot) -> PocketWidgetSnapshot {
+    /// Saves what the Mac said, when it is newer.
+    @discardableResult
+    static func take(_ envelope: PocketEnvelope<PocketMacState>) -> PocketWidgetSnapshot {
         // Reread: the app may have written while the box was on its way.
-        let latest = load() ?? saved
+        let latest = load() ?? PocketWidgetSnapshot()
         let next = latest.with(envelope.body, sentAt: envelope.sentAt, heardAt: min(envelope.sentAt, Date()))
         if next != latest { save(next) }
         return next

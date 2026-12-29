@@ -722,6 +722,7 @@ final class PocketService {
         wakeKeys = keys
         wakeSteps = steps
         let id = link.pairing.macBoxID
+        beacon.carry(try? PocketSealer(pairing: link.pairing).pack(PocketEnvelope(from: .mac, body: state), purpose: PocketPurpose.box(id)))
         let generation = self.generation
         Task {
             do {

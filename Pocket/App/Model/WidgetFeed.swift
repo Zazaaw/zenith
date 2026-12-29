@@ -61,11 +61,13 @@ final class WidgetFeed {
         if dirty { write() }
     }
 
-    /// A background refresh: the Mac's box, read for the widgets. False when
-    /// it couldn't be read.
+    /// A background refresh: the Mac's box for the widgets, read unless it
+    /// already came. False when it couldn't be read.
     @discardableResult
-    func refresh(_ pairing: PocketPairing, phone: PocketDeviceReport.Device?) async -> Bool {
-        let read = await WidgetVault.reread(pairing)
+    func refresh(_ pairing: PocketPairing, phone: PocketDeviceReport.Device?,
+                 box: PocketEnvelope<PocketMacState>? = nil) async -> Bool {
+        let read: Bool
+        if let box { WidgetVault.take(box); read = true } else { read = await WidgetVault.reread(pairing) }
         if let phone { snapshot.phone = phone }
         // Takes the box the vault just saved, when it is newer.
         write()
