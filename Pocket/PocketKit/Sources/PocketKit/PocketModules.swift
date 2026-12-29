@@ -15,11 +15,14 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case camera
     /// Deck: keys for the Mac, made in Zenith, as a stream deck's.
     case deck
-    /// E-money: the card Celengan keeps, its number one tap away.
-    case emoney
+    /// Wallet: every card and ID, behind Face ID. It took E-money's place.
+    case wallet
     /// Renew: how long the apps signed for 7 days have left, and doing it now.
     case renew
     public var id: String { rawValue }
+
+    /// A name kept by an earlier build: E-money is in the Wallet now.
+    public init?(saved name: String) { self.init(rawValue: name == "emoney" ? "wallet" : name) }
 }
 
 /// Which modules are on, their order on the Shelf, and the ones pinned to
@@ -47,7 +50,7 @@ public struct PocketModulePrefs: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         // A module this build no longer has is dropped instead of failing the whole read.
         func ids(_ key: CodingKeys) -> [PocketModuleID] {
-            ((try? container.decode([String].self, forKey: key)) ?? []).compactMap(PocketModuleID.init(rawValue:))
+            ((try? container.decode([String].self, forKey: key)) ?? []).compactMap(PocketModuleID.init(saved:))
         }
         order = ids(.order)
         off = Set(ids(.off))
