@@ -104,7 +104,7 @@ enum PocketShots {
         let tabs: [(PocketModel.Tab, String)] = [
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
-            (.module(.deck), "deck"),
+            (.module(.deck), "deck"), (.module(.emoney), "emoney"), (.module(.renew), "renew"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab

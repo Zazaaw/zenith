@@ -70,6 +70,22 @@ enum PocketDemo {
 
     // MARK: The Mac
 
+    static func renew(_ now: Date) -> PocketRenew {
+        PocketRenew(apps: [
+            .init(id: "id.satuvisual.celengan", name: "Celengan", expiresAt: now.addingTimeInterval(5.2 * 86_400), installedAt: now.addingTimeInterval(-1.8 * 86_400)),
+            .init(id: PocketRenew.pocket, name: "Pocket", expiresAt: now.addingTimeInterval(6.5 * 86_400), installedAt: now.addingTimeInterval(-0.5 * 86_400)),
+        ])
+    }
+
+    /// A made-up card.
+    static var emoney: PocketEmoney {
+        let now = Date()
+        return PocketEmoney(number: "1234567890123456", balance: 42_000, checked: now.addingTimeInterval(-3 * 86_400), tops: [
+            .init(from: "Mandiri", amount: 15_000, date: now.addingTimeInterval(-3 * 3600), cash: false),
+            .init(from: "Tunai", amount: 50_000, date: now.addingTimeInterval(-8 * 86_400), cash: true),
+        ], hidden: false)
+    }
+
     static func state(now: Date = Date()) -> PocketMacState {
         var state = PocketMacState(
             macName: macName,
@@ -88,6 +104,7 @@ enum PocketDemo {
                 .init(id: "mouse", name: "Magic Mouse", kind: "mouse", percent: 45, charging: false, seenAt: now),
             ])
         state.nowPlaying?.app = "Spotify"
+        state.renew = renew(now)
         state.claude = claude(now)
         state.health = health(now)
         state.sound = PocketSound(volume: 45, muted: false, micMuted: false, outputs: [
@@ -233,6 +250,11 @@ enum PocketDemo {
             if action == .playPause { state.nowPlaying?.playing.toggle() }
         case .unlockMac:
             state.locked = false
+        case .renew(let apps):
+            for index in (state.renew?.apps ?? []).indices where apps.contains(state.renew!.apps[index].id) {
+                state.renew?.apps[index].expiresAt = now.addingTimeInterval(7 * 86_400 - 60)
+                state.renew?.apps[index].installedAt = now
+            }
         case .setSetting(let id, let on):
             if let index = state.settings?.toggles.firstIndex(where: { $0.id == id }) { state.settings?.toggles[index].on = on }
         case .answer(let id, _):

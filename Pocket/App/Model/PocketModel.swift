@@ -132,6 +132,8 @@ final class PocketModel {
     private var poll: Task<Void, Never>?
     private var presence: Task<Void, Never>?
     private var pending: [UUID: PocketCommand] = [:]
+    /// A renewal asked for, until the Mac's state shows it (PocketModel+Renew.swift).
+    var renewAsk: RenewAsk?
     private var wallpaperHash: String?
     private var fetchingWallpaper: String?
     private var reportWork: Task<Void, Never>?
@@ -615,6 +617,8 @@ final class PocketModel {
                 guard generation == self.generation, pending.removeValue(forKey: id) != nil else { return }
                 if case .answer(let questionID, _) = command { answering.remove(questionID) }
                 if case .deck(let key) = command { mark(key, ok: false) }
+                // The Renew page says it itself, in its steps.
+                if case .renew = command { renewAsk?.unanswered = true; return }
                 show(PocketPresentation.noAnswer, ok: false)
             } catch {
                 guard generation == self.generation else { return }
@@ -637,6 +641,9 @@ final class PocketModel {
         case .deck(let key), .deckGesture(let key, _):
             // A key says it on its own face; only a refusal needs words.
             mark(key, ok: result.ok)
+            if !result.ok { show(line, ok: false) }
+        case .renew:
+            renewAnswered(result)
             if !result.ok { show(line, ok: false) }
         case .deckDial:
             // A dial turns quietly; only a refusal needs words.

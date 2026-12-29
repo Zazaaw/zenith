@@ -160,10 +160,12 @@ struct Hero: View {
     var meterNote: String?
     var footnote: String?
     var onSettings: (() -> Void)?
+    /// The value's colour when it isn't its tone's (E-money's teal).
+    var accent: Color?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let tint = K.color(sentence.tone)
+        let tint = accent ?? K.color(sentence.tone)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Text(eyebrow.uppercased()).font(K.sans(11, bold: true)).tracking(1.2).foregroundStyle(K.faint).lineLimit(1)

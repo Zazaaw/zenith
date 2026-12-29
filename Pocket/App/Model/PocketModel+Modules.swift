@@ -91,6 +91,10 @@ extension PocketModel {
             guard let deck else { return "on its way" }
             let count = PocketDeckPresentation.keyCount(deck)
             return count == 1 ? "1 key" : "\(count) keys"
+        case .emoney:
+            return PocketEmoneyPresentation.caption(EmoneyStore.shared.card)
+        case .renew:
+            return PocketRenewPresentation.caption(state?.renew, now: Date())
         }
     }
 }
@@ -114,6 +118,8 @@ extension PocketModuleID {
         case .throwing: "Throw"
         case .camera: "Camera"
         case .deck: "Deck"
+        case .emoney: "E-money"
+        case .renew: "Renew"
         }
     }
 
@@ -125,6 +131,8 @@ extension PocketModuleID {
         case .throwing: "arrow.up.forward.circle.fill"
         case .camera: "camera.fill"
         case .deck: "square.grid.3x3.fill"
+        case .emoney: "creditcard.fill"
+        case .renew: "arrow.triangle.2.circlepath"
         }
     }
 
@@ -136,6 +144,8 @@ extension PocketModuleID {
         case .throwing: K.purple
         case .camera: K.red
         case .deck: K.blue
+        case .emoney: K.teal
+        case .renew: K.leaf
         }
     }
 }

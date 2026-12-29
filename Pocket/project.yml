@@ -96,7 +96,8 @@ targets:
     entitlements:
       path: App/Pocket.entitlements
       properties:
-        com.apple.security.application-groups: [group.id.satuvisual.zenith.pocket]
+        # The second one is Celengan's: Pocket reads its e-money card there.
+        com.apple.security.application-groups: [group.id.satuvisual.zenith.pocket, group.id.satuvisual.celengan]
         keychain-access-groups: [$(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared]
     scheme:
       testTargets: [PocketUITests]
