@@ -86,6 +86,18 @@ enum PocketDemo {
         ], hidden: false)
     }
 
+    static let held = PocketHeld(wallets: [.init(name: "Mandiri", balance: 1_250_000), .init(name: "BCA", balance: 2_400_000)], hidden: false)
+
+    /// Made-up cards, all drawn: the demo never shows a real one.
+    static let wallet: [PocketWalletCard] = [
+        .init(kind: .money, name: "Mandiri", detail: "Debit card", label: .account, number: "1234567890123", holder: "Alex Santoso", expires: "2028-10", drawn: 1),
+        .init(kind: .money, name: "BCA", detail: "Debit card", label: .account, number: "1234567890", holder: "Alex Santoso", drawn: 2),
+        .init(kind: .money, name: "E-wallet", detail: "Dana, GoPay and ShopeePay", label: .phone, number: "081200001234", holder: "Alex Santoso", drawn: 0),
+        .init(kind: .money, name: "E-money", label: .card, number: "1234567890123456", drawn: 3),
+        .init(kind: .id, name: "KTP", detail: "Valid for life", label: .nik, number: "3201010101900001", holder: "Alex Santoso", drawn: 2),
+        .init(kind: .other, name: "Gym", detail: "Member card", label: .other, number: "20260117", drawn: 0),
+    ]
+
     static func state(now: Date = Date()) -> PocketMacState {
         var state = PocketMacState(
             macName: macName,

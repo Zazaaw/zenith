@@ -2,28 +2,7 @@
 // Copyright (C) 2026 Satu Visual
 
 import Foundation
-import Observation
 import PocketKit
-import UIKit
-
-/// The e-money card, read from the folder Celengan shares. Read again each
-/// time Pocket or its page comes up; never written, never sent anywhere.
-@MainActor
-@Observable
-final class EmoneyStore {
-    static let shared = EmoneyStore()
-
-    private(set) var card: PocketEmoney?
-
-    private init() { load() }
-
-    func load() {
-        if PocketDemo.isOn { card = PocketDemo.emoney; return }
-        let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PocketEmoney.group)
-        let next = folder.flatMap { try? Data(contentsOf: $0.appendingPathComponent(PocketEmoney.file)) }.flatMap(PocketEmoney.read)
-        if next != card { card = next }
-    }
-}
 
 /// Renewing the apps signed for 7 days, asked from here and done by Zenith.
 extension PocketModel {

@@ -45,7 +45,7 @@ final class PocketModel {
             case "mac": self = .mac
             case "shelf": self = .shelf
             default:
-                guard let module = PocketModuleID(rawValue: host) else { return nil }
+                guard let module = PocketModuleID(saved: host) else { return nil }
                 self = .module(module)
             }
         }
@@ -65,6 +65,8 @@ final class PocketModel {
     static let presenceEvery: TimeInterval = 60
 
     private(set) var pairing: PocketPairing?
+    /// A card is open in the Wallet: the island bar steps aside for the rest of the stack.
+    var walletCardOpen = false
     private(set) var link: PocketLink.Status = .offline
     private(set) var state: PocketMacState?
     /// The Mac's clock when the shown state was sent (to count a song on).

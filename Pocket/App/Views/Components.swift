@@ -256,3 +256,30 @@ struct PillButton: View {
         .pressable()
     }
 }
+
+/// Wallet's and Renew's buttons: 52 points tall, ink or a lifted card.
+struct WideCapsule: ViewModifier {
+    let primary: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(primary ? K.inverse : K.fg)
+            .frame(maxWidth: .infinity).frame(height: 52)
+            .background(primary ? K.fg : K.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(primary ? Color.clear : K.border, lineWidth: 1))
+            .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.4)
+    }
+}
+
+extension K {
+    /// The Wallet's colour, readable on both themes.
+    static let teal = dynamic(light: Color(red: 0.059, green: 0.431, blue: 0.471), dark: Color(red: 0.424, green: 0.780, blue: 0.820))
+    /// Emerald that reads as text on both themes.
+    static let leaf = dynamic(light: Color(red: 0.016, green: 0.471, blue: 0.341), dark: Color(red: 0.310, green: 0.749, blue: 0.553))
+    static let leafSoft = dynamic(light: Color(red: 0.867, green: 0.953, blue: 0.918), dark: Color(red: 0.071, green: 0.161, blue: 0.122))
+    /// Renew's bars: the days an app has, and the last two, which are Zenith's.
+    static let bar = dynamic(light: Color(red: 0.063, green: 0.659, blue: 0.467), dark: Color(red: 0.310, green: 0.749, blue: 0.553))
+    static let barLast = dynamic(light: Color(red: 0.659, green: 0.878, blue: 0.796), dark: Color(red: 0.137, green: 0.318, blue: 0.239))
+}
