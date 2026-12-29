@@ -5,6 +5,7 @@ import Foundation
 import Observation
 import PocketKit
 import UIKit
+import WidgetKit
 
 /// Everything the screens show, and the one link to the Mac.
 ///
@@ -118,6 +119,8 @@ final class PocketModel {
     /// keeps its own card for it).
     var showingFiles = false
     var showingCamera = false
+    /// A page a notification opened, or Home's day.
+    var showingPage: PocketPage?
     /// The Shelf's modules: on or off, their order, and the island's pins.
     private(set) var modules: PocketModulePrefs = PocketModel.loadModules()
     /// A code scanned (or opened) while already paired, waiting for a yes.
@@ -200,8 +203,30 @@ final class PocketModel {
         observeBattery()
         phone = PhoneBattery.read()
         WidgetFeed.shared.phoneChanged(phone)
+        WidgetVault.openedAt = Date()
+        WidgetCenter.shared.reloadTimelines(ofKind: "PocketTerminal")
+        PocketFollow.shared.sync()
+        Task { await PocketNotices.shared.opened(paired: pairing != nil) }
         guard let pairing else { return }
         start(pairing)
+    }
+
+    /// Where a tapped notification leads.
+    func go(to route: PocketAlert.Route) {
+        showingSettings = false
+        showingFiles = false
+        showingCamera = false
+        showingPage = nil
+        switch route {
+        case .today: showingPage = .today
+        case .week: showingPage = .week
+        case .prayers: showingPage = .prayers
+        case .sites: showingPage = .sites
+        case .safety: showingPage = .safety
+        case .devices: open(PocketModuleID.devices)
+        case .claude: tab = .claude
+        case .settings: showingSettings = true
+        }
     }
 
     func movedToBackground() {
@@ -299,12 +324,14 @@ final class PocketModel {
         }
         stop()
         forgetMac()
+        PocketNotices.shared.forget()
         pairing = next
         WatchBridge.shared.pairingChanged(next)
         WakeListener.shared.start(next)
         WidgetFeed.shared.pairingChanged(paired: true, phone: phone, watch: watch)
         tab = .home
         if active { start(next) }
+        Task { await PocketNotices.shared.opened(paired: true) }
     }
 
     /// Forgets the key. The phone's box is emptied first, so Zenith drops
@@ -319,6 +346,8 @@ final class PocketModel {
         WakeListener.shared.start(nil)
         WidgetFeed.shared.pairingChanged(paired: false, phone: phone, watch: watch)
         forgetMac()
+        PocketNotices.shared.forget()
+        Task { await PocketFollow.shared.unfollow(.claude); await PocketFollow.shared.unfollow(.timer) }
         showingSettings = false
     }
 
@@ -403,6 +432,7 @@ final class PocketModel {
         if !PocketDemo.isOn {
             WatchBridge.shared.stateChanged(next, sentAt: sentAt, heardAt: heardAt ?? heard)
             WidgetFeed.shared.stateChanged(next, sentAt: sentAt, heardAt: heardAt ?? heard)
+            Task { await PocketHeard.tell(next, heardAt: heardAt ?? heard) }
         }
         mac.record(next.health, at: heard)
         if next.awakeUntil == nil { awakeChoice = nil }

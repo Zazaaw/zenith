@@ -36,6 +36,9 @@ struct SettingsSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ModulesSettingsSection()
                             .blurFade(index: 2)
+                        NoticesSettingsSection()
+                            .padding(.top, 12)
+                            .blurFade(index: 3)
                         MacSettingsSection()
                             .padding(.top, 12)
                             .blurFade(index: 3)

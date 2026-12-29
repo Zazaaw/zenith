@@ -52,10 +52,12 @@ struct ClaudeView: View {
                 switch session.state {
                 case .working:
                     if !session.steps.isEmpty { ClaudeTimeline(steps: session.steps, now: now) }
+                    LockScreenButton(kind: .claude)
                     if claude.canStop == true { ClaudeStopRow(session: session) }
                 case .asking:
                     ForEach(model.claudeQuestions(session)) { ClaudeQuestionCard(question: $0, now: now) }
                     if !session.steps.isEmpty { ClaudeTimeline(steps: session.steps, now: now) }
+                    LockScreenButton(kind: .claude)
                     if claude.canStop == true { ClaudeStopRow(session: session) }
                 case .waiting, .done:
                     if let said = session.lastMessage { ClaudeSaidCard(session: session, text: said, now: now).blurFade() }

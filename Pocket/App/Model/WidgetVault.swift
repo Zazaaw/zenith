@@ -50,4 +50,26 @@ enum WidgetVault {
         if next != latest { save(next) }
         return next
     }
+
+    // MARK: Small notes between the app and its widgets
+
+    private static var notes: UserDefaults? { UserDefaults(suiteName: appGroup) }
+
+    /// When Pocket was last opened: the terminal's last login.
+    static var openedAt: Date? {
+        get { notes?.object(forKey: "openedAt") as? Date }
+        set { notes?.set(newValue, forKey: "openedAt") }
+    }
+
+    /// The terminal's tab.
+    static var terminalTab: PocketTerminal.Tab {
+        get { notes?.string(forKey: "terminalTab").flatMap(PocketTerminal.Tab.init) ?? .phone }
+        set { notes?.set(newValue.rawValue, forKey: "terminalTab") }
+    }
+
+    /// Claude's turn is on the Lock Screen.
+    static var followsClaude: Bool {
+        get { notes?.bool(forKey: "followsClaude") ?? false }
+        set { notes?.set(newValue, forKey: "followsClaude") }
+    }
 }

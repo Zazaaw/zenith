@@ -130,6 +130,7 @@ enum PocketDemo {
             PocketMacState.Prayer(name: name, at: day.addingTimeInterval(TimeInterval(minutes * 60)))
         }
         if let asr = state.prayers?.first(where: { $0.at > now }) { state.nextPrayer = asr }
+        state.recap = recap(now, coding: state.coding)
         state.settings = PocketMacSettings(toggles: [
             .init(id: "privacyBlur", title: "Privacy Blur", detail: "chats shown as they are", symbol: "eye.slash", tint: "purple", on: false),
             .init(id: "mechakey", title: "Mechakey", detail: "keyboard sounds on", symbol: "keyboard", tint: "amber", on: true),
@@ -137,6 +138,24 @@ enum PocketDemo {
             .init(id: "meetings", title: "Meetings", detail: "a heads-up before each call", symbol: "video", tint: "emerald", on: true),
         ])
         return state
+    }
+
+    /// A week that adds up, ending on the demo's day.
+    private static func recap(_ now: Date, coding: PocketMacState.Coding?) -> PocketRecap {
+        let calendar = PocketRecapPresentation.calendar(), today = shown(now)
+        let hours = [3.6, 5.1, 2.4, 6.1, 4.7, 1.6, 4.2, 3.1]
+        var days = hours.enumerated().compactMap { index, hours in
+            calendar.date(byAdding: .day, value: index - 7, to: today).map {
+                PocketRecap.Day(key: PocketRecapPresentation.key($0), seconds: Int(hours * 3600), tasks: index % 4 + 1)
+            }
+        }
+        if let coding { days[7].seconds = coding.seconds }
+        days[7].tasks = 3
+        let language = PocketRecap.Language(name: "Swift", percent: 64)
+        let mondays = (0..<8).compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }.filter { calendar.component(.weekday, from: $0) == 2 }
+        return PocketRecap(goalSeconds: coding?.goalSeconds ?? 6 * 3600, days: days,
+                           projects: [.init(name: "zenith", tasks: 1, files: 4), .init(name: "zenith-site", tasks: 2, files: 2)],
+                           languages: Dictionary(mondays.map { (PocketRecapPresentation.key($0), language) }, uniquingKeysWith: { $1 }))
     }
 
     private static func question(_ now: Date) -> PocketMacState.AgentQuestion {

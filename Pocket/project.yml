@@ -45,6 +45,7 @@ targets:
       # The control that opens Remote: an intent that opens its app is
       # built into the app too.
       - path: Widgets/OpenRemoteIntent.swift
+      - path: Shared
     dependencies:
       - package: PocketKit
       - target: PocketWatch
@@ -84,6 +85,7 @@ targets:
             CFBundleURLSchemes: [zenith-pocket]
         # The Mac's Bluetooth signal wakes Pocket in the background (PocketWake).
         UIBackgroundModes: [fetch, bluetooth-peripheral]
+        NSSupportsLiveActivities: true
         NSBluetoothAlwaysUsageDescription: Pocket listens for your Mac over Bluetooth, so it can tell you when something needs you while it's closed.
         # Files from the Mac land in Documents/From Mac, which the Files app shows.
         UIFileSharingEnabled: true
@@ -107,6 +109,7 @@ targets:
     platform: iOS
     sources:
       - path: Widgets
+      - path: Shared
       - path: App/Model/PairingStore.swift
       - path: App/Model/WidgetVault.swift
       - path: App/Views/Theme.swift
@@ -119,6 +122,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.satuvisual.zenith.pocket.widgets
+        # The Live Activity's buttons run in the app: here they only have a name.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
     info:

@@ -111,6 +111,13 @@ enum PocketShots {
             await wait(tab == .home ? 1.5 : 2.2)
             await snapPage(name)
         }
+        for page in [PocketPage.today, .week, .prayers] where only == nil || only == "pages" {
+            model.showingPage = page
+            await wait(2.2)
+            await snapPage("page-\(page.rawValue)")
+            model.showingPage = nil
+            await wait(1)
+        }
         if only == nil || only == "deck" {
             model.tab = .module(.deck)
             await wait(1.5)

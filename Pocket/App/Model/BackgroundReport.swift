@@ -26,6 +26,7 @@ enum BackgroundReport {
         guard let pairing = PairingStore.load() else { return }
         let phone = await PhoneBattery.read()
         await WidgetFeed.shared.refresh(pairing, phone: phone)
+        if let mac = WidgetVault.load()?.mac { await PocketHeard.tell(mac.state, heardAt: mac.heardAt) }
         guard let report = await PhoneBattery.report() else { return }
         try? await PocketLink(pairing: pairing, me: .phone).putBox(pairing.phoneBoxID, report)
     }

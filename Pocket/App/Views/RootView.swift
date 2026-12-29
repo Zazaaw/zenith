@@ -84,6 +84,23 @@ struct RootView: View {
         .sheet(isPresented: $model.showingSettings) {
             SettingsSheet().environment(model)
         }
+        .sheet(item: $model.showingPage) { page in
+            Group {
+                switch page {
+                case .today: RecapSheet(week: false)
+                case .week: RecapSheet(week: true)
+                case .prayers: PrayersSheet()
+                case .sites: SitesSheet(sites: model.state?.sites)
+                case .safety: SafetySheet(safety: model.state?.safety)
+                }
+            }
+            .environment(model)
+        }
+        .onChange(of: PocketNotices.shared.route, initial: true) { _, route in
+            guard let route else { return }
+            PocketNotices.shared.route = nil
+            if model.pairing != nil { model.go(to: route) }
+        }
         .sheet(isPresented: $model.showingFiles) {
             FilesSheet().environment(model)
         }

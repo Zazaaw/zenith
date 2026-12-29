@@ -149,7 +149,8 @@ extension WakeListener: @preconcurrency CBPeripheralManagerDelegate {
     }
 }
 
-/// What a wake does: the Mac's box is read for the widgets.
+/// What a wake does: the Mac's box is read for the widgets, the
+/// notifications and the Live Activity.
 @MainActor
 enum WakeWork {
     /// How it went, for the log.
@@ -157,7 +158,9 @@ enum WakeWork {
         guard let pairing = PairingStore.load() else { return "not paired" }
         let before = WidgetVault.load()?.mac?.heardAt
         await WidgetFeed.shared.refresh(pairing, phone: PhoneBattery.read())
-        guard let heard = WidgetVault.load()?.mac?.heardAt else { return "nothing read" }
+        guard let mac = WidgetVault.load()?.mac else { return "nothing read" }
+        let heard = mac.heardAt
+        await PocketHeard.tell(mac.state, heardAt: heard)
         return heard == before ? "no news" : "news \(Int(Date().timeIntervalSince(heard))) s old"
     }
 }

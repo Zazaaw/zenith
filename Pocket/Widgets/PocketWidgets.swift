@@ -6,9 +6,9 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-/// Pocket's iPhone widgets: the Mac's battery, its lock, Claude Code, and
+/// Pocket's iPhone widgets: the terminal, the Mac's battery, its lock, Claude Code, and
 /// every battery Pocket knows; their Lock Screen accessories and Remote's
-/// play/pause; and five Control Center controls.
+/// play/pause; the Live Activity; and five Control Center controls.
 ///
 /// They show what the app last heard (a file in the App Group, see
 /// `WidgetVault`), and read the Mac's box themselves over HTTPS when that is
@@ -18,6 +18,8 @@ import WidgetKit
 @main
 struct PocketWidgets: WidgetBundle {
     var body: some Widget {
+        TerminalWidget()
+        CardActivity()
         BatteryWidget()
         LockWidget()
         ClaudeWidget()

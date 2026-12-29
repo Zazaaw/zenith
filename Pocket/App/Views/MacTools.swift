@@ -508,6 +508,7 @@ struct TimerSheet: View {
                             model.stopTimer()
                         }
                     }
+                    LockScreenButton(kind: .timer)
                 } else if timer != nil {
                     PillButton(title: "Clear") { model.stopTimer() }
                 }

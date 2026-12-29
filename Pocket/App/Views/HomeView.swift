@@ -136,15 +136,23 @@ struct HomeView: View {
                     if cells > 0 {
                         HStack(spacing: 0) {
                             if let coding = state.coding {
-                                cell("Coding", PocketPresentation.duration(seconds: TimeInterval(coding.seconds)),
-                                     PocketPresentation.codingNote(coding), bar: PocketPresentation.codingProgress(coding))
+                                Button { model.showingPage = .today } label: {
+                                    cell("Coding", PocketPresentation.duration(seconds: TimeInterval(coding.seconds)),
+                                         PocketPresentation.codingNote(coding), bar: PocketPresentation.codingProgress(coding))
+                                }
+                                .pressable()
+                                .accessibilityHint("Opens today's recap")
                             }
                             if state.coding != nil && state.nextPrayer != nil {
                                 Rectangle().fill(K.border).frame(width: 1, height: 96)
                             }
                             if let prayer = state.nextPrayer {
-                                cell(prayer.name, PocketDemo.shown(prayer.at).formatted(date: .omitted, time: .shortened),
-                                     PocketPresentation.countdown(to: prayer.at, now: now), bar: nil)
+                                Button { model.showingPage = .prayers } label: {
+                                    cell(prayer.name, PocketDemo.shown(prayer.at).formatted(date: .omitted, time: .shortened),
+                                         PocketPresentation.countdown(to: prayer.at, now: now), bar: nil)
+                                }
+                                .pressable()
+                                .accessibilityHint("Opens today's prayer times")
                             }
                         }
                     }
@@ -217,6 +225,7 @@ struct HomeView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: 96, alignment: .top)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 

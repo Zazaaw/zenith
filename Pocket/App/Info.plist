@@ -57,6 +57,8 @@
 	<string>Pocket Camera keeps a copy of each shot in your photo library.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Pocket turns what you dictate into text, for a reply to Claude Code or for your Mac.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>PocketKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)id.satuvisual.zenith.pocket.shared</string>
 	<key>UIAppFonts</key>

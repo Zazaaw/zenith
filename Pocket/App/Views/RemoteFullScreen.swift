@@ -33,6 +33,8 @@ enum RemoteOrientation {
 final class PocketAppDelegate: NSObject, UIApplicationDelegate {
     /// iOS may have started Pocket in the background for the Mac's signal.
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        PocketNotices.shared.setUp()
+        PocketFollow.shared.sync()
         WakeListener.shared.start(PairingStore.load())
         return true
     }

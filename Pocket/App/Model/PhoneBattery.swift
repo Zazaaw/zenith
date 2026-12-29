@@ -28,7 +28,7 @@ enum PhoneBattery {
     }
 
     /// Read once: the profile only changes with a reinstall, which relaunches the app.
-    private static let appExpiresAt: Date? = PocketProvision.expirationDate(of: .main)
+    static let appExpiresAt: Date? = PocketProvision.expirationDate(of: .main)
 
     /// iOS gives apps "iPhone" for the device's name, so the model makes it
     /// specific ("iPhone 13 Pro"); Zenith matches either to the iPhone it
