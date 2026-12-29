@@ -39,6 +39,8 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Pocket listens for your Mac over Bluetooth, so it can tell you when something needs you while it's closed.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_zenith-pocket._tcp</string>
@@ -65,6 +67,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>

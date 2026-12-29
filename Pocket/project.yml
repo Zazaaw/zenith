@@ -82,7 +82,9 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: id.satuvisual.zenith.pocket.pair
             CFBundleURLSchemes: [zenith-pocket]
-        UIBackgroundModes: [fetch]
+        # The Mac's Bluetooth signal wakes Pocket in the background (PocketWake).
+        UIBackgroundModes: [fetch, bluetooth-central]
+        NSBluetoothAlwaysUsageDescription: Pocket listens for your Mac over Bluetooth, so it can tell you when something needs you while it's closed.
         # Files from the Mac land in Documents/From Mac, which the Files app shows.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

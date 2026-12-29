@@ -301,6 +301,7 @@ final class PocketModel {
         forgetMac()
         pairing = next
         WatchBridge.shared.pairingChanged(next)
+        WakeListener.shared.start(next)
         WidgetFeed.shared.pairingChanged(paired: true, phone: phone, watch: watch)
         tab = .home
         if active { start(next) }
@@ -315,6 +316,7 @@ final class PocketModel {
         PairingStore.delete()
         self.pairing = nil
         WatchBridge.shared.pairingChanged(nil)
+        WakeListener.shared.start(nil)
         WidgetFeed.shared.pairingChanged(paired: false, phone: phone, watch: watch)
         forgetMac()
         showingSettings = false

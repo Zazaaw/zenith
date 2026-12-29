@@ -48,6 +48,10 @@ final class PocketService {
     /// A part changed since the last live send / box write.
     private var partsDirty = false
     private var partsBoxDirty = false
+    /// Wakes a closed Pocket over Bluetooth, with what the last box held.
+    private let beacon = PocketBeacon()
+    private var wakeKeys: Set<String>?
+    private var wakeSteps: [String] = []
     /// Whether a phone has Pocket open (its `.presence`), with the moment it lapses.
     private var watching = false
     private var watchingWork: DispatchWorkItem?
@@ -280,6 +284,7 @@ final class PocketService {
         observe()
         bindSources()
         startParts(pairing: pairing, link: link)
+        beacon.start(pairing)
         Task {
             await link.start(onLive: { envelope in
                 DispatchQueue.main.async { PocketService.shared.receive(envelope, generation: generation) }
@@ -316,6 +321,8 @@ final class PocketService {
         prayerTimer?.invalidate(); prayerTimer = nil; prayerTimerAt = nil
         sinks.removeAll()
         stopParts()
+        beacon.stop()
+        wakeKeys = nil; wakeSteps = []
         unobserve()
         stopPower()
         sentInputs = nil; sentSharing = nil; sentAt = nil
@@ -646,15 +653,23 @@ final class PocketService {
         let now = Date()
         let inputs = gatherInputs(now: now)
         schedulePrayer(inputs.nextPrayer?.at)
+        let state = buildState(inputs, now: now)
         if store.link == .live, inputs != sentInputs || sharing != sentSharing || partsDirty {
-            let state = buildState(inputs, now: now)
             partsDirty = false
             sentInputs = inputs
             sentSharing = sharing
             sentAt = now
             Task { try? await link.send(.macState(state)) }
         }
-        considerBox(inputs, now: now, force: force)
+        considerBox(inputs, now: now, force: force || wantsWake(state, now: now))
+    }
+
+    /// News a closed phone is woken for doesn't wait for the minute; the
+    /// steps a Live Activity follows wait a little.
+    private func wantsWake(_ state: PocketMacState, now: Date) -> Bool {
+        if let wakeKeys, PocketWake.keys(state) != wakeKeys { return true }
+        return beacon.followsSteps && PocketWake.steps(state) != wakeSteps
+            && now.timeIntervalSince(boxAt ?? .distantPast) >= PocketWake.stepsInterval
     }
 
     private func considerBox(_ inputs: PocketMacInputs, now: Date, force: Bool) {
@@ -702,12 +717,20 @@ final class PocketService {
         DispatchQueue.main.asyncAfter(deadline: .now() + PocketCadence.heartbeat, execute: beat)
         partsBoxDirty = false
         let state = buildState(inputs, now: now)
+        let keys = PocketWake.keys(state), steps = PocketWake.steps(state)
+        let wakes = keys != wakeKeys, moves = steps != wakeSteps
+        wakeKeys = keys
+        wakeSteps = steps
         let id = link.pairing.macBoxID
         let generation = self.generation
         Task {
             do {
                 try await link.putBox(id, state)
-                DispatchQueue.main.async { PocketService.shared.boxWritten(nil, generation: generation) }
+                DispatchQueue.main.async { PocketService.shared.boxWritten(nil, generation: generation)
+                    guard generation == PocketService.shared.generation else { return }
+                    if wakes { PocketService.shared.beacon.signal(steps: false) }
+                    if moves { PocketService.shared.beacon.signal(steps: true) }
+                }
             } catch {
                 let code: Int? = { if case PocketRelayError.http(let code) = error { return code }; return nil }()
                 DispatchQueue.main.async { PocketService.shared.boxWritten(code ?? 0, generation: generation) }
@@ -722,6 +745,7 @@ final class PocketService {
         guard generation == self.generation else { return }
         if let failure {
             boxInputs = nil
+            wakeKeys = nil
             boxFailedAt = Date()
             let problem = PocketPhaseRules.relayProblem(status: failure)
             relayProblem = true

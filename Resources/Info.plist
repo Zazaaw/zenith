@@ -59,7 +59,7 @@
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Zenith uses each app's audio to adjust its volume in the mixer, to move Dynamic Island's music bars and to include the Mac's sound in the screen recordings you start. Nothing leaves your Mac.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Zenith uses Bluetooth only to read the battery level of connected peripherals. Nothing leaves your Mac.</string>
+	<string>Zenith uses Bluetooth to read the battery level of connected peripherals, to notice when your iPhone is near and to tell Zenith Pocket on it that something changed. The signal carries no content.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Zenith records your microphone only when you turn it on for a screen recording. The audio stays on your Mac unless you choose to create a temporary link.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
