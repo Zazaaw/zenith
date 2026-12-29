@@ -77,9 +77,11 @@ public enum PocketWidgetPresentation {
     public static func trimmed(_ state: PocketMacState) -> PocketMacState {
         var next = PocketWatchPresentation.trimmed(state)
         if var claude = next.claude {
-            claude.sessions = claude.sessions.map { session in
+            // The Live Activity follows one session and names its last steps.
+            claude.sessions = (state.claude?.sessions ?? []).prefix(8).map { session in
                 var s = session
                 s.lastMessage = nil
+                s.steps = Array(s.steps.suffix(4))
                 return s
             }
             next.claude = claude

@@ -31,6 +31,8 @@ public struct PocketCard: Codable, Hashable, Sendable {
     public var total: TimeInterval?
     /// What Allow and Deny answer; nil when only the Mac can.
     public var questionID: String?
+    /// The Mac lets the phone stop this turn.
+    public var canStop = false
     public var heardAt: Date
 
     init(face: Face, who: String, status: String, title: String, heardAt: Date) {
@@ -92,6 +94,7 @@ public struct PocketCard: Codable, Hashable, Sendable {
                                   title: asked ? "Stops at its next step" : hides ? "On its turn" : capital(PocketPresentation.claudeActivity(session.steps.last)),
                                   heardAt: heardAt)
             card.since = session.turnStartedAt
+            card.canStop = state.claude?.canStop == true && !asked
             if !hides { card.detail = before(session.steps) }
             return card
         }

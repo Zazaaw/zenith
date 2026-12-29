@@ -30,6 +30,12 @@ struct PocketCardTests {
         #expect(card.title == "Running python3")
         #expect(card.detail == "after build.sh, Read")
         #expect(card.since == session.turnStartedAt)
+        // What the phone keeps of a state says the same.
+        #expect(PocketCard.claude(PocketWidgetPresentation.trimmed(state(session)), sessionID: "s", stopped: nil, heardAt: now, hides: false) == card)
+        #expect(!card.canStop)
+        var stoppable = state(session)
+        stoppable.claude?.canStop = true
+        #expect(PocketCard.claude(stoppable, sessionID: "s", stopped: nil, heardAt: now, hides: false)?.canStop == true)
 
         let question = PocketMacState.AgentQuestion(id: "s@1", project: "swift", tool: "Bash", detail: "./build.sh --test", askedAt: now, answerable: true)
         card = try #require(PocketCard.claude(state(session, questions: [question]), sessionID: "s", stopped: nil, heardAt: now, hides: false))

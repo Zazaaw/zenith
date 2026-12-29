@@ -132,7 +132,11 @@ struct CardView: View {
         HStack(spacing: 8) {
             switch card.face {
             case .working:
-                Button(intent: CardButtonIntent(.stop, about: sessionID ?? "")) { label("Stop", palette) }
+                if card.canStop {
+                    Button(intent: CardButtonIntent(.stop, about: sessionID ?? "")) { label("Stop", palette) }
+                } else {
+                    Link(destination: WidgetRoute.url("claude")) { label("See it in Pocket", palette) }
+                }
             case .asks:
                 if let question = card.questionID {
                     Button(intent: CardButtonIntent(.deny, about: question)) { label("Deny", palette) }
