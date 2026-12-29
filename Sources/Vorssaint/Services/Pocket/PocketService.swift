@@ -728,8 +728,7 @@ final class PocketService {
                 try await link.putBox(id, state)
                 DispatchQueue.main.async { PocketService.shared.boxWritten(nil, generation: generation)
                     guard generation == PocketService.shared.generation else { return }
-                    if wakes { PocketService.shared.beacon.signal(steps: false) }
-                    if moves { PocketService.shared.beacon.signal(steps: true) }
+                    if wakes || (moves && PocketService.shared.beacon.followsSteps) { PocketService.shared.beacon.signal() }
                 }
             } catch {
                 let code: Int? = { if case PocketRelayError.http(let code) = error { return code }; return nil }()

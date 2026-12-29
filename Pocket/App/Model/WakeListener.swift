@@ -5,21 +5,22 @@ import CoreBluetooth
 import PocketKit
 import UIKit
 
-/// Hears the Mac while Pocket is closed (PocketWake.swift). Pocket stays
-/// connected to the service only its Mac advertises; when the Mac's counter
-/// moves, iOS runs Pocket for a few seconds and the Mac's box is read. iOS
-/// keeps the connection for a suspended app and brings an app it had closed
-/// back for it (state restoration). Closing Pocket by swiping it away stops
-/// that until it is opened again: iOS's rule.
+/// Hears the Mac while Pocket is closed (PocketWake.swift). Pocket offers a
+/// Bluetooth service only its Mac knows; when the Mac writes there, iOS runs
+/// Pocket for a few seconds and the Mac's box is read. iOS keeps the service
+/// for a suspended app and brings an app it had closed back for it (state
+/// restoration). Closing Pocket by swiping it away stops that until it is
+/// opened again: iOS's rule.
 @MainActor
 final class WakeListener: NSObject {
     static let shared = WakeListener()
     private static let restoreID = "id.satuvisual.zenith.pocket.wake"
 
-    private var central: CBCentralManager?
+    private var manager: CBPeripheralManager?
     private var pairing: PocketPairing?
-    private var mac: CBPeripheral?
-    private var steps: CBCharacteristic?
+    private var follows: CBMutableCharacteristic?
+    /// The service came back with the app: it isn't offered twice.
+    private var restored = false
     /// The Live Activity's steps are wanted too.
     private(set) var followsSteps = false
     private var work: Task<Void, Never>?
@@ -28,54 +29,54 @@ final class WakeListener: NSObject {
     /// At launch, and when the pairing changes. Creating the manager is what
     /// asks for Bluetooth the first time.
     func start(_ next: PocketPairing?) {
-        guard !PocketDemo.isOn, next != pairing || central == nil else { return }
-        if let mac { central?.cancelPeripheralConnection(mac) }
-        mac = nil
-        steps = nil
+        guard !PocketDemo.isOn, next != pairing || manager == nil else { return }
         pairing = next
         guard next != nil else {
-            if central?.state == .poweredOn { central?.stopScan() }
-            central = nil
+            if let manager, manager.state == .poweredOn {
+                manager.stopAdvertising()
+                manager.removeAllServices()
+            }
+            manager = nil
+            follows = nil
             return
         }
-        if central == nil {
-            central = CBCentralManager(delegate: self, queue: .main, options: [
-                CBCentralManagerOptionRestoreIdentifierKey: Self.restoreID,
-                CBCentralManagerOptionShowPowerAlertKey: false,
+        if manager == nil {
+            manager = CBPeripheralManager(delegate: self, queue: .main, options: [
+                CBPeripheralManagerOptionRestoreIdentifierKey: Self.restoreID,
+                CBPeripheralManagerOptionShowPowerAlertKey: false,
             ])
         } else {
-            look()
+            offer()
         }
     }
 
     func followSteps(_ on: Bool) {
         guard followsSteps != on else { return }
         followsSteps = on
-        if let mac, mac.state == .connected, let steps { mac.setNotifyValue(on, for: steps) }
-    }
-
-    private var serviceID: CBUUID? { pairing.map { CBUUID(nsuuid: $0.wakeServiceID) } }
-
-    /// Finds the Mac: one already connected to this iPhone, else by its
-    /// advertisement, which iOS also watches for while Pocket is suspended.
-    private func look() {
-        guard let central, central.state == .poweredOn, let serviceID else { return }
-        if let mac {
-            if mac.state == .connected { mac.discoverServices([serviceID]) } else { central.connect(mac) }
-        } else if let known = central.retrieveConnectedPeripherals(withServices: [serviceID]).first {
-            take(known)
-            return
+        if let manager, manager.state == .poweredOn, let follows {
+            manager.updateValue(followsValue, for: follows, onSubscribedCentrals: nil)
         }
-        // The Mac's Bluetooth address changes, so a pending connection alone
-        // may wait for one that never comes back.
-        if mac?.state != .connected { central.scanForPeripherals(withServices: [serviceID]) }
     }
 
-    private func take(_ peripheral: CBPeripheral) {
-        if let mac, mac.identifier != peripheral.identifier { central?.cancelPeripheralConnection(mac) }
-        mac = peripheral
-        peripheral.delegate = self
-        central?.connect(peripheral)
+    private var followsValue: Data { Data([followsSteps ? 1 : 0]) }
+
+    private func offer() {
+        guard let manager, manager.state == .poweredOn, let pairing else { return }
+        manager.stopAdvertising()
+        manager.removeAllServices()
+        let wake = CBMutableCharacteristic(type: CBUUID(nsuuid: pairing.wakeCharacteristicID), properties: [.write],
+                                           value: nil, permissions: [.writeable])
+        let follows = CBMutableCharacteristic(type: CBUUID(nsuuid: pairing.followsCharacteristicID), properties: [.read, .notify],
+                                              value: nil, permissions: [.readable])
+        self.follows = follows
+        let service = CBMutableService(type: CBUUID(nsuuid: pairing.wakeServiceID), primary: true)
+        service.characteristics = [wake, follows]
+        manager.add(service)
+    }
+
+    private func advertise() {
+        guard let manager, let pairing, !manager.isAdvertising else { return }
+        manager.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [CBUUID(nsuuid: pairing.wakeServiceID)]])
     }
 
     // MARK: Awake
@@ -103,87 +104,48 @@ final class WakeListener: NSObject {
     }
 }
 
-extension WakeListener: @preconcurrency CBCentralManagerDelegate {
-    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
-        guard let kept = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first else { return }
+extension WakeListener: @preconcurrency CBPeripheralManagerDelegate {
+    func peripheralManager(_ peripheral: CBPeripheralManager, willRestoreState dict: [String: Any]) {
+        guard let pairing, let kept = (dict[CBPeripheralManagerRestoredStateServicesKey] as? [CBMutableService])?
+            .first(where: { $0.uuid == CBUUID(nsuuid: pairing.wakeServiceID) }) else { return }
         WakeLog.add("restored")
-        mac = kept
-        kept.delegate = self
+        restored = true
+        follows = kept.characteristics?.first { $0.uuid == CBUUID(nsuuid: pairing.followsCharacteristicID) } as? CBMutableCharacteristic
     }
 
-    func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        WakeLog.add("bluetooth \(central.state.rawValue)")
-        look()
+    func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+        WakeLog.add("bluetooth \(peripheral.state.rawValue)")
+        guard peripheral.state == .poweredOn else { restored = false; return }
+        if restored, follows != nil { advertise() } else { offer() }
+        restored = false
     }
 
-    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard mac?.identifier != peripheral.identifier || mac?.state != .connected else { return }
-        take(peripheral)
+    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: (any Error)?) {
+        WakeLog.add(error.map { "couldn't offer: \($0.localizedDescription)" } ?? "offered")
+        if error == nil { advertise() }
     }
 
-    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        guard peripheral.identifier == mac?.identifier, let serviceID else { return }
-        WakeLog.add("connected")
-        central.stopScan()
-        peripheral.discoverServices([serviceID])
+    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+        WakeLog.add("the Mac is here")
     }
 
-    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
-        guard peripheral.identifier == mac?.identifier else { return }
-        WakeLog.add("couldn't connect: \(error?.localizedDescription ?? "-")")
-        mac = nil
-        look()
-    }
-
-    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?) {
-        guard peripheral.identifier == mac?.identifier else { return }
-        WakeLog.add("disconnected: \(error?.localizedDescription ?? "-")")
-        steps = nil
-        look()
-    }
-}
-
-extension WakeListener: @preconcurrency CBPeripheralDelegate {
-    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
-        guard peripheral.identifier == mac?.identifier, let pairing else { return }
-        guard let service = peripheral.services?.first(where: { $0.uuid == serviceID }) else {
-            // Zenith quit while the Macs' link stayed: wait for it to advertise.
-            WakeLog.add("no service")
-            central?.cancelPeripheralConnection(peripheral)
+    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+        guard request.characteristic.uuid == follows?.uuid else {
+            peripheral.respond(to: request, withResult: .readNotPermitted)
             return
         }
-        peripheral.discoverCharacteristics([CBUUID(nsuuid: pairing.wakeCharacteristicID), CBUUID(nsuuid: pairing.stepsCharacteristicID)],
-                                           for: service)
-    }
-
-    func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
-        guard peripheral.identifier == mac?.identifier, let serviceID else { return }
-        steps = nil
-        peripheral.discoverServices([serviceID])
-    }
-
-    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?) {
-        guard peripheral.identifier == mac?.identifier, let pairing else { return }
-        for characteristic in service.characteristics ?? [] {
-            if characteristic.uuid == CBUUID(nsuuid: pairing.wakeCharacteristicID) {
-                peripheral.setNotifyValue(true, for: characteristic)
-            } else {
-                steps = characteristic
-                if followsSteps { peripheral.setNotifyValue(true, for: characteristic) }
-            }
+        guard request.offset <= followsValue.count else {
+            peripheral.respond(to: request, withResult: .invalidOffset)
+            return
         }
+        request.value = followsValue.dropFirst(request.offset)
+        peripheral.respond(to: request, withResult: .success)
     }
 
-    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?) {
-        guard let pairing, characteristic.uuid == CBUUID(nsuuid: pairing.wakeCharacteristicID) else { return }
-        if let error { WakeLog.add("couldn't listen: \(error.localizedDescription)"); return }
-        // Back near the Mac: what happened meanwhile.
-        if characteristic.isNotifying { woke("listening") }
-    }
-
-    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {
-        guard error == nil else { return }
-        woke(characteristic.uuid == steps?.uuid ? "step" : "wake")
+    func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        guard let first = requests.first else { return }
+        peripheral.respond(to: first, withResult: .success)
+        woke("wake")
     }
 }
 

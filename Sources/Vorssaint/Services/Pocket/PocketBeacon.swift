@@ -6,25 +6,34 @@ import Foundation
 import os
 
 /// Zenith fork: wakes a closed Pocket over Bluetooth (PocketWake.swift). The
-/// Mac advertises one service whose id comes from the pairing, and moves a
-/// counter on it once the box holds the news. No content travels here.
-/// Used on the main thread; Bluetooth answers there too.
-final class PocketBeacon: NSObject, CBPeripheralManagerDelegate {
+/// phone offers one service whose id comes from the pairing; the Mac finds
+/// it, over the link macOS already keeps to the iPhone or by its
+/// advertisement, and writes a counter there once the box holds the news.
+/// No content travels here. Used on the main thread; Bluetooth answers there.
+final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint", category: "pocket.beacon")
+    /// What an iPhone offers on macOS's own link to it: Continuity, Battery
+    /// and Current Time. Any of them finds the iPhone among what's connected.
+    private static let iPhoneServices = ["D0611E78-BBB4-4591-A5F8-487910AE4366", "180F", "1805"].map(CBUUID.init(string:))
+    /// How often an unreached phone is looked for again.
+    private static let lookEvery: TimeInterval = 60
 
-    private var manager: CBPeripheralManager?
+    private var manager: CBCentralManager?
     private var service: CBUUID?
     private var wakeID: CBUUID?
-    private var stepsID: CBUUID?
-    private var wake: CBMutableCharacteristic?
-    private var steps: CBMutableCharacteristic?
-    private var stepListeners: Set<UUID> = []
-    private var counter = UInt32.random(in: 0...UInt32.max / 2)
-    /// Signals the Bluetooth queue had no room for.
-    private var unsent: Set<CBUUID> = []
+    private var followsID: CBUUID?
+    /// Devices being asked whether they are the phone (Bluetooth keeps none alive itself).
+    private var asked: [UUID: CBPeripheral] = [:]
+    private var phone: CBPeripheral?
+    private var wake: CBCharacteristic?
+    private var lookTimer: Timer?
+    private var counter: UInt32 = 0
+    /// The last signal the phone took; behind `counter`, it missed some.
+    private var heard: UInt32 = 0
+    private var writing: UInt32?
 
-    /// Whether a phone shows a Live Activity that follows the steps.
-    var followsSteps: Bool { !stepListeners.isEmpty }
+    /// Whether the phone shows a Live Activity that follows the steps.
+    private(set) var followsSteps = false
 
     func start(_ pairing: PocketPairing) {
         stop()
@@ -32,90 +41,148 @@ final class PocketBeacon: NSObject, CBPeripheralManagerDelegate {
               CBManager.authorization != .denied, CBManager.authorization != .restricted else { return }
         service = CBUUID(nsuuid: pairing.wakeServiceID)
         wakeID = CBUUID(nsuuid: pairing.wakeCharacteristicID)
-        stepsID = CBUUID(nsuuid: pairing.stepsCharacteristicID)
-        manager = CBPeripheralManager(delegate: self, queue: .main,
-                                      options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
+        followsID = CBUUID(nsuuid: pairing.followsCharacteristicID)
+        manager = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
     }
 
     func stop() {
+        lookTimer?.invalidate(); lookTimer = nil
         if let manager {
             manager.delegate = nil
             if manager.state == .poweredOn {
-                manager.stopAdvertising()
-                manager.removeAllServices()
+                manager.stopScan()
+                asked.values.forEach(manager.cancelPeripheralConnection)
             }
         }
         manager = nil
-        clear()
+        asked = [:]
+        lost()
     }
 
     /// The box was just written: tell the phone to read it.
-    func signal(steps onlySteps: Bool) {
+    func signal() {
         counter &+= 1
-        send(onlySteps ? steps : wake)
+        send()
     }
 
-    private func clear() {
+    private func lost() {
+        phone = nil
         wake = nil
-        steps = nil
-        stepListeners = []
-        unsent = []
+        writing = nil
+        followsSteps = false
     }
 
-    private func send(_ characteristic: CBMutableCharacteristic?) {
-        guard let manager, manager.state == .poweredOn, let characteristic else { return }
-        if manager.updateValue(PocketWake.payload(counter), for: characteristic, onSubscribedCentrals: nil) {
-            unsent.remove(characteristic.uuid)
-            Self.log.notice("signal \(characteristic.uuid == self.wakeID ? "wake" : "steps", privacy: .public) to \(characteristic.subscribedCentrals?.count ?? 0)")
-        } else {
-            unsent.insert(characteristic.uuid)
-        }
+    private func send() {
+        guard let phone, let wake, phone.state == .connected, writing == nil else { return }
+        writing = counter
+        phone.writeValue(PocketWake.payload(counter), for: wake, type: .withResponse)
     }
 
-    // MARK: CBPeripheralManagerDelegate
+    // MARK: Finding the phone
 
-    func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        guard peripheral === manager else { return }
-        Self.log.notice("state \(peripheral.state.rawValue)")
-        clear()
-        guard peripheral.state == .poweredOn, let service, let wakeID, let stepsID else { return }
-        let wake = CBMutableCharacteristic(type: wakeID, properties: [.notify], value: nil, permissions: [.readable])
-        let steps = CBMutableCharacteristic(type: stepsID, properties: [.notify], value: nil, permissions: [.readable])
-        self.wake = wake
-        self.steps = steps
-        let offer = CBMutableService(type: service, primary: true)
-        offer.characteristics = [wake, steps]
-        peripheral.removeAllServices()
-        peripheral.add(offer)
+    private func look() {
+        guard let manager, manager.state == .poweredOn, let service, wake == nil else { return }
+        for device in manager.retrieveConnectedPeripherals(withServices: [service] + Self.iPhoneServices) { ask(device) }
+        if !manager.isScanning { manager.scanForPeripherals(withServices: [service]) }
     }
 
-    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
-        guard peripheral === manager, error == nil else {
-            Self.log.error("service refused: \(error?.localizedDescription ?? "-", privacy: .public)")
+    private func ask(_ device: CBPeripheral) {
+        guard let manager, let service else { return }
+        asked[device.identifier] = device
+        device.delegate = self
+        if device.state == .connected { device.discoverServices([service]) } else { manager.connect(device) }
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard central === manager else { return }
+        Self.log.notice("state \(central.state.rawValue)")
+        lookTimer?.invalidate(); lookTimer = nil
+        asked = [:]
+        lost()
+        guard central.state == .poweredOn else { return }
+        let timer = Timer(timeInterval: Self.lookEvery, repeats: true) { [weak self] _ in self?.look() }
+        timer.tolerance = 15
+        RunLoop.main.add(timer, forMode: .common)
+        lookTimer = timer
+        look()
+    }
+
+    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
+        guard central === manager, wake == nil else { return }
+        Self.log.notice("phone advertises")
+        ask(peripheral)
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard central === manager, let service else { return }
+        peripheral.discoverServices([service])
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard central === manager else { return }
+        asked[peripheral.identifier] = nil
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard central === manager else { return }
+        asked[peripheral.identifier] = nil
+        guard peripheral.identifier == phone?.identifier else { return }
+        Self.log.notice("phone left")
+        lost()
+        look()
+    }
+
+    // MARK: On the phone
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard asked[peripheral.identifier] != nil, let service, let wakeID, let followsID else { return }
+        guard let offer = peripheral.services?.first(where: { $0.uuid == service }) else {
+            // Another device, or Pocket isn't running there: asked again
+            // later, or as soon as it advertises.
+            Self.log.notice("no Pocket there")
+            if let manager, manager.state == .poweredOn, !manager.isScanning { manager.scanForPeripherals(withServices: [service]) }
             return
         }
-        peripheral.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [service.uuid]])
+        peripheral.discoverCharacteristics([wakeID, followsID], for: offer)
     }
 
-    func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
-        Self.log.notice("advertising \(error?.localizedDescription ?? "on", privacy: .public)")
+    func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+        guard asked[peripheral.identifier] != nil, let service else { return }
+        if peripheral.identifier == phone?.identifier { lost() }
+        peripheral.discoverServices([service])
     }
 
-    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
-        guard peripheral === manager else { return }
-        Self.log.notice("phone listens")
-        if characteristic.uuid == stepsID { stepListeners.insert(central.identifier) }
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard asked[peripheral.identifier] != nil, wake == nil,
+              let found = service.characteristics?.first(where: { $0.uuid == wakeID }) else { return }
+        Self.log.notice("phone found")
+        phone = peripheral
+        wake = found
+        writing = nil
+        manager?.stopScan()
+        if let follows = service.characteristics?.first(where: { $0.uuid == followsID }) {
+            peripheral.setNotifyValue(true, for: follows)
+            peripheral.readValue(for: follows)
+        }
+        // What it missed while it was away.
+        if counter != heard { send() }
     }
 
-    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
-        guard peripheral === manager else { return }
-        Self.log.notice("phone stopped listening")
-        if characteristic.uuid == stepsID { stepListeners.remove(central.identifier) }
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral.identifier == phone?.identifier, characteristic.uuid == followsID, error == nil else { return }
+        followsSteps = characteristic.value?.first == 1
     }
 
-    func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
-        guard peripheral === manager else { return }
-        if let wakeID, unsent.contains(wakeID) { send(wake) }
-        if let stepsID, unsent.contains(stepsID) { send(steps) }
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral.identifier == phone?.identifier, let sent = writing else { return }
+        writing = nil
+        if let error {
+            Self.log.notice("signal lost: \(error.localizedDescription, privacy: .public)")
+            lost()
+            return
+        }
+        Self.log.notice("signal heard")
+        heard = sent
+        if counter != heard { send() }
     }
 }

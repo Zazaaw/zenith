@@ -5,20 +5,23 @@ import CryptoKit
 import Foundation
 
 // A free Apple ID has no push notifications, so the Mac wakes a closed
-// Pocket over Bluetooth instead: it advertises a service only its phone
-// knows, the phone stays connected to it, and a counter moving on one
-// characteristic makes iOS give Pocket a few seconds in the background. The
-// signal says only "something changed": what changed is read, sealed, from
-// the Mac's box as always.
+// Pocket over Bluetooth instead: the phone offers a service only its Mac
+// knows, the Mac writes a counter there, and iOS gives Pocket a few seconds
+// in the background for it. The signal says only "something changed": what
+// changed is read, sealed, from the Mac's box as always.
+//
+// The Mac is the one that connects, not the phone: macOS keeps a link of its
+// own to the owner's iPhone (Handoff and the like), and refuses a second one
+// coming the other way as a duplicate. This way the signal rides on that link.
 
 extension PocketPairing {
-    /// The Bluetooth service the Mac advertises to its phone.
+    /// The Bluetooth service the phone offers its Mac.
     public var wakeServiceID: UUID { deriveUUID("bluetooth/service") }
-    /// Notifies when something worth a look changed.
+    /// The Mac writes here when something worth a look changed.
     public var wakeCharacteristicID: UUID { deriveUUID("bluetooth/wake") }
-    /// Notifies as Claude Code moves on; the phone listens to it only while
-    /// it shows a Live Activity.
-    public var stepsCharacteristicID: UUID { deriveUUID("bluetooth/steps") }
+    /// One byte, 1 while the phone shows a Live Activity: only then does the
+    /// Mac also signal each step Claude Code takes.
+    public var followsCharacteristicID: UUID { deriveUUID("bluetooth/follows") }
 
     /// A random-looking (version 8) UUID from the pairing's identity.
     private func deriveUUID(_ purpose: String) -> UUID {

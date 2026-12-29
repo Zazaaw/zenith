@@ -17,7 +17,7 @@ import Testing
 
     @Test func eachPairingHasItsOwnUUIDs() {
         let a = PocketPairing.make(relay: relay, macName: "Mac"), b = PocketPairing.make(relay: relay, macName: "Mac")
-        let ids = [a.wakeServiceID, a.wakeCharacteristicID, a.stepsCharacteristicID, b.wakeServiceID]
+        let ids = [a.wakeServiceID, a.wakeCharacteristicID, a.followsCharacteristicID, b.wakeServiceID]
         #expect(Set(ids).count == 4)
         #expect(a.wakeServiceID == PocketPairing(relay: relay, pairID: a.pairID, key: b.key, macName: "Other").wakeServiceID)
         #expect(Array(a.wakeServiceID.uuidString)[14] == "8")
