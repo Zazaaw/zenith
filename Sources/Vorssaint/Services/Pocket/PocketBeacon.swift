@@ -32,6 +32,10 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private var heard: UInt32 = 0
     private var writing: UInt32?
 
+    /// Reads of the box in a row that failed on the phone.
+    private var misses = 0
+    private var againTimer: Timer?
+
     /// Whether the phone shows a Live Activity that follows the steps.
     private(set) var followsSteps = false
 
@@ -47,6 +51,7 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     func stop() {
         lookTimer?.invalidate(); lookTimer = nil
+        misses = 0
         if let manager {
             manager.delegate = nil
             if manager.state == .poweredOn {
@@ -61,8 +66,20 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     /// The box was just written: tell the phone to read it.
     func signal() {
+        againTimer?.invalidate(); againTimer = nil
         counter &+= 1
         send()
+    }
+
+    /// The phone woke but its network didn't: the same news once more, later.
+    private func missed() {
+        misses += 1
+        againTimer?.invalidate(); againTimer = nil
+        guard let wait = PocketWake.wait(afterMisses: misses) else { misses = 0; return }
+        Self.log.notice("phone couldn't read, again in \(Int(wait)) s")
+        let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in self?.signal() }
+        RunLoop.main.add(timer, forMode: .common)
+        againTimer = timer
     }
 
     private func lost() {
@@ -70,6 +87,7 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         wake = nil
         writing = nil
         followsSteps = false
+        againTimer?.invalidate(); againTimer = nil
     }
 
     private func send() {
@@ -170,7 +188,9 @@ final class PocketBeacon: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard peripheral.identifier == phone?.identifier, characteristic.uuid == followsID, error == nil else { return }
-        followsSteps = characteristic.value?.first == 1
+        let asks = PocketWake.Asks(characteristic.value)
+        followsSteps = asks.contains(.steps)
+        if asks.contains(.again) { missed() } else { misses = 0 }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {

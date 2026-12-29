@@ -23,6 +23,8 @@ final class WakeListener: NSObject {
     private var restored = false
     /// The Live Activity's steps are wanted too.
     private(set) var followsSteps = false
+    /// The last wake couldn't read the box.
+    private var missed = false
     private var work: Task<Void, Never>?
     private var again = false
 
@@ -53,12 +55,21 @@ final class WakeListener: NSObject {
     func followSteps(_ on: Bool) {
         guard followsSteps != on else { return }
         followsSteps = on
+        tellMac()
+    }
+
+    private func tellMac() {
         if let manager, manager.state == .poweredOn, let follows {
             manager.updateValue(followsValue, for: follows, onSubscribedCentrals: nil)
         }
     }
 
-    private var followsValue: Data { Data([followsSteps ? 1 : 0]) }
+    private var followsValue: Data {
+        var asks: PocketWake.Asks = []
+        if followsSteps { asks.insert(.steps) }
+        if missed { asks.insert(.again) }
+        return asks.data
+    }
 
     private func offer() {
         guard let manager, manager.state == .poweredOn, let pairing else { return }
@@ -85,7 +96,12 @@ final class WakeListener: NSObject {
     /// that comes while one is being read is read after it.
     private func woke(_ why: String) {
         let state = UIApplication.shared.applicationState
-        guard state != .active else { WakeLog.add("\(why), open"); return }
+        guard state != .active else {
+            WakeLog.add("\(why), open")
+            // Open, it hears the Mac live.
+            if missed { missed = false; tellMac() }
+            return
+        }
         guard work == nil else { again = true; return }
         let task = UIApplication.shared.beginBackgroundTask(withName: "wake") { [weak self] in
             WakeLog.add("out of time")
@@ -96,7 +112,11 @@ final class WakeListener: NSObject {
                 again = false
                 let began = Date()
                 let heard = await WakeWork.run()
-                WakeLog.add("\(why), \(state == .background ? "background" : "inactive"), \(heard), \(Int(Date().timeIntervalSince(began) * 1000)) ms")
+                if !heard.read || missed {
+                    missed = !heard.read
+                    tellMac()
+                }
+                WakeLog.add("\(why), \(state == .background ? "background" : "inactive"), \(heard.log), \(Int(Date().timeIntervalSince(began) * 1000)) ms")
             } while again && !Task.isCancelled
             work = nil
             UIApplication.shared.endBackgroundTask(task)
@@ -153,17 +173,18 @@ extension WakeListener: @preconcurrency CBPeripheralManagerDelegate {
 /// notifications and the Live Activity.
 @MainActor
 enum WakeWork {
-    /// How it went, for the log.
-    static func run() async -> String {
-        guard let pairing = PairingStore.load() else { return "not paired" }
+    /// Whether the box was read, and how it went for the log.
+    static func run() async -> (read: Bool, log: String) {
+        guard let pairing = PairingStore.load() else { return (true, "not paired") }
         let before = WidgetVault.load()?.mac?.heardAt
         let began = Date()
-        await WidgetFeed.shared.refresh(pairing, phone: PhoneBattery.read())
-        guard let mac = WidgetVault.load()?.mac else { return "nothing read" }
+        let read = await WidgetFeed.shared.refresh(pairing, phone: PhoneBattery.read())
+        guard let mac = WidgetVault.load()?.mac else { return (read, "nothing read") }
         let heard = mac.heardAt
-        let read = Int(Date().timeIntervalSince(began) * 1000)
+        let took = Int(Date().timeIntervalSince(began) * 1000)
         await PocketHeard.tell(mac.state, heardAt: heard)
-        return (heard == before ? "no news" : "news \(Int(Date().timeIntervalSince(heard))) s old") + ", read in \(read) ms"
+        let news = !read ? "couldn't read" : heard == before ? "no news" : "news \(Int(Date().timeIntervalSince(heard))) s old"
+        return (read, "\(news), \(took) ms to read")
     }
 }
 

@@ -19,8 +19,7 @@ extension PocketPairing {
     public var wakeServiceID: UUID { deriveUUID("bluetooth/service") }
     /// The Mac writes here when something worth a look changed.
     public var wakeCharacteristicID: UUID { deriveUUID("bluetooth/wake") }
-    /// One byte, 1 while the phone shows a Live Activity: only then does the
-    /// Mac also signal each step Claude Code takes.
+    /// What the phone asks of its Mac, one byte (`PocketWake.Asks`).
     public var followsCharacteristicID: UUID { deriveUUID("bluetooth/follows") }
 
     /// A random-looking (version 8) UUID from the pairing's identity.
@@ -78,6 +77,28 @@ public enum PocketWake {
             let last = session.steps.last.map { "\($0.id) \($0.phase.rawValue)" } ?? "-"
             return "\(session.id) \(last) \(session.filesChanged)"
         }
+    }
+
+    /// What the phone asks of its Mac.
+    public struct Asks: OptionSet, Sendable {
+        public let rawValue: UInt8
+        public init(rawValue: UInt8) { self.rawValue = rawValue }
+        /// It shows a Live Activity: only then does the Mac also signal each
+        /// step Claude Code takes.
+        public static let steps = Asks(rawValue: 1)
+        /// It woke but couldn't read the box (its network sleeps with it):
+        /// signal again.
+        public static let again = Asks(rawValue: 2)
+
+        public init(_ data: Data?) { self.init(rawValue: data?.first ?? 0) }
+        public var data: Data { Data([rawValue]) }
+    }
+
+    /// How long the Mac waits before signalling again for a box the phone
+    /// couldn't read, longer each time; nil when it has tried enough.
+    public static func wait(afterMisses misses: Int) -> TimeInterval? {
+        let waits: [TimeInterval] = [10, 30, 60, 120]
+        return misses >= 1 && misses <= waits.count ? waits[misses - 1] : nil
     }
 
     /// The counter as it travels: four bytes, nothing else.

@@ -63,4 +63,13 @@ import Testing
     @Test func theSignalIsOnlyACounter() {
         #expect(Array(PocketWake.payload(258)) == [0, 0, 1, 2])
     }
+
+    @Test func thePhoneAsksForAnotherSignalWhenItCouldNotRead() {
+        #expect(PocketWake.Asks(PocketWake.Asks([.steps, .again]).data) == [.steps, .again])
+        // What a Pocket from before says still reads the same.
+        #expect(PocketWake.Asks(Data([1])) == .steps && PocketWake.Asks(Data([0])) == [] && PocketWake.Asks(nil) == [])
+        let waits = (1...4).compactMap(PocketWake.wait(afterMisses:))
+        #expect(waits.count == 4 && waits == waits.sorted())
+        #expect(PocketWake.wait(afterMisses: 5) == nil && PocketWake.wait(afterMisses: 0) == nil)
+    }
 }

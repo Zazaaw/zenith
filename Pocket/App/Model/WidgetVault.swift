@@ -43,28 +43,36 @@ enum WidgetVault {
         let saved = load() ?? PocketWidgetSnapshot()
         let age = now.timeIntervalSince(saved.mac?.heardAt ?? .distantPast)
         guard force || age > PocketWidgetPresentation.refetchAfter,
-              let envelope = await box(pairing, brief: force) else { return saved }
-        // Reread: the app may have written while the box was on its way.
-        let latest = load() ?? saved
-        let next = latest.with(envelope.body, sentAt: envelope.sentAt, heardAt: min(envelope.sentAt, Date()))
-        if next != latest { save(next) }
-        return next
+              let envelope = try? await PocketCourier(pairing: pairing, me: .phone).macState() else { return saved }
+        return take(envelope, else: saved)
     }
 
-    /// `brief` is for the few seconds iOS gives a closed app: a connection
-    /// left from before the phone slept can be dead without saying so and
-    /// would hold the read until those seconds are gone. So each try opens
-    /// its own, and a stuck one is given up for a second.
-    private static func box(_ pairing: PocketPairing, brief: Bool) async -> PocketEnvelope<PocketMacState>? {
-        guard brief else { return try? await PocketCourier(pairing: pairing, me: .phone).macState() }
+    /// Reads the box within the few seconds iOS gives a closed app; false
+    /// when it couldn't. A connection left from before the phone slept can
+    /// be dead without saying so and would hold the read until those seconds
+    /// are gone, so each try opens its own and a stuck one is given up.
+    static func reread(_ pairing: PocketPairing) async -> Bool {
         for _ in 0..<2 where !Task.isCancelled {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForResource = 4
             let session = URLSession(configuration: configuration)
             defer { session.finishTasksAndInvalidate() }
-            do { return try await PocketCourier(pairing: pairing, me: .phone, session: session).macState() } catch { continue }
+            do {
+                if let envelope = try await PocketCourier(pairing: pairing, me: .phone, session: session).macState() {
+                    _ = take(envelope, else: PocketWidgetSnapshot())
+                }
+                return true
+            } catch { continue }
         }
-        return nil
+        return false
+    }
+
+    private static func take(_ envelope: PocketEnvelope<PocketMacState>, else saved: PocketWidgetSnapshot) -> PocketWidgetSnapshot {
+        // Reread: the app may have written while the box was on its way.
+        let latest = load() ?? saved
+        let next = latest.with(envelope.body, sentAt: envelope.sentAt, heardAt: min(envelope.sentAt, Date()))
+        if next != latest { save(next) }
+        return next
     }
 
     // MARK: Small notes between the app and its widgets

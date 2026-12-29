@@ -61,16 +61,19 @@ final class WidgetFeed {
         if dirty { write() }
     }
 
-    /// A background refresh: the Mac's box, read for the widgets.
-    func refresh(_ pairing: PocketPairing, phone: PocketDeviceReport.Device?) async {
-        _ = await WidgetVault.current(pairing, force: true)
+    /// A background refresh: the Mac's box, read for the widgets. False when
+    /// it couldn't be read.
+    @discardableResult
+    func refresh(_ pairing: PocketPairing, phone: PocketDeviceReport.Device?) async -> Bool {
+        let read = await WidgetVault.reread(pairing)
         if let phone { snapshot.phone = phone }
         // Takes the box the vault just saved, when it is newer.
         write()
         let key = PocketWidgetPresentation.glance(snapshot, now: Date())
-        guard key != glance else { return }
+        guard key != glance else { return read }
         glance = key
         reload(now: true)
+        return read
     }
 
     // MARK: Writing
