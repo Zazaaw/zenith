@@ -46,9 +46,9 @@
 		<string>_zenith-pocket._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Pocket uses the camera to scan the pairing code Zenith shows on your Mac, and to take photos that land on your Mac.</string>
+	<string>Pocket uses the camera to scan the pairing code Zenith shows on your Mac, to take photos that land on your Mac, and to scan cards into your Wallet.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Pocket asks for Face ID before a reply reaches Claude Code on your Mac, and before it unlocks your Mac.</string>
+	<string>Pocket asks for Face ID before it opens your Wallet, sends a reply to Claude Code on your Mac, or unlocks your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Pocket finds your Mac on this network to use it as a trackpad and to show its screen.</string>
 	<key>NSMicrophoneUsageDescription</key>

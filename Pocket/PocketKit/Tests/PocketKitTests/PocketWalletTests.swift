@@ -47,7 +47,12 @@ import Testing
         var note = PocketEmoney(number: "1111222233334444", balance: 1, checked: nil, tops: [], hidden: false)
         #expect([one, two].map { PocketWalletPresentation.isEmoney($0, among: [one, two], note: note) } == [false, true])
         note.number = ""
-        #expect([bca, one, two].map { PocketWalletPresentation.isEmoney($0, among: [bca, one, two], note: note) } == [false, true, false])
+        let all = [bca, one, two]
+        #expect(all.map { PocketWalletPresentation.isEmoney($0, among: all, note: note) } == [false, false, false])
+        #expect(all.map { PocketWalletPresentation.couldBeEmoney($0, among: all, note: note) } == [false, true, true])
+        #expect(all.map { PocketWalletPresentation.isEmoney($0, among: all, note: note, chosen: two.id) } == [false, false, true])
+        #expect(all.map { PocketWalletPresentation.couldBeEmoney($0, among: all, note: note, chosen: two.id) } == [false, true, false])
+        #expect(PocketWalletPresentation.isEmoney(one, among: [bca, one], note: note, chosen: two.id))
     }
 
     @Test func readsCards() {

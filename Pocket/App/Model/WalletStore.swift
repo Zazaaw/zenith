@@ -18,6 +18,10 @@ final class CelenganNotes {
 
     private(set) var card: PocketEmoney?
     private(set) var held: PocketHeld?
+    /// The card Celengan's e-money is, when Celengan has no number to tell by.
+    var chosen: UUID? = UserDefaults.standard.string(forKey: "walletEmoneyCard").flatMap(UUID.init) {
+        didSet { UserDefaults.standard.set(chosen?.uuidString, forKey: "walletEmoneyCard") }
+    }
 
     func load() {
         if PocketDemo.isOn { card = PocketDemo.emoney; held = PocketDemo.held; return }

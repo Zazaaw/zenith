@@ -164,12 +164,24 @@ public enum PocketWalletPresentation {
         return PocketEmoneyPresentation.rupiah(wallet.balance, hidden: held.hidden)
     }
 
-    /// Whether this is the e-money card Celengan keeps: the same number, or
-    /// the first one named so when Celengan wasn't given a number.
-    public static func isEmoney(_ card: PocketWalletCard, among cards: [PocketWalletCard], note: PocketEmoney?) -> Bool {
+    /// Whether this is the e-money card Celengan keeps: the same number, or,
+    /// when Celengan wasn't given one, the card that was chosen or the only
+    /// one that says it's e-money. Between two it doesn't guess.
+    public static func isEmoney(_ card: PocketWalletCard, among cards: [PocketWalletCard], note: PocketEmoney?, chosen: UUID? = nil) -> Bool {
         guard let note else { return false }
         if !note.number.isEmpty { return card.number.filter(\.isNumber) == note.number }
-        return cards.first { $0.label == .card && PocketWalletReader.saysEmoney($0.name + " " + $0.detail) }?.id == card.id
+        if let chosen, cards.contains(where: { $0.id == chosen }) { return card.id == chosen }
+        return emoney(cards).map(\.id) == [card.id]
+    }
+
+    /// Whether this card can be chosen as the one Celengan keeps.
+    public static func couldBeEmoney(_ card: PocketWalletCard, among cards: [PocketWalletCard], note: PocketEmoney?, chosen: UUID? = nil) -> Bool {
+        guard let note, note.number.isEmpty, !isEmoney(card, among: cards, note: note, chosen: chosen) else { return false }
+        return emoney(cards).contains { $0.id == card.id }
+    }
+
+    private static func emoney(_ cards: [PocketWalletCard]) -> [PocketWalletCard] {
+        cards.filter { $0.label == .card && PocketWalletReader.saysEmoney($0.name + " " + $0.detail) }
     }
 
     /// The services on a drawn card, from "Dana, GoPay and ShopeePay".
@@ -236,12 +248,12 @@ public enum PocketWalletReader {
     private static func long(_ lines: [Line], _ count: ClosedRange<Int>) -> String? { lines.lazy.map { digits($0.text) }.first { count.contains($0.count) } }
 
     private static func monthYear(_ text: String) -> String? {
-        guard let match = text.firstMatch(of: /(?:^|[^\d\/])(0[1-9]|1[0-2])\/(\d{2})(?![\d\/])/) else { return nil }
+        guard let match = text.firstMatch(of: #/(?:^|[^\d\/])(0[1-9]|1[0-2])\/(\d{2})(?![\d\/])/#) else { return nil }
         return "20\(match.2)-\(match.1)"
     }
 
     private static func lastDate(_ text: String) -> String? {
-        text.matches(of: /(\d{2})-(\d{2})-(20\d{2})/).map { "\($0.3)-\($0.2)-\($0.1)" }.max()
+        text.matches(of: #/(\d{2})-(\d{2})-(20\d{2})/#).map { "\($0.3)-\($0.2)-\($0.1)" }.max()
     }
 
     /// Where the card's own number stands in its picture, to cover it on a

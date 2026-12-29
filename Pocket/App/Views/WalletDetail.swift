@@ -25,7 +25,7 @@ struct WalletDetail: View {
 
     var body: some View {
         let notes = CelenganNotes.shared
-        let note = PocketWalletPresentation.isEmoney(card, among: cards, note: notes.card) ? notes.card : nil
+        let note = PocketWalletPresentation.isEmoney(card, among: cards, note: notes.card, chosen: notes.chosen) ? notes.card : nil
         let under = [PocketWalletPresentation.under(card, now: now), note.flatMap { $0.checked }.map { "checked " + PocketEmoneyPresentation.when($0, now: now) } ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
         VStack(alignment: .leading, spacing: 0) {
@@ -92,19 +92,26 @@ struct WalletDetail: View {
                     }
                     divider(true)
                 }
-                Button(action: check) {
-                    HStack {
-                        Text("Check balance in Celengan").font(K.sans(15, bold: true))
-                        Spacer()
-                        Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(K.muted)
-                    }
-                    .padding(.horizontal, 16).frame(minHeight: 54).contentShape(Rectangle())
-                }
-                .buttonStyle(RowPress())
+                action("Check balance in Celengan", "arrow.up.right", check)
+            } else if PocketWalletPresentation.couldBeEmoney(card, among: cards, note: notes.card, chosen: notes.chosen) {
+                divider(!card.number.isEmpty || !card.holder.isEmpty)
+                action("Show Celengan's e-money here", "link") { Haptics.soft(); withAnimation(Motion.spring) { notes.chosen = card.id } }
             }
         }
         .surface(radius: 20)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack {
+                Text(title).font(K.sans(15, bold: true))
+                Spacer()
+                Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(K.muted)
+            }
+            .padding(.horizontal, 16).frame(minHeight: 54).contentShape(Rectangle())
+        }
+        .buttonStyle(RowPress())
     }
 
     @ViewBuilder private func divider(_ on: Bool) -> some View { if on { Rectangle().fill(K.border).frame(height: 1) } }
