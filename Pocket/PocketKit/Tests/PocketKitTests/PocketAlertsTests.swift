@@ -48,6 +48,7 @@ import Testing
         mac.prayers = [.init(name: "Asar", at: at(29, 15, 5)), .init(name: "Maghrib", at: at(29, 18, 21))]
         mac.prayersAhead = [.init(name: "Subuh", at: at(30, 4, 13))]
         var settings = PocketAlertSettings()
+        settings.on.remove(.meter)
         let expires = at(31, 9)
         func plan() -> [PocketAlert] {
             PocketAlerts.planned(mac, heardAt: now, settings: settings, appExpiresAt: expires, now: now, calendar: calendar)
@@ -67,6 +68,36 @@ import Testing
         settings = PocketAlertSettings()
         #expect(PocketAlerts.planned(mac, heardAt: at(28, 20), settings: settings, appExpiresAt: nil, now: now, calendar: calendar)
             .allSatisfy { $0.kind != .night })
+    }
+
+    @Test func theMeterTwiceADay() {
+        var settings = PocketAlertSettings()
+        settings.on = [.meter]
+        // It needs nothing from the Mac.
+        func plan(_ now: Date) -> [PocketAlert] {
+            PocketAlerts.planned(nil, heardAt: nil, settings: settings, appExpiresAt: nil, now: now, calendar: calendar)
+        }
+        let first = plan(now)
+        #expect(first.count == 2 * PocketAlerts.meterDays - 1 && Set(first.map(\.id)).count == first.count)
+        #expect(first[0].at == at(29, 18, 30) && first[1].at == at(30, 7, 45) && first[2].at == at(30, 18, 30))
+        #expect(first[0].route == .home)
+        // The same reading keeps its id, so planning again replaces it.
+        #expect(plan(at(30, 6))[0].id == first[1].id)
+        settings.meterMorning = 7 * 60
+        #expect(plan(now)[1].at == at(30, 7) && settings.summary(.meter) == "every day at 07.00 and 18.30")
+        settings.on = []
+        #expect(plan(now).isEmpty)
+    }
+
+    @Test func aKindAddedLaterStartsOn() throws {
+        // Kept by a Pocket that had five kinds, with the prayers turned off.
+        let old = Data(#"{"on":["night","week","look","claude"],"night":1230}"#.utf8)
+        var settings = try JSONDecoder().decode(PocketAlertSettings.self, from: old)
+        #expect(settings.on == [.night, .week, .look, .claude, .meter] && settings.night == 1230 && settings.meterMorning == 465)
+        // Turned off now, it stays off.
+        settings.on.remove(.meter)
+        let again = try JSONDecoder().decode(PocketAlertSettings.self, from: JSONEncoder().encode(settings))
+        #expect(again == settings && !again.on.contains(.meter))
     }
 
     @Test func claudeTellsOnceAndOnlyWhenAway() {
@@ -131,7 +162,7 @@ import Testing
 
     @Test func settingsKeepDefaultsForWhatIsMissing() throws {
         let read = try JSONDecoder().decode(PocketAlertSettings.self, from: Data(#"{"night":1200}"#.utf8))
-        #expect(read.night == 1200 && read.on.count == 5 && read.week == .sunday)
+        #expect(read.night == 1200 && read.on.count == 6 && read.week == .sunday)
         #expect(read.summary(.night) == "every day at 20.00" && read.summary(.look) == "sites, batteries, backup")
         #expect(try JSONDecoder().decode(PocketAlertSettings.self, from: JSONEncoder().encode(read)) == read)
     }

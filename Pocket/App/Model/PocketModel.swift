@@ -228,6 +228,7 @@ final class PocketModel {
         case .devices: open(PocketModuleID.devices)
         case .claude: tab = .claude
         case .settings: showingSettings = true
+        case .home: tab = .home
         }
     }
 

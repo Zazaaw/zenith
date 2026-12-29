@@ -5,7 +5,7 @@ import PocketKit
 import SwiftUI
 import UIKit
 
-/// Settings → Notifications: five kinds, each with a switch, and its choices
+/// Settings → Notifications: six kinds, each with a switch, and its choices
 /// under it when the row is pressed; then whether they say names and numbers.
 struct NoticesSettingsSection: View {
     @State private var notices = PocketNotices.shared
@@ -111,6 +111,10 @@ struct NoticesSettingsSection: View {
         case .claude:
             chips([false, true], title: { $0 ? "Always" : "Only when I'm away" }, on: { settings.claudeAlways == $0 }) { notices.settings.claudeAlways = $0 }
             hint("Away means the Mac is locked or hasn't been touched for 2 minutes.")
+        case .meter:
+            chips(PocketAlertSettings.meterMorningChoices, title: PocketAlertSettings.time, on: { settings.meterMorning == $0 }) { notices.settings.meterMorning = $0 }
+            chips(PocketAlertSettings.meterEveningChoices, title: PocketAlertSettings.time, on: { settings.meterEvening == $0 }) { notices.settings.meterEvening = $0 }
+            hint("Two readings a day show what the night uses and what the day uses.")
         }
     }
 
@@ -147,6 +151,7 @@ private extension PocketAlertSettings.Kind {
         case .prayer: return "Prayer times"
         case .look: return "Needs a look"
         case .claude: return "Claude"
+        case .meter: return "Meter reading"
         }
     }
 
@@ -157,6 +162,7 @@ private extension PocketAlertSettings.Kind {
         case .prayer: return "moon.stars.fill"
         case .look: return "exclamationmark.triangle.fill"
         case .claude: return "sparkle"
+        case .meter: return "bolt.fill"
         }
     }
 
@@ -165,7 +171,7 @@ private extension PocketAlertSettings.Kind {
         case .night, .claude: return K.purple
         case .week: return K.emerald
         case .prayer: return K.blue
-        case .look: return K.amber
+        case .look, .meter: return K.amber
         }
     }
 }

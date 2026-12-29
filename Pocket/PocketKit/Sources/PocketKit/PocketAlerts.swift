@@ -4,14 +4,14 @@
 import Foundation
 
 // Pocket's own notifications. A free Apple ID has no push, so all of them
-// are local: the recaps, prayer times and the reinstall reminder are planned
-// ahead and wait in iOS; the rest are posted when the Mac's signal
+// are local: the recaps, prayer times, the meter readings and the reinstall
+// reminder are planned ahead and wait in iOS; the rest are posted when the Mac's signal
 // (PocketWake) or a background refresh brings news. What to say, and
 // whether, is decided here on plain values.
 
 /// What the person chose in Settings → Notifications.
 public struct PocketAlertSettings: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, CaseIterable, Sendable { case night, week, prayer, look, claude }
+    public enum Kind: String, Codable, CaseIterable, Sendable { case night, week, prayer, look, claude, meter }
     public enum WeekTime: String, Codable, CaseIterable, Sendable {
         case friday, sunday, monday
         /// Calendar's weekday (1 = Sunday) and the hour.
@@ -34,6 +34,8 @@ public struct PocketAlertSettings: Codable, Hashable, Sendable {
 
     public static let nightChoices = [20 * 60, 21 * 60 + 30, 22 * 60 + 30]
     public static let prayerChoices = [0, 5, 10]
+    public static let meterMorningChoices = [7 * 60, 7 * 60 + 45, 8 * 60 + 30]
+    public static let meterEveningChoices = [18 * 60, 18 * 60 + 30, 19 * 60]
 
     public var on: Set<Kind> = Set(Kind.allCases)
     /// Minutes after midnight.
@@ -44,7 +46,14 @@ public struct PocketAlertSettings: Codable, Hashable, Sendable {
     public var look: Set<Look> = Set(Look.allCases)
     /// Claude tells even while the person is at the Mac.
     public var claudeAlways = false
+    /// When to read the electricity meter, minutes after midnight.
+    public var meterMorning = 7 * 60 + 45
+    public var meterEvening = 18 * 60 + 30
     public var hidesDetails = false
+
+    /// The kinds this Pocket had when the choices were kept, so one added
+    /// later starts on instead of looking turned off.
+    private var known = Set(Kind.allCases)
 
     public init() {}
 
@@ -52,12 +61,17 @@ public struct PocketAlertSettings: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init()
-        on = try c.decodeIfPresent(Set<Kind>.self, forKey: .on) ?? on
+        if let kept = try c.decodeIfPresent(Set<Kind>.self, forKey: .on) {
+            let before = try c.decodeIfPresent(Set<Kind>.self, forKey: .known) ?? [.night, .week, .prayer, .look, .claude]
+            on = kept.union(known.subtracting(before))
+        }
         night = try c.decodeIfPresent(Int.self, forKey: .night) ?? night
         week = try c.decodeIfPresent(WeekTime.self, forKey: .week) ?? week
         prayer = try c.decodeIfPresent(Int.self, forKey: .prayer) ?? prayer
         look = try c.decodeIfPresent(Set<Look>.self, forKey: .look) ?? look
         claudeAlways = try c.decodeIfPresent(Bool.self, forKey: .claudeAlways) ?? claudeAlways
+        meterMorning = try c.decodeIfPresent(Int.self, forKey: .meterMorning) ?? meterMorning
+        meterEvening = try c.decodeIfPresent(Int.self, forKey: .meterEvening) ?? meterEvening
         hidesDetails = try c.decodeIfPresent(Bool.self, forKey: .hidesDetails) ?? hidesDetails
     }
 
@@ -73,18 +87,19 @@ public struct PocketAlertSettings: Codable, Hashable, Sendable {
             let picked = Look.allCases.filter(look.contains).map(\.rawValue)
             return picked.isEmpty ? "nothing picked" : picked.joined(separator: ", ")
         case .claude: return claudeAlways ? "always" : "when you're away from the Mac"
+        case .meter: return "every day at \(Self.time(meterMorning)) and \(Self.time(meterEvening))"
         }
     }
 
     /// "five things", "one thing", "nothing".
     public var count: String {
-        ["nothing", "one thing", "two things", "three things", "four things", "five things"][on.count]
+        ["nothing", "one thing", "two things", "three things", "four things", "five things", "six things"][on.count]
     }
 }
 
 public struct PocketAlert: Hashable, Sendable {
     public enum Picture: String, Sendable { case ring, week }
-    public enum Route: String, Codable, Sendable { case today, week, prayers, sites, devices, safety, claude, settings }
+    public enum Route: String, Codable, Sendable { case today, week, prayers, sites, devices, safety, claude, settings, home }
 
     public var id: String
     public var kind: PocketAlertSettings.Kind
@@ -110,6 +125,8 @@ public enum PocketAlerts {
     /// A finished turn or a question older than this is old news.
     public static let fresh: TimeInterval = 15 * 60
     public static let backupDays = 7
+    /// Days of meter readings handed to iOS at once: it holds 64 in all.
+    public static let meterDays = 5
 
     // MARK: Planned ahead
 
@@ -151,6 +168,17 @@ public enum PocketAlerts {
            let at = calendar.date(bySettingHour: 19, minute: 0, second: 0, of: before), at > now {
             alerts.append(PocketAlert(id: "expires", kind: .look, title: "Pocket stops opening tomorrow",
                                       body: "Leave your Mac on and on this Wi-Fi tonight, so Zenith can renew it.", at: at, route: .settings))
+        }
+        if settings.on.contains(.meter) {
+            for day in 0..<meterDays {
+                guard let date = calendar.date(byAdding: .day, value: day, to: now) else { continue }
+                for (name, minutes) in [("morning", settings.meterMorning), ("evening", settings.meterEvening)] {
+                    guard let at = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: date), at > now else { continue }
+                    alerts.append(PocketAlert(id: "meter \(PocketRecapPresentation.key(at, calendar: calendar)) \(name)", kind: .meter,
+                                              title: "Time to read the electricity meter",
+                                              body: "Take a photo of the kWh left. The photo keeps the time.", at: at, route: .home))
+                }
+            }
         }
         return alerts
     }
