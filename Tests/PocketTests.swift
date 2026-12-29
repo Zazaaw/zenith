@@ -18,6 +18,30 @@ enum PocketTests {
         suite.run("pocket-batteries") { batteries(suite) }
         suite.run("pocket-phases") { phases(suite) }
         suite.run("pocket-preferences") { preferences(suite) }
+        suite.run("pocket-recap") { recap(suite) }
+    }
+
+    /// The day log: turns by folder, days before counting began, and a week's
+    /// language only when most of the week was seen.
+    private static func recap(_ suite: TestSuite) {
+        let calendar = PocketRecapPresentation.calendar(TimeZone(identifier: "Asia/Jakarta")!)
+        let tuesday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 15))!
+        var log = PocketDayLog()
+        log.finished("swift", files: 4, on: "2026-12-29")
+        log.finished("swift", files: 1, on: "2026-12-29")
+        log.finished("celengan", files: 0, on: "2026-12-29")
+        log.read([("Swift", 3000), ("Markdown", 1000)], on: "2026-12-29")
+        let history = ["2026-12-28": 600.0, "2026-12-29": 4000.0, "2026-12-01": 99.0]
+        let recap = log.recap(history: history, goalMinutes: 360, now: tuesday, calendar: calendar)
+        suite.expect(recap.days == [.init(key: "2026-12-28", seconds: 600), .init(key: "2026-12-29", seconds: 4000, tasks: 3)], "days")
+        suite.expect(recap.projects.map(\.name) == ["swift", "celengan"] && recap.projects.first?.files == 5, "folders")
+        suite.expect(recap.languages["2026-12-28"] == .init(name: "Swift", percent: 75) && recap.goalSeconds == 21_600, "language")
+        let mostlyUnseen = log.recap(history: ["2026-12-28": 40_000, "2026-12-29": 4000], goalMinutes: 0, now: tuesday, calendar: calendar)
+        suite.expect(mostlyUnseen.languages.isEmpty && mostlyUnseen.goalSeconds == nil, "a week seen in part names no language")
+        for day in 10...28 { log.finished("swift", files: 0, on: "2026-12-\(day)") }
+        suite.expect(log.days.count == PocketDayLog.kept, "old days go")
+        let back = (try? JSONEncoder().encode(log)).flatMap { try? JSONDecoder().decode(PocketDayLog.self, from: $0) }
+        suite.expect(back == log, "it is kept as it was")
     }
 
     private static let now = Date(timeIntervalSince1970: 1_795_000_000)

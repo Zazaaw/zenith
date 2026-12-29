@@ -84,6 +84,17 @@ public enum PocketWidgetPresentation {
             }
             next.claude = claude
         }
+        // For the terminal, the recaps' plan and the Live Activity.
+        next.prayers = state.prayers
+        next.prayersAhead = state.prayersAhead
+        next.recap = state.recap
+        next.idle = state.idle
+        next.sites = state.sites
+        if var safety = state.safety {
+            safety.repos = Array(safety.repos.filter { $0.unpushed > 0 }.prefix(12))
+            next.safety = safety
+        }
+        if let timer = state.tools?.timer { next.tools = PocketTools(timer: timer) }
         return next
     }
 

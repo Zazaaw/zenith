@@ -21,6 +21,7 @@ enum PocketParts {
             PocketSettingsPart(), // Zenith fork: Zenith's settings from the phone
             PocketThrowPart(), // Zenith fork: Throw's black hole
             PocketDeckPart(), // Zenith fork: Pocket Deck
+            PocketRecapPart(), // Zenith fork: the recaps (last: it reads whether Claude is shared)
         ]
         return parts
     }

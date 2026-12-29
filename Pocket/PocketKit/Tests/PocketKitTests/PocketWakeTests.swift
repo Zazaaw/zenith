@@ -38,7 +38,7 @@ import Testing
         var a = PocketMacState(macName: "Mac", battery: .init(percent: 80, charging: false), coding: .init(seconds: 60))
         let keys = PocketWake.keys(a)
         a.battery?.percent = 61
-        a.coding?.seconds = 6000
+        a.coding?.seconds = 1200
         a.nowPlaying = .init(title: "Song", artist: "Someone", playing: true)
         #expect(PocketWake.keys(a) == keys)
     }

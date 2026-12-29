@@ -65,6 +65,10 @@ public enum PocketWake {
         for accessory in state.accessories where !accessory.charging {
             if let percent = accessory.percent, percent <= lowBattery { keys.insert("low \(accessory.id)") }
         }
+        // Leaving the Mac while Claude waits makes its wait worth telling.
+        if state.idle == true { keys.insert("idle") }
+        // Now and then as the day goes, so tonight's recap has late numbers.
+        if let coding = state.coding { keys.insert("coded \(coding.seconds / 1800)") }
         return keys
     }
 

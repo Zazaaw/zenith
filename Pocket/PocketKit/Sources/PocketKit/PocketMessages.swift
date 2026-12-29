@@ -139,6 +139,13 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     /// Pocket Deck's soundboard: what plays, and whether it's on the
     /// microphone; nil while nothing plays and no soundboard is open.
     public var soundboard: PocketSoundboardState? = nil
+    /// The day and the week in numbers (PocketRecap.swift).
+    public var recap: PocketRecap? = nil
+    /// The next days' five prayers, so their reminders are set even when the
+    /// phone hears nothing from the Mac for a while.
+    public var prayersAhead: [Prayer]? = nil
+    /// Nobody touched the Mac for two minutes; only told while Claude waits.
+    public var idle: Bool? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],

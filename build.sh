@@ -361,6 +361,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Pocket/PocketRenewSupport.swift # Zenith fork: renewing sideloaded apps before they expire
         Sources/Vorssaint/Services/Pocket/PocketPhoneSettingsSupport.swift # Zenith fork: Zenith's settings from the phone
         Sources/Vorssaint/Services/Pocket/PocketDeckSupport.swift # Zenith fork: Pocket Deck
+        Sources/Vorssaint/Services/Pocket/PocketRecapSupport.swift # Zenith fork: Pocket's recaps
         Sources/Vorssaint/Services/Pocket/PocketBlackHoleSupport.swift # Zenith fork: Throw's black hole
         Sources/Vorssaint/Services/Pocket/PocketCameraPresetsSupport.swift # Zenith fork: Lightroom presets for Pocket Camera
         Sources/Vorssaint/Core/ZenithPocketExpiryStrings.swift
