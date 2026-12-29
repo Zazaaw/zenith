@@ -114,10 +114,14 @@ if [[ -n "$device" ]]; then
         device=$(find_device iOS "$udid")
         [[ -n "$device" ]] && IFS=$'\t' read -r udid name connection developer <<< "$device"
     fi
-    [[ "$connection" == "connected" ]] || away "$name isn't connected." "Plug the iPhone in (or put it on the same Wi-Fi) and unlock it."
-    [[ "$developer" == "dev" ]] || fail "Developer Mode is off on $name." \
+    # Signing alone doesn't need the iPhone here.
+    if (( BUILD_ONLY )) && [[ "$connection" != "connected" ]]; then
+        udid=""
+    fi
+    [[ -z "$udid" || "$connection" == "connected" ]] || away "$name isn't connected." "Plug the iPhone in (or put it on the same Wi-Fi) and unlock it."
+    [[ -z "$udid" || "$developer" == "dev" ]] || fail "Developer Mode is off on $name." \
         "On the iPhone: Settings → Privacy & Security → Developer Mode → On, then restart it."
-    print "▸ iPhone $name ($udid)"
+    print "▸ iPhone $name (${udid:-away})"
 elif (( ! BUILD_ONLY )); then
     away "No iPhone found${POCKET_DEVICE:+ named $POCKET_DEVICE}." \
         "Connect it with a cable, unlock it, and tap Trust on the iPhone." \
@@ -136,6 +140,31 @@ if [[ -n "$watch" ]] && (( ! RENEW )); then
     fi
 fi
 
+# MARK: Profiles
+
+# Xcode keeps signing with the profile it has until that runs out, so a build
+# in the last days would install the same date again. Pocket's profiles with
+# under three days left are set aside first, and Xcode makes new ones; if the
+# build fails they go back.
+profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+aside="build/old-profiles"
+set_aside=()
+for profile in "$profiles"/*.mobileprovision(N); do
+    plist=$(security cms -D -i "$profile" 2>/dev/null) || continue
+    id=$(plutil -extract Entitlements.application-identifier raw - 2>/dev/null <<< "$plist") || continue
+    [[ "$id" == "$team.$BUNDLE_ID" || "$id" == "$team.$BUNDLE_ID".* ]] || continue
+    ends=$(plutil -extract ExpirationDate raw - 2>/dev/null <<< "$plist") || continue
+    left=$(( $(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$ends" +%s) - $(date +%s) ))
+    (( left < 3 * 86400 )) || continue
+    mkdir -p "$aside"
+    mv "$profile" "$aside/" && set_aside+=("${profile:t}")
+done
+(( ${#set_aside} )) && print "▸ Asking for new 7-day profiles (${#set_aside} were about to run out)"
+put_back() {
+    local name
+    for name in "${set_aside[@]}"; do mv "$aside/$name" "$profiles/" 2>/dev/null || true; done
+}
+
 # MARK: Build
 
 print "▸ Generating Pocket.xcodeproj"
@@ -150,6 +179,7 @@ if ! xcodebuild -project Pocket.xcodeproj -scheme Pocket -configuration Release 
         -destination "$destination" -derivedDataPath "$DERIVED" \
         -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
         DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic build > "$log" 2>&1; then
+    put_back
     grep -E "error:" "$log" | sort -u | head -10 >&2 || true
     fail "The build failed (full log: Pocket/$log)." \
         "No account or certificate: Xcode → Settings → Accounts, add your Apple ID, then try again." \
@@ -193,7 +223,12 @@ with open(path + ".tmp", "w") as f:
 os.replace(path + ".tmp", path)
 PY
 [[ -n "$expires" ]] && print "▸ Signed until $expires (Zenith renews it before then)."
-(( RENEW )) && exit 0
+if (( RENEW )); then
+    # Installing closed Pocket; started again behind whatever is open, it
+    # hears the Mac over Bluetooth without the owner opening it.
+    xcrun devicectl device process launch --no-activate --device "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
+    exit 0
+fi
 
 if [[ -n "$watch_udid" ]]; then
     print "▸ Installing on $watch_name"
