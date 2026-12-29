@@ -157,11 +157,13 @@ enum WakeWork {
     static func run() async -> String {
         guard let pairing = PairingStore.load() else { return "not paired" }
         let before = WidgetVault.load()?.mac?.heardAt
+        let began = Date()
         await WidgetFeed.shared.refresh(pairing, phone: PhoneBattery.read())
         guard let mac = WidgetVault.load()?.mac else { return "nothing read" }
         let heard = mac.heardAt
+        let read = Int(Date().timeIntervalSince(began) * 1000)
         await PocketHeard.tell(mac.state, heardAt: heard)
-        return heard == before ? "no news" : "news \(Int(Date().timeIntervalSince(heard))) s old"
+        return (heard == before ? "no news" : "news \(Int(Date().timeIntervalSince(heard))) s old") + ", read in \(read) ms"
     }
 }
 
