@@ -6,8 +6,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// "Send to Mac" in the share sheet: whatever was shared (photos, videos,
-/// files) goes to the Mac's Pocket inbox, Downloads/Pocket unless changed
+/// Pocket in the share sheet. A page on its own waits in Later; whatever else
+/// was shared (photos, videos, files) goes to the Mac's Pocket inbox, Downloads/Pocket unless changed
 /// in Zenith. It talks over plain HTTPS as the Watch does: the command
 /// through the relay's broadcast, the file in sealed pieces through Storage.
 final class ShareViewController: UIViewController {
@@ -15,15 +15,25 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let host = UIHostingController(rootView: ShareView(sender: sender) { [weak self] in self?.close() })
+        let items = extensionContext?.inputItems as? [NSExtensionItem] ?? [], providers = items.flatMap { $0.attachments ?? [] }
+        let page = Self.page(in: providers)
+        let root = page.map { AnyView(LaterView(provider: $0, title: items.first?.attributedContentText?.string) { [weak self] in self?.close() }) }
+            ?? AnyView(ShareView(sender: sender) { [weak self] in self?.close() })
+        let host = UIHostingController(rootView: root)
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.view.backgroundColor = .clear
         view.addSubview(host.view)
         host.didMove(toParent: self)
-        let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        sender.start(providers)
+        if page == nil { sender.start(providers) }
+    }
+
+    /// The address when that's all there is; with a picture or a file beside it, those go to the Mac.
+    private static func page(in providers: [NSItemProvider]) -> NSItemProvider? {
+        func has(_ provider: NSItemProvider, _ type: UTType) -> Bool { provider.hasItemConformingToTypeIdentifier(type.identifier) }
+        guard !providers.contains(where: { has($0, .fileURL) || has($0, .image) || has($0, .movie) }) else { return nil }
+        return providers.first { has($0, .url) }
     }
 
     private func close() {
@@ -141,6 +151,44 @@ private extension ShareSender.Item {
     var failure: String? {
         if case .failed(let line) = state { return line }
         return nil
+    }
+}
+
+/// Puts the page aside, says so, and is gone.
+private struct LaterView: View {
+    let provider: NSItemProvider
+    let title: String?
+    let close: () -> Void
+    @State private var saved: PocketLater?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: failed ? "exclamationmark" : "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(K.inverse)
+                .frame(width: 52, height: 52).background(K.fg, in: Circle()).scaleEffect(saved == nil && !failed ? 0.6 : 1).opacity(saved == nil && !failed ? 0 : 1).accessibilityHidden(true)
+            Text(failed ? "That page couldn't be saved." : "Saved for later.").font(K.sans(32, bold: true)).tracking(-1).foregroundStyle(K.fg).padding(.top, 10)
+            Text(failed ? "Copy its link, then paste it in Pocket under Screens, Later." : saved?.title ?? "").font(K.sans(16)).foregroundStyle(K.muted).lineLimit(3)
+            Spacer(minLength: 0)
+            Button(action: close) { Text("Done").font(K.sans(15, bold: true)).foregroundStyle(K.fg).frame(maxWidth: .infinity).frame(height: 52).background(K.track, in: Capsule()) }.buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(24).padding(.top, 12).background(K.bg.ignoresSafeArea())
+        .animation(.spring(response: 0.42, dampingFraction: 0.72), value: saved)
+        .task {
+            let url = await Self.url(provider)
+            guard let url, PocketLaterReader.isPage(url) else { return fail() }
+            let item = PocketLater(url: url.absoluteString, title: title, saved: Date())
+            guard LaterInbox.leave(item) else { return fail() }
+            saved = item
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            try? await Task.sleep(for: .seconds(1.4))
+            close()
+        }
+    }
+
+    private func fail() { failed = true; UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+
+    private static func url(_ provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) } }
     }
 }
 

@@ -46,6 +46,8 @@ enum PocketShots {
     static let alarm = Notification.Name("PocketShotsAlarm")
     /// Asks Wi-Fi for a test, the walk or a sheet, by name (nil: back to the page).
     static let wifi = Notification.Name("PocketShotsWifi")
+    /// Asks Screens for a pile, a screenshot, the deck or Later, by name (nil: back to the page).
+    static let screens = Notification.Name("PocketShotsScreens")
     /// Asks Meetings for a step, by name (nil: back to the page).
     static let meetings = Notification.Name("PocketShotsMeetings")
 
@@ -128,7 +130,7 @@ enum PocketShots {
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
             (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
-            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"), (.module(.alarm), "alarm"), (.module(.meetings), "meetings"), (.module(.wifi), "wifi"),
+            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"), (.module(.alarm), "alarm"), (.module(.meetings), "meetings"), (.module(.wifi), "wifi"), (.module(.screens), "screens"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -238,6 +240,17 @@ enum PocketShots {
                 ask("tell"); await wait(1.2); snap("wifi-\(theme)-tell"); ask(nil); await wait(1)
                 ask("walk"); await wait(1.6); snap("wifi-\(theme)-walk"); ask(nil); await wait(1)
                 ask("test"); await wait(1.4); snap("wifi-\(theme)-testing"); await wait(3); snap("wifi-\(theme)-tested"); ask(nil); await wait(1)
+            }
+            UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
+        }
+        if only == nil || only == "screens" {
+            func ask(_ name: String?) { NotificationCenter.default.post(name: screens, object: name) }
+            for theme in ["light", "dark"] {
+                UserDefaults.standard.set(theme, forKey: ThemeChoice.key)
+                model.tab = .module(.screens)
+                await wait(1.6)
+                await snapPage("screens-\(theme)")
+                for step in ["pile", "one", "find", "clean", "end", "later"] { ask(step); await wait(1.2); snap("screens-\(theme)-\(step)"); if step != "clean" { ask(nil); await wait(0.6) } }
             }
             UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
         }

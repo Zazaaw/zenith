@@ -111,6 +111,8 @@ extension PocketModel {
             return PocketMeetingsPresentation.caption(MeetingStore.shared.meetings)
         case .wifi:
             return PocketWifiPresentation.caption(WifiStore.shared.wifi)
+        case .screens:
+            return PocketScreensPresentation.caption(ScreensStore.shared.screens, later: LaterStore.shared.items, now: Date())
         }
     }
 }
@@ -144,6 +146,7 @@ extension PocketModuleID {
         case .alarm: "Alarm"
         case .meetings: "Meetings"
         case .wifi: "Wi-Fi"
+        case .screens: "Screens"
         }
     }
 
@@ -165,6 +168,7 @@ extension PocketModuleID {
         case .alarm: "alarm.fill"
         case .meetings: "waveform"
         case .wifi: "wifi"
+        case .screens: "photo.on.rectangle.angled"
         }
     }
 
@@ -186,6 +190,7 @@ extension PocketModuleID {
         case .alarm: K.amber
         case .meetings: K.ember
         case .wifi: K.leaf
+        case .screens: K.blue
         }
     }
 }
