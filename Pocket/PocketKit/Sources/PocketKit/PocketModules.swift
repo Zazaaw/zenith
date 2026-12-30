@@ -23,6 +23,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case drive
     /// Projects: every site on Vercel, what's only on the Mac, ideas, and a year of code.
     case projects
+    /// Power: the prepaid meter, read with the camera, and the day it runs empty.
+    case power
     public var id: String { rawValue }
 
     /// A name kept by an earlier build: E-money is in the Wallet now.

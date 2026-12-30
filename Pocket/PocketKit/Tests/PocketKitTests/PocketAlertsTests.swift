@@ -80,7 +80,7 @@ import Testing
         let first = plan(now)
         #expect(first.count == 2 * PocketAlerts.meterDays - 1 && Set(first.map(\.id)).count == first.count)
         #expect(first[0].at == at(29, 18, 30) && first[1].at == at(30, 7, 45) && first[2].at == at(30, 18, 30))
-        #expect(first[0].route == .home)
+        #expect(first[0].route == .power)
         // The same reading keeps its id, so planning again replaces it.
         #expect(plan(at(30, 6))[0].id == first[1].id)
         settings.meterMorning = 7 * 60

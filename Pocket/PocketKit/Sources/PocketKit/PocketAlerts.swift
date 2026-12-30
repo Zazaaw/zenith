@@ -99,7 +99,7 @@ public struct PocketAlertSettings: Codable, Hashable, Sendable {
 
 public struct PocketAlert: Hashable, Sendable {
     public enum Picture: String, Sendable { case ring, week }
-    public enum Route: String, Codable, Sendable { case today, week, prayers, sites, devices, safety, claude, settings, home }
+    public enum Route: String, Codable, Sendable { case today, week, prayers, sites, devices, safety, claude, settings, home, power }
 
     public var id: String
     public var kind: PocketAlertSettings.Kind
@@ -176,7 +176,7 @@ public enum PocketAlerts {
                     guard let at = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: date), at > now else { continue }
                     alerts.append(PocketAlert(id: "meter \(PocketRecapPresentation.key(at, calendar: calendar)) \(name)", kind: .meter,
                                               title: "Time to read the electricity meter",
-                                              body: "Take a photo of the kWh left. The photo keeps the time.", at: at, route: .home))
+                                              body: "Tap here and point the camera at it.", at: at, route: .power))
                 }
             }
         }
