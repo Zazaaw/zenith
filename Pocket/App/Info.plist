@@ -46,7 +46,7 @@
 		<string>_zenith-pocket._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Pocket uses the camera to scan the pairing code Zenith shows on your Mac, to take photos that land on your Mac, to scan cards into your Wallet, and to scan the code that connects Drive.</string>
+	<string>Pocket uses the camera to scan the pairing code Zenith shows on your Mac, to take photos that land on your Mac, to scan cards into your Wallet, to scan the code that connects Drive, and to read your electricity meter.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Pocket asks for Face ID before it opens your Wallet, sends a reply to Claude Code on your Mac, or unlocks your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>

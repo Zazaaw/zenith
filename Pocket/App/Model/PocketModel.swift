@@ -67,6 +67,8 @@ final class PocketModel {
     private(set) var pairing: PocketPairing?
     /// A card is open in the Wallet, or a site in Projects: the island bar steps aside.
     var barAside = false
+    /// How dark the whole screen goes, 0 to 1: Power's chart, near the end of the token.
+    var dusk = 0.0
     private(set) var link: PocketLink.Status = .offline
     private(set) var state: PocketMacState?
     /// The Mac's clock when the shown state was sent (to count a song on).
@@ -232,6 +234,9 @@ final class PocketModel {
         case .claude: tab = .claude
         case .settings: showingSettings = true
         case .home: tab = .home
+        case .power:
+            open(PocketModuleID.power)
+            if tab == .module(.power) { PowerStore.shared.asked = true }
         }
     }
 

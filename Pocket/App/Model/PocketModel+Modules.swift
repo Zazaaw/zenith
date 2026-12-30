@@ -99,6 +99,8 @@ extension PocketModel {
             return PocketDrivePresentation.caption(linked: DriveStore.shared.key != nil, open: DriveStore.shared.openLinks)
         case .projects:
             return PocketProjectsPresentation.caption(ProjectsStore.shared.projects)
+        case .power:
+            return PocketPowerPresentation.caption(PowerStore.shared.power, now: Date())
         }
     }
 }
@@ -126,6 +128,7 @@ extension PocketModuleID {
         case .renew: "Renew"
         case .drive: "Drive"
         case .projects: "Projects"
+        case .power: "Power"
         }
     }
 
@@ -141,6 +144,7 @@ extension PocketModuleID {
         case .renew: "arrow.triangle.2.circlepath"
         case .drive: "externaldrive.fill.badge.icloud"
         case .projects: "macwindow.on.rectangle"
+        case .power: "bolt.fill"
         }
     }
 
@@ -156,6 +160,7 @@ extension PocketModuleID {
         case .renew: K.leaf
         case .drive: DriveInk.at(0)
         case .projects: DriveInk.at(1)
+        case .power: K.amber
         }
     }
 }

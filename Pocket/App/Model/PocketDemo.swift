@@ -127,6 +127,14 @@ enum PocketDemo {
                 .init(id: "demolink2", title: "Poster ideas", root: "demofolder2", view: .stack, made: after(-9), until: after(-2))]
     }
 
+    /// Made-up readings: last night and this morning.
+    static func power(now: Date) -> PocketPower {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: now), morning = min(now, today + 7.5 * 3600)
+        var power = PocketPower(readings: [.init(at: morning - 33 * 3600, kwh: 61.2), .init(at: morning - 13 * 3600, kwh: 51.9), .init(at: morning, kwh: 42.3)])
+        power.note(.watts, 0.702, at: morning); power.note(.volts, 218.6, at: morning); power.note(.amps, 3.27, at: morning)
+        return power
+    }
+
     static func projects(now: Date, down: Bool = false) -> PocketProjects {
         let names = ["Portfolio", "Onward", "Zenith", "Absenin", "Studio", "Style Kit", "Lantai 11", "Kopi Senja", "Karya", "Laundry", "Rumah Buku", "Panggung", "Taman", "Pasar Malam", "Arsip", "Bengkel"]
         let speeds = [960, 2300, 640, 1500, 1200, 1900, 930, 3200, 2400, 770, 3500, 1400, 460, 500, 140, 1300]

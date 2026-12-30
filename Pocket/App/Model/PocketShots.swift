@@ -33,6 +33,9 @@ enum PocketShots {
     /// Asks Projects' page to open a site or a sheet by name (nil: close the sheet).
     static let projects = Notification.Name("PocketShotsProjects")
 
+    /// Asks Power's page to open a sheet, pick a code or drag its chart, by name (nil: close the sheet).
+    static let power = Notification.Name("PocketShotsPower")
+
     private static var started = false
 
     static func run(_ model: PocketModel) async {
@@ -112,7 +115,7 @@ enum PocketShots {
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
             (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
-            (.module(.projects), "projects"),
+            (.module(.projects), "projects"), (.module(.power), "power"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -166,6 +169,22 @@ enum PocketShots {
             UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
             await wait(6)
             ask("real"); await wait(2); snap("projects-photographed"); ask("closed"); await wait(1)
+        }
+        if only == nil || only == "power" {
+            func ask(_ name: String?) { NotificationCenter.default.post(name: power, object: name) }
+            for theme in ["light", "dark"] {
+                UserDefaults.standard.set(theme, forKey: ThemeChoice.key)
+                model.tab = .module(.power)
+                await wait(1.8)
+                await snapPage("power-\(theme)")
+                ask("47"); await wait(0.15); snap("power-\(theme)-flicker"); await wait(0.8); snap("power-\(theme)-47"); ask("left")
+                ask("split"); await wait(1.6); snap("power-\(theme)-split"); ask(nil); await wait(1)
+                ask("read"); await wait(1.2); snap("power-\(theme)-reading"); await wait(2.6); snap("power-\(theme)-read"); ask(nil); await wait(1)
+                page()?.setContentOffset(CGPoint(x: 0, y: 500), animated: false)
+                ask("scrub"); await wait(0.6); snap("power-\(theme)-scrub"); ask("end"); await wait(0.6); snap("power-\(theme)-end"); ask("now")
+                ask("empty"); await wait(0.6); page()?.setContentOffset(CGPoint(x: 0, y: -60), animated: false); await wait(0.6); snap("power-\(theme)-none"); ask("full"); await wait(0.5)
+            }
+            UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
         }
         if only == nil || only == "deck" {
             model.tab = .module(.deck)

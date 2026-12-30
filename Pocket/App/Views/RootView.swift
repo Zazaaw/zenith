@@ -125,7 +125,7 @@ struct RootView: View {
         TimelineView(.everyMinute) { context in
             ZStack {
                 Group {
-                    if shownTab == .remote || shownTab == .module(.wallet) || shownTab == .module(.projects) {
+                    if shownTab == .remote || shownTab == .module(.wallet) || shownTab == .module(.projects) || shownTab == .module(.power) {
                         page(shownTab, now: context.date)
                             .padding(.top, network.online ? 0 : 40)
                     } else {
@@ -158,6 +158,8 @@ struct RootView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 6)
             }
+            // Power's chart, dragged to where the token ends: the lights go out.
+            .overlay { Color.black.opacity(model.dusk * 0.93).ignoresSafeArea().allowsHitTesting(false).animation(.easeOut(duration: 0.25), value: model.dusk) }
             // Remote's keyboard rides over the bar with its own key row,
             // so the page and the bar stay put instead of rising with it.
             .ignoresSafeArea(.keyboard, edges: shownTab == .remote ? .bottom : [])
@@ -178,6 +180,7 @@ struct RootView: View {
         case .module(.renew): RenewView(now: now)
         case .module(.drive): DriveView(now: now)
         case .module(.projects): ProjectsView(now: now)
+        case .module(.power): PowerView(now: now)
         // Files opens as a sheet (`PocketModel.open`); never a page.
         case .module(.files), .module(.camera), .shelf: ShelfView(now: now)
         }
