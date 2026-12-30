@@ -122,6 +122,8 @@ struct KickoffSheet: View {
     @Environment(\.dismiss) private var dismiss
     let claude: PocketClaude
     let now: Date
+    /// The folder it opens on, when it was asked for from a project.
+    var folder: String?
 
     @State private var project: String?
     @State private var draft = ""
@@ -236,7 +238,7 @@ struct KickoffSheet: View {
         .background(K.bg)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .onAppear { if project == nil { project = projects.first?.id } }
+        .onAppear { if project == nil { project = projects.first { $0.id == folder }?.id ?? projects.first?.id } }
         .onChange(of: dictation.transcript) { _, heard in
             guard dictation.listening || !heard.isEmpty else { return }
             draft = spokenAfter.isEmpty ? heard : spokenAfter + " " + heard

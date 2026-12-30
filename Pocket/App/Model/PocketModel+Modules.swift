@@ -97,6 +97,8 @@ extension PocketModel {
             return PocketRenewPresentation.caption(state?.renew, now: Date())
         case .drive:
             return PocketDrivePresentation.caption(linked: DriveStore.shared.key != nil, open: DriveStore.shared.openLinks)
+        case .projects:
+            return PocketProjectsPresentation.caption(ProjectsStore.shared.projects)
         }
     }
 }
@@ -123,6 +125,7 @@ extension PocketModuleID {
         case .wallet: "Wallet"
         case .renew: "Renew"
         case .drive: "Drive"
+        case .projects: "Projects"
         }
     }
 
@@ -137,6 +140,7 @@ extension PocketModuleID {
         case .wallet: "wallet.bifold.fill"
         case .renew: "arrow.triangle.2.circlepath"
         case .drive: "externaldrive.fill.badge.icloud"
+        case .projects: "macwindow.on.rectangle"
         }
     }
 
@@ -151,6 +155,7 @@ extension PocketModuleID {
         case .wallet: K.teal
         case .renew: K.leaf
         case .drive: DriveInk.at(0)
+        case .projects: DriveInk.at(1)
         }
     }
 }

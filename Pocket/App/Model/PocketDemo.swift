@@ -127,6 +127,53 @@ enum PocketDemo {
                 .init(id: "demolink2", title: "Poster ideas", root: "demofolder2", view: .stack, made: after(-9), until: after(-2))]
     }
 
+    static func projects(now: Date, down: Bool = false) -> PocketProjects {
+        let names = ["Portfolio", "Onward", "Zenith", "Absenin", "Studio", "Style Kit", "Lantai 11", "Kopi Senja", "Karya", "Laundry", "Rumah Buku", "Panggung", "Taman", "Pasar Malam", "Arsip", "Bengkel"]
+        let speeds = [960, 2300, 640, 1500, 1200, 1900, 930, 3200, 2400, 770, 3500, 1400, 460, 500, 140, 1300]
+        var sites: [PocketProjects.Site] = []
+        for (index, name) in names.enumerated() {
+            let ms = speeds[index], dead = down && index == 7
+            let host = name.lowercased().replacingOccurrences(of: " ", with: "-") + ".example"
+            var site = PocketProjects.Site(id: "demo\(index)", name: name, url: "https://" + (index == 2 ? "zenith-files.vercel.app" : host), status: dead ? .down : .up)
+            site.latencyMs = dead ? nil : ms
+            site.deployedAt = now.addingTimeInterval(-Double(index * index + 1) * 86_400)
+            site.deployState = "ready"
+            site.pulse = (0..<48).map { (slot: Int) -> Int in
+                if dead { return slot > 40 ? -1 : ms }
+                if slot > 8, slot < 15 { return 0 }
+                let sway = Int(abs(sin(Double(slot) * 1.7)) * 500)
+                return ms + sway + (slot % 11 == 4 ? 600 : 0)
+            }
+            site.repo = index % 5 == 4 ? nil : "someone/site\(index)"
+            site.isPublic = index == 1
+            site.folderID = index < 4 ? "demo\(index)" : nil
+            if index == 0 {
+                site.ideas = [.init(number: 4, title: "A page for the game mockups")]
+                site.changedCount = 5
+                site.changed = ["app/page.tsx", "app/work/page.tsx", "components/phone.tsx", "public/og.png", "package.json"]
+            }
+            if index == 3 { site.ideas = [.init(number: 9, title: "A reminder on the phone too")] }
+            if index == 2 { site.path = "zenith"; site.unpushed = 3 }
+            sites.append(site)
+        }
+        let days: [Int] = (0..<368).map { (day: Int) -> Int in (day * 37 + day * day) % 7 == 0 ? 0 : (day * 53 + day / 3 * 11) % 71 }
+        return PocketProjects(sites: sites, locals: [.init(path: "celengan", name: "Celengan", commits: 56, hasRemote: false), .init(path: "bubob", name: "Bubob", commits: 12, hasRemote: true),
+                                                    .init(path: "layangan", name: "Adu Layangan", commits: 10, hasRemote: false)],
+                              year: .init(total: days.reduce(0, +), from: "2025-12-28", days: days), checkedAt: now)
+    }
+    /// A made-up first screen: its name in big letters on its own colour.
+    static func sitePicture(_ site: PocketProjects.Site) -> UIImage {
+        let index = Int(site.id.dropFirst(4)) ?? 0, size = CGSize(width: 1280, height: 800), format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let back = [UIColor(white: 0.07, alpha: 1), .systemGreen, .systemIndigo, UIColor(white: 0.95, alpha: 1), .systemOrange][index % 5], ink: UIColor = index % 5 == 3 ? .black : .white
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            back.setFill(); context.fill(CGRect(origin: .zero, size: size))
+            site.name.draw(at: CGPoint(x: 80, y: 90), withAttributes: [.font: UIFont.systemFont(ofSize: 150, weight: .heavy), .foregroundColor: ink])
+            "Made in Medan, open to the world.".draw(at: CGPoint(x: 88, y: 280), withAttributes: [.font: UIFont.systemFont(ofSize: 44, weight: .medium), .foregroundColor: ink.withAlphaComponent(0.7)])
+            for card in 0..<3 { ink.withAlphaComponent(0.12).setFill(); UIBezierPath(roundedRect: CGRect(x: 88 + card * 376, y: 420, width: 352, height: 300), cornerRadius: 28).fill() }
+        }
+    }
+
     static func state(now: Date = Date()) -> PocketMacState {
         var state = PocketMacState(
             macName: macName,
@@ -181,6 +228,7 @@ enum PocketDemo {
             diskFreePercent: 31, reposAtRisk: 1)
         state.remote = PocketRemoteOffer(buttons: true, trackpad: true, screen: true, unlock: true)
         state.deckHash = deck.hash
+        state.projectsHash = ProjectsStore.shared.hash
         // Jakarta's times on the demo's clock, kept as real instants.
         let day = Calendar.current.startOfDay(for: shown(now)).addingTimeInterval(-offset)
         let times: [(String, Int)] = [("Fajr", 252), ("Dhuhr", 704), ("Asr", 907), ("Maghrib", 1079), ("Isha", 1152)]

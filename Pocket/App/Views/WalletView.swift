@@ -93,7 +93,7 @@ struct WalletView: View {
             if phase == .active { CelenganNotes.shared.load(); if away { away = false; unlock() } }
         }
         .onChange(of: open) { _, id in
-            model.walletCardOpen = id != nil
+            model.barAside = id != nil
             if id == nil { tilt.stop() } else { tilt.start() }
         }
     }

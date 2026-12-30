@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Satu Visual
 
 #if DEBUG
+import PocketKit
 import SwiftUI
 import UIKit
 
@@ -28,6 +29,9 @@ enum PocketShots {
 
     /// Asks Drive's page to open one of its sheets by name (nil: close it).
     static let drive = Notification.Name("PocketShotsDrive")
+
+    /// Asks Projects' page to open a site or a sheet by name (nil: close the sheet).
+    static let projects = Notification.Name("PocketShotsProjects")
 
     private static var started = false
 
@@ -108,6 +112,7 @@ enum PocketShots {
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
             (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
+            (.module(.projects), "projects"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -138,6 +143,29 @@ enum PocketShots {
                 NotificationCenter.default.post(name: drive, object: nil)
                 await wait(1.2)
             }
+        }
+        if only == nil || only == "projects" {
+            func ask(_ name: String?) { NotificationCenter.default.post(name: projects, object: name) }
+            for theme in ["light", "dark"] {
+                UserDefaults.standard.set(theme, forKey: ThemeChoice.key)
+                ProjectsStore.shared.take(PocketProjectsBox(PocketDemo.projects(now: Date(), down: theme == "dark")))
+                model.tab = .module(.projects)
+                await wait(1.8)
+                snap("projects-\(theme)")
+                ask("mac"); await wait(1); snap("projects-\(theme)-mac"); ask("closed"); await wait(1)
+                ask("site"); await wait(0.12); snap("projects-\(theme)-growing"); await wait(2)
+                await snapPage("projects-\(theme)-site")
+                ask("idea"); await wait(1.8); snap("projects-\(theme)-idea"); ask(nil); await wait(1)
+                ask("closed"); await wait(1)
+                if let sites = ProjectsStore.shared.projects?.sites { for index in [3, 0] { ProjectsStore.shared.toggleTonight(sites[index].ideas[0], of: sites[index]) } }
+                await wait(1); snap("projects-\(theme)-pill")
+                ask("tonight"); await wait(1.8); snap("projects-\(theme)-tonight"); ask(nil); await wait(1)
+                for idea in ProjectsStore.shared.tonight { ProjectsStore.shared.remove(idea) }
+            }
+            // One site is real, so the phone's own photographer is seen working.
+            UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
+            await wait(6)
+            ask("real"); await wait(2); snap("projects-photographed"); ask("closed"); await wait(1)
         }
         if only == nil || only == "deck" {
             model.tab = .module(.deck)

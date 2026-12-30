@@ -125,7 +125,7 @@ struct RootView: View {
         TimelineView(.everyMinute) { context in
             ZStack {
                 Group {
-                    if shownTab == .remote || shownTab == .module(.wallet) {
+                    if shownTab == .remote || shownTab == .module(.wallet) || shownTab == .module(.projects) {
                         page(shownTab, now: context.date)
                             .padding(.top, network.online ? 0 : 40)
                     } else {
@@ -151,9 +151,9 @@ struct RootView: View {
                             .id(toast.id)
                     }
                     IslandBar()
-                        .offset(y: model.walletCardOpen ? 140 : 0)
-                        .animation(Motion.spring, value: model.walletCardOpen)
-                        .accessibilityHidden(model.walletCardOpen)
+                        .offset(y: model.barAside ? 140 : 0)
+                        .animation(Motion.spring, value: model.barAside)
+                        .accessibilityHidden(model.barAside)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 6)
@@ -177,6 +177,7 @@ struct RootView: View {
         case .module(.wallet): WalletView(now: now)
         case .module(.renew): RenewView(now: now)
         case .module(.drive): DriveView(now: now)
+        case .module(.projects): ProjectsView(now: now)
         // Files opens as a sheet (`PocketModel.open`); never a page.
         case .module(.files), .module(.camera), .shelf: ShelfView(now: now)
         }

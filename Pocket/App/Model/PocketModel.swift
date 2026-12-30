@@ -65,8 +65,8 @@ final class PocketModel {
     static let presenceEvery: TimeInterval = 60
 
     private(set) var pairing: PocketPairing?
-    /// A card is open in the Wallet: the island bar steps aside for the rest of the stack.
-    var walletCardOpen = false
+    /// A card is open in the Wallet, or a site in Projects: the island bar steps aside.
+    var barAside = false
     private(set) var link: PocketLink.Status = .offline
     private(set) var state: PocketMacState?
     /// The Mac's clock when the shown state was sent (to count a song on).
@@ -91,6 +91,7 @@ final class PocketModel {
     private(set) var deck: PocketDeck?
     private(set) var deckHash: String?
     @ObservationIgnored private var fetchingDeck: String?
+    @ObservationIgnored private var fetchingProjects: String?
     /// The keys' pictures by name, from the deck's picture boxes (kept on disk).
     private(set) var deckPictures: [String: Data] = [:]
     /// The picture boxes held, by box: each one's hash and pictures.
@@ -366,6 +367,7 @@ final class PocketModel {
         DeckCache.clear()
         deckPictures = [:]; pictureBoxes = [:]; pictureAsked = [:]
         DeckPictureCache.clear()
+        ProjectsStore.shared.forget()
         mac.clearHistory()
     }
 
@@ -396,6 +398,9 @@ final class PocketModel {
             fetchWallpaper(hash)
         case .files(let reply):
             FilesStore.shared.receive(reply)
+        case .projects(let pushed):
+            ProjectsStore.shared.pushEnded(pushed.path, ok: pushed.ok)
+            show(pushed.line, ok: pushed.ok)
         case .report, .command:
             break
         }
@@ -451,6 +456,7 @@ final class PocketModel {
         updateIsland(next.questions)
         if let hash = next.deckHash, hash != deckHash { fetchDeck(hash) }
         syncDeckPictures()
+        if let hash = next.projectsHash, hash != ProjectsStore.shared.hash { fetchProjects(hash) }
         resendSoundboard(next)
         if let hash = next.intruder?.photoHash, hash != intruderHash { fetchIntruder(hash) }
         if next.intruder == nil, intruderPhoto != nil { intruderPhoto = nil; intruderHash = nil }
@@ -498,6 +504,18 @@ final class PocketModel {
             deckHash = box.hash
             DeckCache.save(box)
             syncDeckPictures()
+        }
+    }
+
+    private func fetchProjects(_ hash: String) {
+        guard hash != fetchingProjects, let pocketLink, let pairing else { return }
+        fetchingProjects = hash
+        let generation = self.generation
+        Task {
+            let envelope = try? await pocketLink.getBox(pairing.projectsBoxID, as: PocketProjectsBox.self)
+            guard generation == self.generation else { return }
+            fetchingProjects = nil
+            if let box = envelope?.body { ProjectsStore.shared.take(box) }
         }
     }
 
@@ -635,7 +653,7 @@ final class PocketModel {
         guard let command = pending.removeValue(forKey: result.commandID) else { return }
         let line = PocketPresentation.resultLine(result, for: command)
         switch command {
-        case .refresh, .remote, .soundboard:
+        case .refresh, .remote, .soundboard, .projectsLook:
             // A Remote button through the relay says nothing when it worked.
             if !result.ok { show(line, ok: false) }
         case .answer(let questionID, _):
@@ -645,6 +663,15 @@ final class PocketModel {
             // A key says it on its own face; only a refusal needs words.
             mark(key, ok: result.ok)
             if !result.ok { show(line, ok: false) }
+        case .projectIdea(let siteID, let text):
+            if !result.ok { ProjectsStore.shared.ideaRefused(text, siteID: siteID) }
+            show(line, ok: result.ok)
+        case .pushProject(let path):
+            // Its row shows the work; how it ended comes later (`PocketLive.projects`).
+            if !result.ok { ProjectsStore.shared.pushEnded(path, ok: false); show(line, ok: false) }
+        case .claudeStart(_, let text, _, _):
+            ProjectsStore.shared.answered(task: text, ok: result.ok)
+            show(line, ok: result.ok)
         case .renew:
             renewAnswered(result)
             if !result.ok { show(line, ok: false) }
@@ -697,6 +724,7 @@ final class PocketModel {
         wallpaper = PocketDemo.wallpaper()
         deck = PocketDemo.deck
         deckHash = PocketDemo.deck.hash
+        ProjectsStore.shared.take(PocketProjectsBox(PocketDemo.projects(now: now)))
         if let tab = PocketDemo.tab { self.tab = tab }
         for (at, health) in PocketDemo.history(now: now) { mac.record(health, at: at) }
         link = .live
