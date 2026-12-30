@@ -241,7 +241,7 @@ private struct MeterPhoto: View {
 }
 
 /// Corners around where to look, and a light going up and down until there's a number.
-private struct MeterFrame: View {
+struct MeterFrame: View {
     let found: Bool, looking: Bool
     @State private var low = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -277,7 +277,7 @@ private struct MeterCorners: Shape {
 }
 
 /// What the camera sees.
-private struct MeterPreview: UIViewRepresentable {
+struct MeterPreview: UIViewRepresentable {
     let session: AVCaptureSession
     final class Screen: UIView {
         override static var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }

@@ -101,6 +101,8 @@ extension PocketModel {
             return PocketProjectsPresentation.caption(ProjectsStore.shared.projects)
         case .power:
             return PocketPowerPresentation.caption(PowerStore.shared.power, now: Date())
+        case .motor:
+            return PocketMotorPresentation.caption(MotorStore.shared.motor, now: Date())
         }
     }
 }
@@ -129,6 +131,7 @@ extension PocketModuleID {
         case .drive: "Drive"
         case .projects: "Projects"
         case .power: "Power"
+        case .motor: "Motor"
         }
     }
 
@@ -145,6 +148,7 @@ extension PocketModuleID {
         case .drive: "externaldrive.fill.badge.icloud"
         case .projects: "macwindow.on.rectangle"
         case .power: "bolt.fill"
+        case .motor: "moped.fill"
         }
     }
 
@@ -161,6 +165,7 @@ extension PocketModuleID {
         case .drive: DriveInk.at(0)
         case .projects: DriveInk.at(1)
         case .power: K.amber
+        case .motor: K.red
         }
     }
 }

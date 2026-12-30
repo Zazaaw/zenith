@@ -136,6 +136,28 @@ final class PocketNotices: NSObject {
         }
     }
 
+    /// What a module plans on its own takes the place of what it planned before.
+    /// The first one asks iOS for permission.
+    func plan(_ group: String, _ nudges: [PocketNudge]) {
+        guard !PocketDemo.isOn else { return }
+        let before = planning, prefix = group + " "
+        planning = Task {
+            await before?.value
+            let ids = Set(nudges.map { prefix + $0.id })
+            center.removePendingNotificationRequests(withIdentifiers: await Self.waiting().filter { $0.hasPrefix(prefix) && !ids.contains($0) })
+            guard !nudges.isEmpty else { return }
+            if await Self.status() == .notDetermined { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+            permission = await Self.status()
+            for nudge in nudges {
+                let content = UNMutableNotificationContent()
+                content.title = nudge.title; content.body = nudge.body; content.sound = .default
+                content.threadIdentifier = group; content.categoryIdentifier = Self.plain; content.userInfo = ["route": nudge.route.rawValue]
+                let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: nudge.at)
+                try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: prefix + nudge.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
+            }
+        }
+    }
+
     nonisolated private static func waiting() async -> [String] {
         await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier)
     }

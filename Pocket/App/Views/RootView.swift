@@ -125,7 +125,7 @@ struct RootView: View {
         TimelineView(.everyMinute) { context in
             ZStack {
                 Group {
-                    if shownTab == .remote || shownTab == .module(.wallet) || shownTab == .module(.projects) || shownTab == .module(.power) {
+                    if shownTab == .remote || shownTab == .module(.wallet) || Self.scrollsItself(shownTab) {
                         page(shownTab, now: context.date)
                             .padding(.top, network.online ? 0 : 40)
                     } else {
@@ -166,6 +166,12 @@ struct RootView: View {
         }
     }
 
+    /// These pages bring their own scrolling and bar.
+    private static func scrollsItself(_ tab: PocketModel.Tab) -> Bool {
+        guard case .module(let module) = tab else { return false }
+        return [.projects, .power, .motor].contains(module)
+    }
+
     @ViewBuilder
     private func page(_ tab: PocketModel.Tab, now: Date) -> some View {
         switch tab {
@@ -181,6 +187,7 @@ struct RootView: View {
         case .module(.drive): DriveView(now: now)
         case .module(.projects): ProjectsView(now: now)
         case .module(.power): PowerView(now: now)
+        case .module(.motor): MotorView(now: now)
         // Files opens as a sheet (`PocketModel.open`); never a page.
         case .module(.files), .module(.camera), .shelf: ShelfView(now: now)
         }

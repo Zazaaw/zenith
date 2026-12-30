@@ -36,6 +36,9 @@ enum PocketShots {
     /// Asks Power's page to open a sheet, pick a code or drag its chart, by name (nil: close the sheet).
     static let power = Notification.Name("PocketShotsPower")
 
+    /// Asks Motor's page to pick a part or open a sheet, by name (nil: the whole bike).
+    static let motor = Notification.Name("PocketShotsMotor")
+
     private static var started = false
 
     static func run(_ model: PocketModel) async {
@@ -115,7 +118,7 @@ enum PocketShots {
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
             (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
-            (.module(.projects), "projects"), (.module(.power), "power"),
+            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -186,6 +189,19 @@ enum PocketShots {
                 page()?.setContentOffset(CGPoint(x: 0, y: 500), animated: false)
                 ask("scrub"); await wait(0.6); snap("power-\(theme)-scrub"); ask("end"); await wait(0.6); snap("power-\(theme)-end"); ask("now")
                 ask("empty"); await wait(0.6); page()?.setContentOffset(CGPoint(x: 0, y: -60), animated: false); await wait(0.6); snap("power-\(theme)-none"); ask("full"); await wait(0.5)
+            }
+            UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
+        }
+        if only == nil || only == "motor" {
+            func ask(_ name: String?) { NotificationCenter.default.post(name: motor, object: name) }
+            for theme in ["light", "dark"] {
+                UserDefaults.standard.set(theme, forKey: ThemeChoice.key)
+                model.tab = .module(.motor)
+                await wait(2.4)
+                await snapPage("motor-\(theme)")
+                ask("oil"); await wait(1.4); snap("motor-\(theme)-oil"); ask(nil)
+                ask("odometer"); await wait(1.6); snap("motor-\(theme)-odometer"); ask("close"); await wait(1)
+                ask("none"); page()?.setContentOffset(CGPoint(x: 0, y: -60), animated: false); await wait(1); snap("motor-\(theme)-none"); ask("full")
             }
             UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
         }

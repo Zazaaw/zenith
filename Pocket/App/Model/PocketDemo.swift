@@ -142,6 +142,17 @@ enum PocketDemo {
         return power
     }
 
+    /// A made-up bike: oil on its way, half a tank.
+    static func motor(now: Date) -> PocketMotor {
+        var motor = PocketMotor()
+        motor.usual = 4.5
+        motor.read(21_400, at: now - 40 * 86_400); motor.changedOil(at: now - 40 * 86_400); motor.read(22_186, at: now - 2 * 86_400)
+        motor.filled(4.5, at: now - 11 * 86_400); motor.filled(4.5, at: now - 4 * 86_400)
+        motor.air = now - 24 * 86_400; motor.plate = Calendar.current.date(from: DateComponents(year: 2028, month: 5, day: 1))
+        return motor
+    }
+    static var motorPicture: UIImage? { nil }
+
     static func projects(now: Date, down: Bool = false) -> PocketProjects {
         let names = ["Portfolio", "Onward", "Zenith", "Absenin", "Studio", "Style Kit", "Lantai 11", "Kopi Senja", "Karya", "Laundry", "Rumah Buku", "Panggung", "Taman", "Pasar Malam", "Arsip", "Bengkel"]
         let speeds = [960, 2300, 640, 1500, 1200, 1900, 930, 3200, 2400, 770, 3500, 1400, 460, 500, 140, 1300]
