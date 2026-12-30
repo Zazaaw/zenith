@@ -18,8 +18,8 @@ final class PocketNotices: NSObject {
     private static let settingsKey = "pocketAlerts"
     private static let toldKey = "pocketAlertsTold"
     private static let plannedPrefix = "plan "
-    private static let ask = "claude", plain = "plain"
-    private static let allow = "allow", deny = "deny", clear = "clear"
+    private static let ask = "claude", plain = "plain", once = "once"
+    private static let allow = "allow", deny = "deny", clear = "clear", done = "done"
 
     var settings: PocketAlertSettings {
         didSet {
@@ -56,6 +56,7 @@ final class PocketNotices: NSObject {
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.ask, actions: [allow, deny, clear], intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.plain, actions: [open, clear], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Self.once, actions: [UNNotificationAction(identifier: Self.done, title: "That's done"), clear], intentIdentifiers: []),
         ])
     }
 
@@ -158,6 +159,18 @@ final class PocketNotices: NSObject {
         }
     }
 
+    /// Says something right now, for a module that was just woken. `rule` puts
+    /// a button on it that ends the reminder; `link` opens when it's tapped.
+    func say(_ group: String, id: String, title: String, body: String, route: PocketAlert.Route, link: String? = nil, rule: String? = nil) async {
+        let content = UNMutableNotificationContent()
+        content.title = title; content.body = body; content.sound = .default; content.interruptionLevel = .active
+        content.threadIdentifier = group; content.categoryIdentifier = rule == nil ? Self.plain : Self.once
+        var info = ["route": route.rawValue]
+        info["link"] = link; info["rule"] = rule
+        content.userInfo = info
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(group) now \(id)", content: content, trigger: nil))
+    }
+
     nonisolated private static func waiting() async -> [String] {
         await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier)
     }
@@ -191,7 +204,7 @@ final class PocketNotices: NSObject {
 
     // MARK: Pressed
 
-    private func pressed(_ action: String, route: PocketAlert.Route?, question: String?) async {
+    private func pressed(_ action: String, route: PocketAlert.Route?, question: String?, link: String?, rule: String?) async {
         switch action {
         case Self.allow, Self.deny:
             guard let question else { return }
@@ -200,8 +213,10 @@ final class PocketNotices: NSObject {
             UIApplication.shared.endBackgroundTask(task)
         case Self.clear, UNNotificationDismissActionIdentifier:
             break
+        case Self.done:
+            if let rule { PlacesStore.shared.change { $0.did(rule) } }
         default:
-            self.route = route
+            if let url = link.flatMap(URL.init(string:)) { _ = await UIApplication.shared.open(url) } else { self.route = route }
         }
     }
 }
@@ -219,11 +234,11 @@ extension PocketNotices: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
-        let route = (info["route"] as? String).flatMap(PocketAlert.Route.init), question = info["question"] as? String
+        let route = (info["route"] as? String).flatMap(PocketAlert.Route.init), question = info["question"] as? String, link = info["link"] as? String, rule = info["rule"] as? String
         let action = response.actionIdentifier
         let finish = Finish(call: done)
         Task { @MainActor in
-            await self.pressed(action, route: route, question: question)
+            await self.pressed(action, route: route, question: question, link: link, rule: rule)
             finish.call()
         }
     }

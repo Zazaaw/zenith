@@ -103,6 +103,8 @@ extension PocketModel {
             return PocketPowerPresentation.caption(PowerStore.shared.power, now: Date())
         case .motor:
             return PocketMotorPresentation.caption(MotorStore.shared.motor, now: Date())
+        case .places:
+            return PocketPlacesPresentation.caption(PlacesStore.shared.places)
         }
     }
 }
@@ -132,6 +134,7 @@ extension PocketModuleID {
         case .projects: "Projects"
         case .power: "Power"
         case .motor: "Motor"
+        case .places: "Places"
         }
     }
 
@@ -149,6 +152,7 @@ extension PocketModuleID {
         case .projects: "macwindow.on.rectangle"
         case .power: "bolt.fill"
         case .motor: "moped.fill"
+        case .places: "mappin.and.ellipse"
         }
     }
 
@@ -166,6 +170,7 @@ extension PocketModuleID {
         case .projects: DriveInk.at(1)
         case .power: K.amber
         case .motor: K.red
+        case .places: K.emerald
         }
     }
 }

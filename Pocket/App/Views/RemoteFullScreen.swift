@@ -36,6 +36,7 @@ final class PocketAppDelegate: NSObject, UIApplicationDelegate {
         PocketNotices.shared.setUp()
         PocketFollow.shared.sync()
         WakeListener.shared.start(PairingStore.load())
+        PlacesStore.shared.start()
         return true
     }
 

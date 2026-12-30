@@ -271,10 +271,6 @@ private struct BikeStage: View {
     }
 }
 
-extension K {
-    /// Green that carries white words in either theme.
-    static let leafDeep = Color(red: 0.043, green: 0.490, blue: 0.357)
-}
 
 /// Hold it while the pump runs; a quick tap pours the usual amount.
 private struct FillButton: View {

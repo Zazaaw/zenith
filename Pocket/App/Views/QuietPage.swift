@@ -7,6 +7,8 @@ import SwiftUI
 extension K {
     /// A big quiet card, a shade warmer than the page.
     static let paper = dynamic(light: Color(red: 0.973, green: 0.969, blue: 0.957), dark: Color(red: 0.098, green: 0.106, blue: 0.110))
+    /// The green under white signs, dark enough for them in both themes.
+    static let leafDeep = Color(red: 0.043, green: 0.490, blue: 0.357)
 }
 
 /// The page a module gets: one big sentence, one plain line, one or two
@@ -124,11 +126,71 @@ struct QuietField: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(K.sans(14, bold: true)).padding(.horizontal, 4)
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(K.muted))
-                .font(K.sans(17, bold: keyboard != .default)).monospacedDigit().keyboardType(keyboard).focused($typing)
+                .font(K.sans(17, bold: keyboard == .numberPad || keyboard == .decimalPad)).monospacedDigit().keyboardType(keyboard).focused($typing)
                 .padding(.horizontal, 18).frame(height: 52).background(K.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(typing ? K.fg.opacity(0.5) : K.border, lineWidth: 1))
                 .accessibilityLabel(label)
         }
+    }
+}
+/// One choice of a few: ink when it's the one.
+struct QuietChip: View {
+    let title: String
+    var symbol: String?
+    let on: Bool
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Button { Haptics.select(); withAnimation(Motion.respecting(reduceMotion, Motion.quick)) { action() } } label: {
+            HStack(spacing: 6) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .bold)) }
+                Text(title).font(K.sans(14, bold: true)).lineLimit(1)
+            }
+            .foregroundStyle(on ? K.inverse : K.fg).padding(.horizontal, 15).frame(height: 40).background(on ? K.fg : K.track, in: Capsule()).padding(.vertical, 2).contentShape(Rectangle())
+        }
+        .pressable(haptic: false).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Side by side, and on to the next line when it's full.
+struct QuietFlow: Layout {
+    var spacing: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let spots = place(proposal.width ?? .infinity, subviews)
+        return CGSize(width: proposal.width ?? spots.map(\.maxX).max() ?? 0, height: spots.map(\.maxY).max() ?? 0)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, spot) in zip(subviews, place(bounds.width, subviews)) { view.place(at: CGPoint(x: bounds.minX + spot.minX, y: bounds.minY + spot.minY), proposal: .init(spot.size)) }
+    }
+    private func place(_ width: CGFloat, _ views: Subviews) -> [CGRect] {
+        var x: CGFloat = 0, y: CGFloat = 0, tall: CGFloat = 0
+        return views.map { view in
+            var size = view.sizeThatFits(.unspecified); size.width = min(size.width, width)
+            if x > 0, x + size.width > width { x = 0; y += tall + 4; tall = 0 }
+            defer { x += size.width + spacing; tall = max(tall, size.height) }
+            return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        }
+    }
+}
+
+/// A thin line with a dark knob, from 0 to 1.
+struct QuietSlider: View {
+    @Binding var value: Double
+    let label: String
+    let said: String
+    var body: some View {
+        GeometryReader { box in
+            let x = 11 + (box.size.width - 22) * min(1, max(0, value))
+            ZStack(alignment: .leading) {
+                Capsule().fill(K.track).frame(height: 5)
+                Circle().fill(K.fg).padding(4).background(K.card, in: Circle()).shadow(color: .black.opacity(0.16), radius: 4, y: 2).frame(width: 26, height: 26).position(x: x, y: box.size.height / 2)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value = min(1, max(0, ($0.location.x - 11) / (box.size.width - 22))) })
+        }
+        .frame(height: 32)
+        .accessibilityElement().accessibilityLabel(label).accessibilityValue(said)
+        .accessibilityAdjustableAction { value = min(1, max(0, value + ($0 == .increment ? 0.05 : -0.05))) }
     }
 }
 // Dibuat oleh Faiz Hazim Hawari · skill-ui-ux

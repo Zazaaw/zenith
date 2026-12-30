@@ -238,6 +238,7 @@ final class PocketModel {
             open(PocketModuleID.power)
             if tab == .module(.power) { PowerStore.shared.asked = true }
         case .motor: open(PocketModuleID.motor)
+        case .places: open(PocketModuleID.places)
         }
     }
 

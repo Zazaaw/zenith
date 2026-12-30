@@ -153,6 +153,20 @@ enum PocketDemo {
     }
     static var motorPicture: UIImage? { nil }
 
+    /// Made-up places in the middle of Bandung.
+    static var places: PocketPlaces {
+        var places = PocketPlaces()
+        places.pin(.init(id: "home", name: "Kos", kind: .home, latitude: -6.9106, longitude: 107.6098)); places.pin(.init(id: "office", name: "Office", kind: .office, latitude: -6.9022, longitude: 107.6187))
+        places.pin(.init(id: "laundry", name: "Laundry", kind: .laundry, latitude: -6.9128, longitude: 107.6170))
+        for index in places.rules.indices { places.rules[index].on = true }
+        let calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+        for back in 1...4 {
+            let day = today - Double(back) * 86_400
+            for (place, leaving, hour) in [("home", true, 8.08), ("office", false, 8.5), ("office", true, 17.7), ("laundry", false, 18.1), ("home", false, 18.5)] { _ = places.crossed(place, leaving: leaving, at: day + hour * 3600) }
+        }
+        return places
+    }
+
     static func projects(now: Date, down: Bool = false) -> PocketProjects {
         let names = ["Portfolio", "Onward", "Zenith", "Absenin", "Studio", "Style Kit", "Lantai 11", "Kopi Senja", "Karya", "Laundry", "Rumah Buku", "Panggung", "Taman", "Pasar Malam", "Arsip", "Bengkel"]
         let speeds = [960, 2300, 640, 1500, 1200, 1900, 930, 3200, 2400, 770, 3500, 1400, 460, 500, 140, 1300]

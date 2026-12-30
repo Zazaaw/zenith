@@ -39,6 +39,9 @@ enum PocketShots {
     /// Asks Motor's page to pick a part or open a sheet, by name (nil: the whole bike).
     static let motor = Notification.Name("PocketShotsMotor")
 
+    /// Asks Places' page to open a sheet or show a reminder, by name (nil: close the sheet).
+    static let places = Notification.Name("PocketShotsPlaces")
+
     private static var started = false
 
     static func run(_ model: PocketModel) async {
@@ -118,7 +121,7 @@ enum PocketShots {
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
             (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
-            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"),
+            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -202,6 +205,18 @@ enum PocketShots {
                 ask("oil"); await wait(1.4); snap("motor-\(theme)-oil"); ask(nil)
                 ask("odometer"); await wait(1.6); snap("motor-\(theme)-odometer"); ask("close"); await wait(1)
                 ask("none"); page()?.setContentOffset(CGPoint(x: 0, y: -60), animated: false); await wait(1); snap("motor-\(theme)-none"); ask("full")
+            }
+            UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
+        }
+        if only == nil || only == "places" {
+            func ask(_ name: String?) { NotificationCenter.default.post(name: places, object: name) }
+            for theme in ["light", "dark"] {
+                UserDefaults.standard.set(theme, forKey: ThemeChoice.key)
+                model.tab = .module(.places)
+                await wait(4)
+                await snapPage("places-\(theme)")
+                for name in ["note", "add", "pin"] { ask(name); await wait(2); snap("places-\(theme)-" + name); ask(nil); await wait(1) }
+                ask("none"); await wait(2); snap("places-\(theme)-none"); ask("full")
             }
             UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
         }
