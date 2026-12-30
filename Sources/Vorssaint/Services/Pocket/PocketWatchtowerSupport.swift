@@ -124,6 +124,9 @@ enum PocketWatchtowerSupport {
         var timedOut = false
         /// The Mac itself is offline: nothing is known about the site.
         var offline = false
+        /// Something answered, but not with a certificate this Mac trusts: a
+        /// network that reads traffic, or a site that isn't set up yet.
+        var untrusted = false
     }
 
     /// HEAD first; a server that refuses or mishandles HEAD gets a GET.

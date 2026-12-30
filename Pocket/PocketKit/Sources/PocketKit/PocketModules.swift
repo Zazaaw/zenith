@@ -21,6 +21,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case renew
     /// Drive: all of Google Drive, and links that open just one folder of it.
     case drive
+    /// Projects: every site on Vercel, what's only on the Mac, ideas, and a year of code.
+    case projects
     public var id: String { rawValue }
 
     /// A name kept by an earlier build: E-money is in the Wallet now.

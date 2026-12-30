@@ -35,6 +35,10 @@ struct ZenithPocketWatchtowerStrings {
     let save = "Save"
     let tokenInvalid = "That doesn’t look like a token."
 
+    // Projects.
+    let projects = "Projects"
+    let projectsCaption = "Every site in your own Vercel account, checked every 30 minutes, with your ideas and your year on GitHub. Needs the Vercel token above. From the phone, Push sends a repo’s commits to GitHub, into a new private repository when it has none, and never when they hold a password file."
+
     // Safety.
     let watchSafety = "Watch your work"
     let watchSafetyCaption = "Every 30 minutes, repos with commits never pushed, changes never committed or no remote, plus Time Machine and free disk space. Read only: Zenith never changes a repo."

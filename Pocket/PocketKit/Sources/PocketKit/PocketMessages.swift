@@ -148,6 +148,9 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     public var idle: Bool? = nil
     /// The apps signed for 7 days at a time, and their renewal (PocketRenew.swift).
     public var renew: PocketRenew? = nil
+    /// The hash of the person's projects in their box (`PocketProjectsBox`);
+    /// nil while they aren't shared.
+    public var projectsHash: String? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],
@@ -275,6 +278,13 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// Renew: sign and install these apps again, in turn. The Mac knows only
     /// the ones its own install scripts noted; any other id is refused.
     case renew(apps: [String])
+    /// Projects: look at the sites again now (the page opened, or was pulled).
+    case projectsLook
+    /// Projects: an idea, saved as an issue in the site's repository.
+    case projectIdea(siteID: String, text: String)
+    /// Projects: put a folder's commits online. Without a remote yet, the Mac
+    /// makes a private repository for it. Only a folder the Mac listed.
+    case pushProject(path: String)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }
@@ -301,6 +311,8 @@ public enum PocketLive: Codable, Hashable, Sendable {
     case wallpaperChanged(hash: String)
     /// The Mac's answer to a `PocketCommand.files`.
     case files(PocketFilesReply)
+    /// How a push the phone asked for ended (`PocketCommand.pushProject`).
+    case projects(PocketPushed)
 }
 
 public enum PocketPurpose {

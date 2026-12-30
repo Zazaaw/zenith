@@ -199,7 +199,7 @@ final class PocketWatchtowerPart: PocketPart {
 /// no cache), ten seconds per request. As the session's delegate it reads
 /// each server's certificate expiry from the trust it is handed, then lets
 /// the system judge the trust as usual.
-private final class PocketSiteChecker: NSObject, URLSessionDelegate, @unchecked Sendable {
+final class PocketSiteChecker: NSObject, URLSessionDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var expiries: [String: Date] = [:]
     private var session: URLSession?
@@ -257,7 +257,7 @@ private final class PocketSiteChecker: NSObject, URLSessionDelegate, @unchecked 
 
     // MARK: Probes
 
-    private func probe(_ url: URL) async -> PocketWatchtowerSupport.Probe {
+    func probe(_ url: URL) async -> PocketWatchtowerSupport.Probe {
         let head = await request(url, method: "HEAD")
         guard PocketWatchtowerSupport.needsGet(after: head) else { return head }
         return await request(url, method: "GET")
@@ -293,10 +293,29 @@ private final class PocketSiteChecker: NSObject, URLSessionDelegate, @unchecked 
             bytes.task.cancel()
             return .init(status: http.statusCode, latencyMs: latency, headers: headers, body: body)
         } catch let error as URLError {
-            return .init(timedOut: error.code == .timedOut, offline: PocketWatchtowerSupport.isOffline(error.code))
+            return .init(timedOut: error.code == .timedOut, offline: PocketWatchtowerSupport.isOffline(error.code),
+                         untrusted: [.serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .secureConnectionFailed].contains(error.code))
         } catch {
             return .init()
         }
+    }
+
+    /// The start of a page (where its title is), for Projects.
+    func page(_ url: URL) async -> String? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = PocketWatchtowerSupport.requestTimeout
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        guard let (bytes, response) = try? await currentSession().bytes(for: request) else { return nil }
+        defer { bytes.task.cancel() }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count >= PocketWatchtowerSupport.maximumBodyBytes * 2 { break }
+            }
+        } catch { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     // MARK: Hosts' APIs
@@ -346,7 +365,7 @@ private final class PocketSiteChecker: NSObject, URLSessionDelegate, @unchecked 
     }
 
     /// The body of a 2xx answer.
-    private func load(_ request: URLRequest) async -> Data? {
+    func load(_ request: URLRequest) async -> Data? {
         guard let (data, response) = try? await currentSession().data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { return nil }
         return data

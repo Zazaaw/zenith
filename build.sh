@@ -350,6 +350,7 @@ if (( TEST )); then
         Pocket/PocketKit/Sources/PocketKit/*.swift
         Sources/Vorssaint/Services/Pocket/PocketContract.swift
         Sources/Vorssaint/Services/Pocket/PocketSupport.swift
+        Sources/Vorssaint/Services/Pocket/PocketProjectsSupport.swift
         Sources/Vorssaint/Services/Pocket/PocketWatchtowerSupport.swift
         Sources/Vorssaint/Services/Pocket/PocketMacSupport.swift
         Sources/Vorssaint/Services/Pocket/PocketRemoteSupport.swift # Zenith fork: Pocket Remote's decisions

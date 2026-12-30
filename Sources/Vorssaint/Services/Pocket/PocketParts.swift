@@ -10,6 +10,7 @@ enum PocketParts {
             PocketClaudePart(),
             PocketKickoffPart(), // Zenith fork: Kickoff (after Claude: it adds to its field)
             PocketWatchtowerPart(),
+            PocketProjectsPart(), // Zenith fork: every site on Vercel, ideas, and work only on this Mac
             PocketHealthPart(),
             PocketSoundPart(),
             PocketMediaPart(),

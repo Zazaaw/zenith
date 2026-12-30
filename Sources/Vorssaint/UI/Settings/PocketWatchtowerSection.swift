@@ -12,6 +12,7 @@ import SwiftUI
 struct PocketWatchtowerSection: View {
     @AppStorage(PocketWatchtowerDefaults.watchSites) private var watchSites = true
     @AppStorage(PocketWatchtowerDefaults.watchSafety) private var watchSafety = true
+    @AppStorage(PocketProjectsSupport.enabledKey) private var projects = true
     @AppStorage(PocketWatchtowerDefaults.safetyFolder) private var savedFolder = ""
     @ObservedObject private var vercel = VercelService.shared
 
@@ -62,6 +63,13 @@ struct PocketWatchtowerSection: View {
             }
             .disabled(!watchSites)
             .opacity(watchSites ? 1 : 0.5)
+            card {
+                row {
+                    ZenithSwitchRow(text.projects, isOn: $projects) {
+                        title(text.projects, caption: text.projectsCaption)
+                    }
+                }
+            }
             card {
                 row {
                     ZenithSwitchRow(text.watchSafety, isOn: $watchSafety) {
