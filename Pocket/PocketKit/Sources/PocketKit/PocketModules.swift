@@ -25,6 +25,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case projects
     /// Power: the prepaid meter, read with the camera, and the day it runs empty.
     case power
+    /// Motor: the motorbike's kilometres, oil, fuel, tyres and plate.
+    case motor
     public var id: String { rawValue }
 
     /// A name kept by an earlier build: E-money is in the Wallet now.
