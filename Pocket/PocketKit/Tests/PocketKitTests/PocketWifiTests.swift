@@ -13,6 +13,18 @@ struct PocketWifiTests {
     func network(_ look: PocketWifi.Look?, mine: Bool = true) -> PocketWifi.Network { .init(id: "a", name: "The kos", mine: mine, look: look) }
     func hours(slow: [Int]) -> [PocketWifi.Hour] { (6...23).map { .init(hour: $0, mbps: slow.contains($0) ? 12 : 45, provider: slow.contains($0) ? 168 : 12) } }
 
+    @Test("Names places, counts who is here, lays out the day")
+    func page() {
+        #expect(Words.place(network(nil)) == "At the kos")
+        #expect(Words.place(.init(id: "a", name: "Mum's house")) == "At Mum's house")
+        #expect(Words.place(.init(id: "a")) == "This network")
+        let here = PocketWifi.Device(id: "1", name: "TV", kind: .tv, first: night, seen: night), gone = PocketWifi.Device(id: "2", name: "TV", kind: .tv, first: night, seen: night.addingTimeInterval(-7200))
+        #expect(Words.connected([here, gone], now: night) == "1 thing connected")
+        #expect(Words.connected([gone], now: night) == "Nothing connected now")
+        #expect(Words.span([.init(hour: 22, mbps: 1), .init(hour: 1, mbps: 1), .init(hour: 20, mbps: 1)]) == [20, 21, 22, 23, 0, 1])
+        #expect(Words.span([]).isEmpty)
+    }
+
     @Test("Says where it jams")
     func verdicts() {
         #expect(Words.verdict(network(nil)) == .unknown)

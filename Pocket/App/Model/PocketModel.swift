@@ -94,6 +94,7 @@ final class PocketModel {
     private(set) var deckHash: String?
     @ObservationIgnored private var fetchingDeck: String?
     @ObservationIgnored private var fetchingProjects: String?
+    @ObservationIgnored private var fetchingWifi: String?
     /// The keys' pictures by name, from the deck's picture boxes (kept on disk).
     private(set) var deckPictures: [String: Data] = [:]
     /// The picture boxes held, by box: each one's hash and pictures.
@@ -242,6 +243,7 @@ final class PocketModel {
         case .places: open(PocketModuleID.places)
         case .alarm: open(PocketModuleID.alarm)
         case .meetings: open(PocketModuleID.meetings)
+        case .wifi: open(PocketModuleID.wifi)
         }
     }
 
@@ -378,6 +380,7 @@ final class PocketModel {
         deckPictures = [:]; pictureBoxes = [:]; pictureAsked = [:]
         DeckPictureCache.clear()
         ProjectsStore.shared.forget()
+        WifiStore.shared.forget()
         mac.clearHistory()
     }
 
@@ -467,6 +470,7 @@ final class PocketModel {
         if let hash = next.deckHash, hash != deckHash { fetchDeck(hash) }
         syncDeckPictures()
         if let hash = next.projectsHash, hash != ProjectsStore.shared.hash { fetchProjects(hash) }
+        if let hash = next.wifiHash, hash != WifiStore.shared.hash { fetchWifi(hash) }
         resendSoundboard(next)
         if let hash = next.intruder?.photoHash, hash != intruderHash { fetchIntruder(hash) }
         if next.intruder == nil, intruderPhoto != nil { intruderPhoto = nil; intruderHash = nil }
@@ -526,6 +530,18 @@ final class PocketModel {
             guard generation == self.generation else { return }
             fetchingProjects = nil
             if let box = envelope?.body { ProjectsStore.shared.take(box) }
+        }
+    }
+
+    private func fetchWifi(_ hash: String) {
+        guard hash != fetchingWifi, let pocketLink, let pairing else { return }
+        fetchingWifi = hash
+        let generation = self.generation
+        Task {
+            let envelope = try? await pocketLink.getBox(pairing.wifiBoxID, as: PocketWifiBox.self)
+            guard generation == self.generation else { return }
+            fetchingWifi = nil
+            if let box = envelope?.body { WifiStore.shared.take(box) }
         }
     }
 
@@ -663,9 +679,12 @@ final class PocketModel {
         guard let command = pending.removeValue(forKey: result.commandID) else { return }
         let line = PocketPresentation.resultLine(result, for: command)
         switch command {
-        case .refresh, .remote, .soundboard, .projectsLook:
+        case .refresh, .remote, .soundboard, .projectsLook, .wifiLook:
             // A Remote button through the relay says nothing when it worked.
             if !result.ok { show(line, ok: false) }
+        case .nameNetwork, .nameDevice:
+            if !result.ok { WifiStore.shared.refused() }
+            show(result.ok ? "Saved" : line, ok: result.ok)
         case .answer(let questionID, _):
             answering.remove(questionID)
             answers[questionID] = line
@@ -735,6 +754,7 @@ final class PocketModel {
         deck = PocketDemo.deck
         deckHash = PocketDemo.deck.hash
         ProjectsStore.shared.take(PocketProjectsBox(PocketDemo.projects(now: now)))
+        WifiStore.shared.take(PocketWifiBox(PocketDemo.wifi(now: now)))
         if let tab = PocketDemo.tab { self.tab = tab }
         for (at, health) in PocketDemo.history(now: now) { mac.record(health, at: at) }
         link = .live

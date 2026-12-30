@@ -221,6 +221,25 @@ public enum PocketWifiPresentation {
         }
     }
 
+    /// "At the kos", "At Mum's house"
+    public static func place(_ network: PocketWifi.Network) -> String {
+        guard let name = network.name else { return "This network" }
+        return "At " + (name.hasPrefix("The ") ? "the " + name.dropFirst(4) : name)
+    }
+
+    /// "6 things connected": those seen on the last looks.
+    public static func connected(_ devices: [PocketWifi.Device], now: Date) -> String {
+        let count = devices.count { now.timeIntervalSince($0.seen) < 45 * 60 }
+        return count == 0 ? "Nothing connected now" : count == 1 ? "1 thing connected" : "\(count) things connected"
+    }
+
+    /// The day from its first measured hour to its last, starting at five in the morning.
+    public static func span(_ hours: [PocketWifi.Hour]) -> [Int] {
+        let places = hours.map { ($0.hour + 19) % 24 }
+        guard let first = places.min(), let last = places.max() else { return [] }
+        return (first...last).map { ($0 + 5) % 24 }
+    }
+
     public static func clock(_ hour: Int) -> String { String(format: "%02d.00", (hour % 24 + 24) % 24) }
 
     /// Ready to send to an Indonesian provider, from what was measured and

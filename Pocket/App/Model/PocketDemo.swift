@@ -193,6 +193,21 @@ enum PocketDemo {
         return alarm
     }
 
+    /// Invented numbers, measured on no real network.
+    static func wifi(now: Date) -> PocketWifi {
+        let speeds: [Double] = [44, 45, 46, 45, 43, 42, 40, 38, 36, 34, 33, 31, 27, 19, 12, 11, 14, 24]
+        let hours = speeds.enumerated().map { PocketWifi.Hour(hour: $0.offset + 6, mbps: $0.element, provider: $0.element < 20 ? 168 : 10) }
+        let day = now.addingTimeInterval(-9 * 86_400)
+        func thing(_ id: String, _ name: String, _ kind: PocketWifi.Device.Kind, mine: Bool = false, ago: Double = 0, fresh: Bool = false) -> PocketWifi.Device {
+            .init(id: id, name: name, kind: kind, named: !fresh, mine: mine, first: fresh ? now.addingTimeInterval(-8880) : day, seen: now.addingTimeInterval(-ago), fresh: fresh)
+        }
+        let kos = PocketWifi.Network(id: "kos", name: "The kos", mine: true, look: .init(at: now, router: 4, provider: 172, internet: 184), mbps: 11, testedAt: now, hours: hours, days: 7, devices: [
+            thing("1", "This Mac", .laptop, mine: true), thing("2", "iPhone", .phone, mine: true), thing("3", "Living room TV", .tv),
+            thing("4", "Room 2 phone", .phone), thing("5", "Printer", .printer, ago: 7200), thing("6", "Something new", .unknown, fresh: true)])
+        let office = PocketWifi.Network(id: "office", name: "The office", look: .init(at: now.addingTimeInterval(-18_000), router: 6, provider: 9, internet: 14))
+        return PocketWifi(networks: [kos, office], here: "kos")
+    }
+
     static func projects(now: Date, down: Bool = false) -> PocketProjects {
         let names = ["Portfolio", "Onward", "Zenith", "Absenin", "Studio", "Style Kit", "Lantai 11", "Kopi Senja", "Karya", "Laundry", "Rumah Buku", "Panggung", "Taman", "Pasar Malam", "Arsip", "Bengkel"]
         let speeds = [960, 2300, 640, 1500, 1200, 1900, 930, 3200, 2400, 770, 3500, 1400, 460, 500, 140, 1300]
@@ -295,6 +310,7 @@ enum PocketDemo {
         state.remote = PocketRemoteOffer(buttons: true, trackpad: true, screen: true, unlock: true)
         state.deckHash = deck.hash
         state.projectsHash = ProjectsStore.shared.hash
+        state.wifiHash = WifiStore.shared.hash
         // Jakarta's times on the demo's clock, kept as real instants.
         let day = Calendar.current.startOfDay(for: shown(now)).addingTimeInterval(-offset)
         let times: [(String, Int)] = [("Fajr", 252), ("Dhuhr", 704), ("Asr", 907), ("Maghrib", 1079), ("Isha", 1152)]

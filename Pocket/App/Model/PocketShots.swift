@@ -44,6 +44,8 @@ enum PocketShots {
 
     /// Asks Alarm's page to ring, or its ring page for a step, by name (nil: close).
     static let alarm = Notification.Name("PocketShotsAlarm")
+    /// Asks Wi-Fi for a test, the walk or a sheet, by name (nil: back to the page).
+    static let wifi = Notification.Name("PocketShotsWifi")
     /// Asks Meetings for a step, by name (nil: back to the page).
     static let meetings = Notification.Name("PocketShotsMeetings")
 
@@ -126,7 +128,7 @@ enum PocketShots {
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
             (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
-            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"), (.module(.alarm), "alarm"), (.module(.meetings), "meetings"),
+            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"), (.module(.alarm), "alarm"), (.module(.meetings), "meetings"), (.module(.wifi), "wifi"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -222,6 +224,20 @@ enum PocketShots {
                 await snapPage("places-\(theme)")
                 for name in ["note", "add", "pin"] { ask(name); await wait(2); snap("places-\(theme)-" + name); ask(nil); await wait(1) }
                 ask("none"); await wait(2); snap("places-\(theme)-none"); ask("full")
+            }
+            UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
+        }
+        if only == nil || only == "wifi" {
+            func ask(_ name: String?) { NotificationCenter.default.post(name: wifi, object: name) }
+            for theme in ["light", "dark"] {
+                UserDefaults.standard.set(theme, forKey: ThemeChoice.key)
+                model.tab = .module(.wifi)
+                await wait(2.4)
+                await snapPage("wifi-\(theme)")
+                ask("office"); await wait(1); snap("wifi-\(theme)-office"); ask(nil); await wait(0.8)
+                ask("tell"); await wait(1.2); snap("wifi-\(theme)-tell"); ask(nil); await wait(1)
+                ask("walk"); await wait(1.6); snap("wifi-\(theme)-walk"); ask(nil); await wait(1)
+                ask("test"); await wait(1.4); snap("wifi-\(theme)-testing"); await wait(3); snap("wifi-\(theme)-tested"); ask(nil); await wait(1)
             }
             UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
         }

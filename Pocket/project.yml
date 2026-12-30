@@ -72,7 +72,7 @@ targets:
         UIAppFonts:
           - PlusJakartaSans-Medium.ttf
           - PlusJakartaSans-ExtraBold.ttf
-        NSCameraUsageDescription: Pocket uses the camera to scan the pairing code Zenith shows on your Mac, to take photos that land on your Mac, to scan cards into your Wallet, to scan the code that connects Drive, to read your electricity meter and your motorbike's odometer, and to see that you're up when an alarm asks for a photo.
+        NSCameraUsageDescription: Pocket uses the camera to scan the pairing code Zenith shows on your Mac, to take photos that land on your Mac, to scan cards into your Wallet, to scan the code that connects Drive, to read your electricity meter and your motorbike's odometer, to see that you're up when an alarm asks for a photo, and to follow your steps while you look for the best Wi-Fi spot.
         NSLocationWhenInUseUsageDescription: Pocket shows where you are while you pin a place on the map. It stays on this iPhone.
         NSLocationAlwaysAndWhenInUseUsageDescription: Pocket reminds you when you reach or leave a place you pinned, also while it's closed. Your places stay on this iPhone.
         NSAlarmKitUsageDescription: Pocket rings in the morning, and again every two minutes until you've shown you're up.
@@ -83,7 +83,7 @@ targets:
         NSSpeechRecognitionUsageDescription: Pocket turns what you dictate into text, for a reply to Claude Code or for your Mac, and writes down what's said in a meeting you record.
         NSRemindersFullAccessUsageDescription: Pocket puts your tasks from a meeting in Reminders when you ask it to.
         # Remote's trackpad, keyboard and screen find the paired Mac over Bonjour.
-        NSLocalNetworkUsageDescription: Pocket finds your Mac on this network to use it as a trackpad and to show its screen.
+        NSLocalNetworkUsageDescription: Pocket finds your Mac on this network to use it as a trackpad and to show its screen, and asks the router how well it hears you when you look for the best Wi-Fi spot.
         NSBonjourServices: [_zenith-pocket._tcp]
         CFBundleURLTypes:
           - CFBundleURLName: id.satuvisual.zenith.pocket.pair
