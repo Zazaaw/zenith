@@ -66,4 +66,18 @@ import Testing
         #expect(PocketDrivePresentation.size(0) == "" && PocketDrivePresentation.size(400) == "1 KB" && PocketDrivePresentation.size(126_000_000) == "126 MB")
         #expect(PocketDrivePresentation.caption(linked: true, open: 1) == "1 link open")
     }
+
+    @Test func aFrontAndABackAreOneCard() {
+        func file(_ name: String, look: Bool = true, ratio: Double? = 0.63) -> PocketDriveItem { .init(id: name, name: name, kind: "PNG", look: look, ratio: ratio) }
+        let cards = PocketDriveCard.all([.init(id: "f", name: "Old back", folder: true, kind: "FOLDER"), file("raka belakang.png"), file("raka depan.png"),
+                                         file("Sekar_Front.png"), file("Sekar_back.png"), file("bimo depan.png"), file("depan.png"), file("note back.png", look: false, ratio: nil)])
+        #expect(cards.map(\.name) == ["Old back", "Raka", "Sekar", "bimo depan", "depan", "note back"])
+        #expect(cards[1].front.name == "raka depan.png" && cards[1].back?.name == "raka belakang.png")
+        #expect(PocketDrivePresentation.inside(cards) == "1 folder and 2 cards with a front and back and 3 more files")
+        #expect(PocketDrivePresentation.inside([]) == "Nothing in it yet")
+        #expect(PocketDriveCard.shape(cards) == 0.63 && PocketDriveCard.shape([]) == nil)
+        // The same name twice: only one of each side is taken, and nothing disappears.
+        var again = file("raka depan.png"); again.id = "second"
+        #expect(PocketDriveCard.all([file("raka depan.png"), file("raka belakang.png"), again]).map(\.id) == ["raka depan.png", "second"])
+    }
 }

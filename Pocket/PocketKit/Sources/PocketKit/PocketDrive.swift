@@ -44,9 +44,11 @@ public struct PocketDriveItem: Codable, Hashable, Sendable, Identifiable {
     /// Whether there is a picture of it.
     public var look: Bool
     public var at: String?
+    /// Width over height, for pictures and films.
+    public var ratio: Double?
 
-    public init(id: String, name: String, folder: Bool = false, kind: String, size: Int64 = 0, look: Bool = false, at: String? = nil) {
-        self.id = id; self.name = name; self.folder = folder; self.kind = kind; self.size = size; self.look = look; self.at = at
+    public init(id: String, name: String, folder: Bool = false, kind: String, size: Int64 = 0, look: Bool = false, at: String? = nil, ratio: Double? = nil) {
+        self.id = id; self.name = name; self.folder = folder; self.kind = kind; self.size = size; self.look = look; self.at = at; self.ratio = ratio
     }
     /// When it last changed.
     public var changed: Date? {
@@ -127,7 +129,61 @@ public struct PocketDriveChange: Sendable {
     }
 }
 
+/// What a folder shows as one thing: a file, or the front and back of one card.
+public struct PocketDriveCard: Hashable, Sendable, Identifiable {
+    public var name: String
+    public var front: PocketDriveItem
+    public var back: PocketDriveItem?
+    public var id: String { front.id }
+
+    private static func side(_ item: PocketDriveItem) -> (base: String, front: Bool)? {
+        guard !item.folder, item.look else { return nil }
+        let title = PocketDrivePresentation.title(item)
+        guard let found = title.firstMatch(of: #/^(.*?)[\s_\-]+(depan|front|belakang|back)$/#.ignoresCase()) else { return nil }
+        return (String(found.1), ["depan", "front"].contains(found.2.lowercased()))
+    }
+
+    /// Files named "… depan" and "… belakang" (or front and back) become one
+    /// card, where the first of them was. The page people open does the same.
+    public static func all(_ items: [PocketDriveItem]) -> [PocketDriveCard] {
+        var fronts: [String: PocketDriveItem] = [:], backs: [String: PocketDriveItem] = [:]
+        func key(_ base: String, _ item: PocketDriveItem) -> String { base.lowercased() + "/" + item.kind }
+        for item in items {
+            guard let side = side(item) else { continue }
+            let key = key(side.base, item)
+            if side.front { if fronts[key] == nil { fronts[key] = item } } else if backs[key] == nil { backs[key] = item }
+        }
+        var cards: [PocketDriveCard] = [], placed: Set<String> = []
+        for item in items {
+            if let side = side(item) {
+                let key = key(side.base, item)
+                if let front = fronts[key], let back = backs[key], item == front || item == back {
+                    guard placed.insert(key).inserted, let base = Self.side(front)?.base else { continue }
+                    cards.append(.init(name: base == base.lowercased() ? base.capitalized : base, front: front, back: back))
+                    continue
+                }
+            }
+            cards.append(.init(name: PocketDrivePresentation.title(item), front: item))
+        }
+        return cards
+    }
+
+    /// One shape for them all: the middle one of the pictures, kept within reason.
+    public static func shape(_ cards: [PocketDriveCard]) -> Double? {
+        let all = cards.compactMap { $0.front.look && !$0.front.folder ? $0.front.ratio : nil }.filter { $0 > 0 }.sorted()
+        return all.isEmpty ? nil : min(1.5, max(0.6, all[all.count / 2]))
+    }
+}
+
 public enum PocketDrivePresentation {
+    /// What's in a folder, in words.
+    public static func inside(_ cards: [PocketDriveCard]) -> String {
+        func many(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
+        let folders = cards.filter(\.front.folder).count, pairs = cards.filter { $0.back != nil }.count, rest = cards.count - folders - pairs
+        let parts = [folders > 0 ? many(folders, "folder") : nil, pairs > 0 ? many(pairs, "card") + " with a front and back" : nil,
+                     rest > 0 ? many(rest, pairs > 0 ? "more file" : "file") : nil].compactMap { $0 }
+        return parts.isEmpty ? "Nothing in it yet" : parts.joined(separator: " and ")
+    }
     /// Room counted as Google counts it (1 TB = 1024 GB), so both say the same.
     static func room(_ bytes: Int64) -> String {
         let giga = Double(max(0, bytes)) / 1_073_741_824

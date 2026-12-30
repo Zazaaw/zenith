@@ -99,8 +99,9 @@ private struct DriveFolderPage: View {
     }
 
     private func grid(_ items: [PocketDriveItem]) -> some View {
-        LazyVGrid(columns: columns, spacing: 22) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in entry(item) { DriveTile(item: item, tint: DriveInk.at(index)) } }
+        let shape = PocketDriveCard.shape(PocketDriveCard.all(items)) ?? 1.12
+        return LazyVGrid(columns: columns, spacing: 22) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in entry(item) { DriveTile(item: item, tint: DriveInk.at(index), shape: shape) } }
         }
     }
 
@@ -245,6 +246,103 @@ private struct LookPicker: View {
 
 private func question(_ text: String) -> some View { Text(text).font(K.sans(15, bold: true)).padding(.horizontal, 4).padding(.top, 24).padding(.bottom, 10) }
 
+/// What's really inside, laid out the way it will open. The pictures glide
+/// from one layout to the next.
+private struct FolderPreview: View {
+    let root: String
+    let look: PocketDriveLink.Look
+    @State private var cards: [PocketDriveCard]?
+    @State private var failed = false
+    @Namespace private var space
+
+    private let height: CGFloat = 232
+
+    var body: some View {
+        if !failed {
+            VStack(alignment: .leading, spacing: 10) {
+                GeometryReader { geometry in
+                    if let cards {
+                        if cards.isEmpty {
+                            Image(systemName: "folder").font(.system(size: 34, weight: .semibold)).foregroundStyle(K.faint).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            layout(cards, width: geometry.size.width - 32).padding(16).frame(width: geometry.size.width, height: height, alignment: .top)
+                        }
+                    } else { Skeleton(height: height, radius: 26) }
+                }
+                .frame(height: height)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                .surface(radius: 26)
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                Text(cards.map { PocketDrivePresentation.inside($0) + "." } ?? "Looking inside.").font(K.sans(14)).foregroundStyle(K.muted).contentTransition(.opacity)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+            }
+            .animation(Motion.spring, value: look)
+            .animation(Motion.spring, value: cards == nil)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(cards.map { "Preview. " + PocketDrivePresentation.inside($0) } ?? "Looking inside")
+            .task(id: root) {
+                switch await DriveStore.shared.folder(root) {
+                case .success(let folder): cards = PocketDriveCard.all(folder.files)
+                // The link can still be made; only the look inside is missing.
+                case .failure: if !Task.isCancelled { failed = true }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func layout(_ cards: [PocketDriveCard], width: CGFloat) -> some View {
+        let shape = PocketDriveCard.shape(cards) ?? 1.12, first = Array(cards.prefix(8).enumerated())
+        switch look {
+        case .grid:
+            let across = shape < 0.9 ? 4 : 3, side = (width - CGFloat(across - 1) * 10) / CGFloat(across)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 10), count: across), spacing: 12) {
+                ForEach(first, id: \.element.id) { index, card in
+                    VStack(alignment: .leading, spacing: 5) {
+                        art(card, index, side, side / shape)
+                        Text(card.name).font(K.sans(11, bold: true)).lineLimit(1).frame(width: side, alignment: .leading)
+                    }
+                }
+            }
+        case .stack:
+            ZStack(alignment: .top) {
+                ForEach(first.prefix(4), id: \.element.id) { index, card in
+                    let tall: CGFloat = 116
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(card.name).font(K.sans(13, bold: true)).lineLimit(1).frame(height: 20)
+                        HStack(spacing: 8) {
+                            art(card, index, min(width - 28, tall * shape), tall)
+                            if index == 0, let back = card.back { picture(back, 0, tall * shape, tall).transition(.opacity) }
+                        }
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 9).frame(width: width, height: 162, alignment: .topLeading)
+                    .background(K.bg, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(K.border, lineWidth: 1))
+                    .offset(y: index == 0 ? 0 : 162 + CGFloat(index - 1) * 36 - 6)
+                }
+            }
+        case .list:
+            VStack(spacing: 8) {
+                ForEach(first.prefix(5), id: \.element.id) { index, card in
+                    HStack(spacing: 12) {
+                        art(card, index, shape < 0.9 ? 28 : 46, shape < 0.9 ? 28 / shape : 38)
+                        Text(card.name).font(K.sans(14, bold: true)).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(card.back == nil ? PocketDrivePresentation.meta(card.front) : "Front and back").font(K.sans(12)).foregroundStyle(K.muted).lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func art(_ card: PocketDriveCard, _ index: Int, _ width: CGFloat, _ height: CGFloat) -> some View {
+        picture(card.front, index, width, height).matchedGeometryEffect(id: card.id, in: space)
+    }
+    private func picture(_ item: PocketDriveItem, _ index: Int, _ width: CGFloat, _ height: CGFloat) -> some View {
+        let edge = RoundedRectangle(cornerRadius: min(12, width * 0.2), style: .continuous)
+        return DriveArt(item: item, tint: DriveInk.at(index)).frame(width: width, height: height).clipShape(edge).overlay(edge.strokeBorder(K.border, lineWidth: 1))
+    }
+}
+
 /// The link itself, to copy or send.
 private struct LinkCard: View {
     let link: PocketDriveLink
@@ -291,6 +389,11 @@ struct DriveShareSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .background(K.bg.ignoresSafeArea()).foregroundStyle(K.fg)
         .presentationDetents([.large]).presentationCornerRadius(32)
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: PocketShots.drive)) { note in
+            if let name = note.object as? String, name.hasPrefix("look-"), let next = PocketDriveLink.Look(rawValue: String(name.dropFirst(5))) { look = next }
+        }
+        #endif
         .onAppear { if title.isEmpty { title = String(PocketDrivePresentation.title(item).prefix(120)) } }
     }
 
@@ -299,6 +402,7 @@ struct DriveShareSheet: View {
             Text(item.folder ? "Share this folder." : "Share this file.").font(K.sans(32, bold: true)).tracking(-0.9).padding(.horizontal, 4)
             Text(item.folder ? "They can open what's inside it, and nothing else in your Drive." : "They can open this file, and nothing else in your Drive.")
                 .font(K.sans(16)).foregroundStyle(K.muted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.top, 6)
+            if item.folder { FolderPreview(root: item.id, look: look).padding(.top, 22) }
             question("The title they see")
             TextField("Title", text: $title, prompt: Text("Title").foregroundStyle(K.muted)).font(K.sans(16)).focused($typing).submitLabel(.done)
                 .padding(.horizontal, 16).frame(height: 54).surface(radius: 18)
@@ -362,7 +466,10 @@ struct DriveLinkSheet: View {
                 if open { LinkCard(link: link).transition(.blurReplace) }
                 question(open ? "Open for, from now" : "Open it again for")
                 LifePicker(life: $life).disabled(busy)
-                if link.folder != 0 { question("How it opens"); LookPicker(look: $look).disabled(busy) }
+                if link.folder != 0 {
+                    question("How it opens"); LookPicker(look: $look).disabled(busy)
+                    FolderPreview(root: link.root, look: look).padding(.top, 14)
+                }
                 if let trouble { Text(trouble.line).font(K.sans(14)).foregroundStyle(K.red).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.top, 16) }
                 if open {
                     Button { change(.init(shut: true)) } label: { Text("Close the link now").font(K.sans(15, bold: true)).modifier(WideCapsule(primary: false)) }

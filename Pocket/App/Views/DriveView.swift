@@ -51,6 +51,7 @@ struct DriveView: View {
             case "file": store.recent?.first.map(Sheet.file)
             case "share": .share(PocketDemo.driveFiles[0])
             case "link": store.links?.first.map(Sheet.link)
+            case let name? where name.hasPrefix("look-"): sheet
             default: nil
             }
         }
@@ -190,10 +191,11 @@ struct DriveArt: View {
 struct DriveTile: View {
     let item: PocketDriveItem
     let tint: Color
+    var shape: Double = 1.12
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            DriveArt(item: item, tint: tint).aspectRatio(1.12, contentMode: .fit)
+            DriveArt(item: item, tint: tint).aspectRatio(shape, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(K.border, lineWidth: 1))
             VStack(alignment: .leading, spacing: 1) {

@@ -105,6 +105,21 @@ enum PocketDemo {
         .init(id: "demofile002", name: "Teaser.mp4", kind: "MP4", size: 61_000_000, at: "2026-12-28T14:40:00Z"),
         .init(id: "demofile003", name: "Budget", kind: "SHEET", at: "2026-12-27T08:00:00Z"), .init(id: "demofile004", name: "Poster.jpg", kind: "JPG", size: 4_100_000, look: true, at: "2026-12-20T08:00:00Z"),
     ]
+    /// Made-up cards, front and back, for the look inside a folder.
+    static let driveCards: [PocketDriveItem] = ["Raka", "Sekar", "Bimo", "Laras", "Dimas", "Ayu", "Galih"].flatMap { name in
+        ["belakang", "depan"].map { .init(id: "democard-\(name)-\($0)", name: "\(name) \($0).png", kind: "PNG", size: 400_000, look: true, at: "2026-12-28T08:00:00Z", ratio: 0.63) }
+    }
+    static func drivePicture(_ item: PocketDriveItem) -> UIImage? {
+        let parts = item.id.split(separator: "-")
+        guard parts.count == 3, let place = driveCards.firstIndex(of: item) else { return nil }
+        let front = parts[2] == "depan", ink = [UIColor.systemOrange, .systemIndigo, .systemGreen, .systemPurple][place / 2 % 4], size = CGSize(width: 284, height: 450)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            (front ? UIColor(white: 0.97, alpha: 1) : ink).setFill(); context.fill(CGRect(origin: .zero, size: size))
+            let words: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 44, weight: .heavy), .foregroundColor: front ? ink : UIColor.white]
+            String(parts[1]).draw(at: CGPoint(x: 22, y: 24), withAttributes: words)
+            if front { String(parts[1].prefix(1)).draw(at: CGPoint(x: 90, y: 170), withAttributes: [.font: UIFont.systemFont(ofSize: 290, weight: .heavy), .foregroundColor: ink]) }
+        }
+    }
     static var driveLinks: [PocketDriveLink] {
         let now = Date().timeIntervalSince1970
         func after(_ days: Double) -> Int64 { Int64((now + days * 86_400) * 1000) }

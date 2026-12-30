@@ -128,6 +128,13 @@ enum PocketShots {
                 NotificationCenter.default.post(name: drive, object: name)
                 await wait(1.8)
                 snap("drive-" + name)
+                if name == "share" {
+                    for look in ["stack", "list"] {
+                        NotificationCenter.default.post(name: drive, object: "look-" + look)
+                        await wait(1.2)
+                        snap("drive-share-" + look)
+                    }
+                }
                 NotificationCenter.default.post(name: drive, object: nil)
                 await wait(1.2)
             }

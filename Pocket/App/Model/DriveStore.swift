@@ -91,7 +91,7 @@ final class DriveStore {
     }
 
     func folder(_ id: String) async -> Result<PocketDriveFolder, DriveTrouble> {
-        if PocketDemo.isOn { return .success(.init(id: id, name: "My Drive", files: PocketDemo.driveFiles)) }
+        if PocketDemo.isOn { return .success(.init(id: id, name: "My Drive", files: id == "root" ? PocketDemo.driveFiles : PocketDemo.driveCards)) }
         return await result { try await self.ask(self.key?.request("GET", "drive", query: ["d": id])) }
     }
 
@@ -101,10 +101,11 @@ final class DriveStore {
     }
 
     func picture(_ item: PocketDriveItem, big: Bool = false) async -> UIImage? {
-        guard item.look, !item.folder, !PocketDemo.isOn else { return nil }
+        guard item.look, !item.folder else { return nil }
+        if PocketDemo.isOn { return PocketDemo.drivePicture(item) }
         let name = (item.id + (big ? "+" : "")) as NSString
         if let kept = pictures.object(forKey: name) { return kept }
-        guard let request = key?.request("GET", "look/" + item.id, query: big ? ["big": "1"] : [:]),
+        guard let request = key?.request("GET", "look/" + item.id, query: [big ? "big" : "card": "1"]),
               let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
               let image = await UIImage(data: data)?.byPreparingForDisplay() else { return nil }
         pictures.setObject(image, forKey: name, cost: Int(image.size.width * image.size.height * 4))
