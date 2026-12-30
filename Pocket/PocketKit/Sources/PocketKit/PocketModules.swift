@@ -33,6 +33,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case alarm
     /// Meetings: records one, and finds the tasks in it.
     case meetings
+    /// Wi-Fi: where it jams, how fast it is, and who's on it.
+    case wifi
     public var id: String { rawValue }
 
     /// A name kept by an earlier build: E-money is in the Wallet now.

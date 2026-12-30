@@ -13,6 +13,7 @@ struct PocketWatchtowerSection: View {
     @AppStorage(PocketWatchtowerDefaults.watchSites) private var watchSites = true
     @AppStorage(PocketWatchtowerDefaults.watchSafety) private var watchSafety = true
     @AppStorage(PocketProjectsSupport.enabledKey) private var projects = true
+    @AppStorage(PocketWifiSupport.enabledKey) private var wifi = true
     @AppStorage(PocketWatchtowerDefaults.safetyFolder) private var savedFolder = ""
     @ObservedObject private var vercel = VercelService.shared
 
@@ -67,6 +68,13 @@ struct PocketWatchtowerSection: View {
                 row {
                     ZenithSwitchRow(text.projects, isOn: $projects) {
                         title(text.projects, caption: text.projectsCaption)
+                    }
+                }
+            }
+            card {
+                row {
+                    ZenithSwitchRow(text.wifi, isOn: $wifi) {
+                        title(text.wifi, caption: text.wifiCaption)
                     }
                 }
             }

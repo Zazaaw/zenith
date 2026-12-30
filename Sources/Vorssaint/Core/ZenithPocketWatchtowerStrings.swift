@@ -37,6 +37,8 @@ struct ZenithPocketWatchtowerStrings {
 
     // Projects.
     let projects = "Projects"
+    let wifi = "Check the Wi-Fi"
+    let wifiCaption = "Times the way to your router, your provider and the internet every 15 minutes. On a network you mark as yours on the phone it also downloads up to 10 MB an hour and lists what’s connected. Never on a hotspot."
     let projectsCaption = "Every site in your own Vercel account, checked every 30 minutes, with your ideas and your year on GitHub. Needs the Vercel token above. From the phone, Push sends a repo’s commits to GitHub, into a new private repository when it has none, and never when they hold a password file."
 
     // Safety.

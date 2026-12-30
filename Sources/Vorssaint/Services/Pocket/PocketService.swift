@@ -241,7 +241,7 @@ final class PocketService {
     private static func scrub(_ pairing: PocketPairing) {
         let boxes = PocketBoxClient(relay: pairing.relay)
         let pictures = (0..<PocketDeckPictures.maxBoxes).map(pairing.deckPicturesBoxID) // Zenith fork: Deck's pictures
-        for id in [pairing.macBoxID, pairing.wallpaperBoxID, pairing.phoneBoxID, pairing.deckBoxID, pairing.projectsBoxID] + pictures {
+        for id in [pairing.macBoxID, pairing.wallpaperBoxID, pairing.phoneBoxID, pairing.deckBoxID, pairing.projectsBoxID, pairing.wifiBoxID] + pictures {
             var noise = [UInt8](repeating: 0, count: 48)
             _ = SecRandomCopyBytes(kSecRandomDefault, noise.count, &noise)
             let sealed = Data(noise).base64EncodedString()

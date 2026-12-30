@@ -325,6 +325,7 @@ struct MetricsTests {
             ("pocket-remote", { PocketRemoteTests.run(suite) }), // Zenith fork: Pocket Remote's decisions
             ("pocket-expiry", { PocketExpiryTests.run(suite) }), // Zenith fork: the reminder before Pocket expires
             ("pocket-renew", { PocketRenewTests.run(suite) }), // Zenith fork: renewing sideloaded apps on their own
+            ("pocket-wifi", { PocketWifiMacTests.run(suite) }), // Zenith fork: the way out, a week of it, and who joined
             ("pocket-projects", { PocketProjectsMacTests.run(suite) }), // Zenith fork: every site on Vercel, ideas and pushes
             ("pocket-phone-settings", { PocketPhoneSettingsTests.run(suite) }), // Zenith fork: settings from the phone
             ("pocket-deck", { PocketDeckMacTests.run(suite) }), // Zenith fork: Pocket Deck

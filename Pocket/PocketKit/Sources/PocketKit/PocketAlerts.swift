@@ -99,7 +99,7 @@ public struct PocketAlertSettings: Codable, Hashable, Sendable {
 
 public struct PocketAlert: Hashable, Sendable {
     public enum Picture: String, Sendable { case ring, week }
-    public enum Route: String, Codable, Sendable { case today, week, prayers, sites, devices, safety, claude, settings, home, power, motor, places, alarm, meetings }
+    public enum Route: String, Codable, Sendable { case today, week, prayers, sites, devices, safety, claude, settings, home, power, motor, places, alarm, meetings, wifi }
 
     public var id: String
     public var kind: PocketAlertSettings.Kind

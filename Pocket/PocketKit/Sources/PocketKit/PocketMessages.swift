@@ -151,6 +151,8 @@ public struct PocketMacState: Codable, Hashable, Sendable {
     /// The hash of the person's projects in their box (`PocketProjectsBox`);
     /// nil while they aren't shared.
     public var projectsHash: String? = nil
+    /// The hash of what the Mac knows of its networks (`PocketWifiBox`).
+    public var wifiHash: String? = nil
 
     public init(macName: String, battery: Battery? = nil, locked: Bool = false, awakeUntil: Date? = nil,
                 coding: Coding? = nil, nextPrayer: Prayer? = nil, questions: [AgentQuestion] = [],
@@ -285,6 +287,13 @@ public enum PocketCommand: Codable, Hashable, Sendable {
     /// Projects: put a folder's commits online. Without a remote yet, the Mac
     /// makes a private repository for it. Only a folder the Mac listed.
     case pushProject(path: String)
+    /// Wi-Fi: look at the way out again now. `phone`: the phone's own address
+    /// on the network, so the Mac knows which of the things on it is the phone.
+    case wifiLook(phone: String?)
+    /// Wi-Fi: what a network is, and whether it's theirs to look around in.
+    case nameNetwork(id: String, name: String, mine: Bool)
+    /// Wi-Fi: whose a thing on the network is.
+    case nameDevice(networkID: String, id: String, name: String, mine: Bool)
 
     public enum MediaAction: String, Codable, Sendable { case playPause, next, previous }
 }
