@@ -29,6 +29,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case motor
     /// Places: reminders that speak when you reach or leave somewhere.
     case places
+    /// Alarm: comes back until a photo or a walk proves you're up.
+    case alarm
     public var id: String { rawValue }
 
     /// A name kept by an earlier build: E-money is in the Wallet now.
