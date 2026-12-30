@@ -51,7 +51,8 @@ struct DriveView: View {
             case "file": store.recent?.first.map(Sheet.file)
             case "share": .share(PocketDemo.driveFiles[0])
             case "link": store.links?.first.map(Sheet.link)
-            case let name? where name.hasPrefix("look-"): sheet
+            case "answers": store.links?.first(where: \.asks).map(Sheet.link)
+            case let name? where name.hasPrefix("look-") || name == "ask": sheet
             default: nil
             }
         }
@@ -139,9 +140,12 @@ struct DriveView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(link.title).font(K.sans(16, bold: true)).foregroundStyle(open ? K.fg : K.muted).lineLimit(1)
-                Text(PocketDrivePresentation.line(link, now: now)).font(K.sans(13)).foregroundStyle(K.muted).contentTransition(.numericText())
+                Text(PocketDrivePresentation.row(link, now: now)).font(K.sans(13)).foregroundStyle(K.muted).lineLimit(1).contentTransition(.numericText())
             }
             Spacer(minLength: 8)
+            if let new = link.fresh, new > 0 {
+                Text("\(new)").font(K.sans(13, bold: true)).monospacedDigit().foregroundStyle(K.inverse).frame(minWidth: 26, minHeight: 26).background(K.fg, in: Capsule()).accessibilityHidden(true)
+            }
             Image(systemName: open ? "chevron.right" : "lock.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(K.faint)
         }
         .padding(.horizontal, 16).frame(minHeight: 70).contentShape(Rectangle())

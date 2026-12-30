@@ -132,7 +132,7 @@ enum PocketShots {
         if only == nil || only == "drive" {
             model.tab = .module(.drive)
             await wait(1.5)
-            for name in ["browse", "file", "share", "link"] {
+            for name in ["browse", "file", "share", "link", "answers"] {
                 NotificationCenter.default.post(name: drive, object: name)
                 await wait(1.8)
                 snap("drive-" + name)
@@ -142,6 +142,9 @@ enum PocketShots {
                         await wait(1.2)
                         snap("drive-share-" + look)
                     }
+                    NotificationCenter.default.post(name: drive, object: "ask")
+                    await wait(1)
+                    snap("drive-share-ask")
                 }
                 NotificationCenter.default.post(name: drive, object: nil)
                 await wait(1.2)

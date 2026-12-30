@@ -111,7 +111,7 @@ enum PocketDemo {
     }
     static func drivePicture(_ item: PocketDriveItem) -> UIImage? {
         let parts = item.id.split(separator: "-")
-        guard parts.count == 3, let place = driveCards.firstIndex(of: item) else { return nil }
+        guard parts.count == 3, let place = driveCards.firstIndex(where: { $0.id == item.id }) else { return nil }
         let front = parts[2] == "depan", ink = [UIColor.systemOrange, .systemIndigo, .systemGreen, .systemPurple][place / 2 % 4], size = CGSize(width: 284, height: 450)
         return UIGraphicsImageRenderer(size: size).image { context in
             (front ? UIColor(white: 0.97, alpha: 1) : ink).setFill(); context.fill(CGRect(origin: .zero, size: size))
@@ -123,8 +123,15 @@ enum PocketDemo {
     static var driveLinks: [PocketDriveLink] {
         let now = Date().timeIntervalSince1970
         func after(_ days: Double) -> Int64 { Int64((now + days * 86_400) * 1000) }
-        return [.init(id: "demolink1", title: "Logos for the printer", root: "demofolder1", made: after(-1), until: after(6)),
+        return [.init(id: "demolink3", title: "Eight directions", root: "demofolder1", made: after(-1), until: after(6), review: 1, most: 3, answers: 1, fresh: 1),
+                .init(id: "demolink1", title: "Logos for the printer", root: "demofolder1", made: after(-1), until: after(6)),
                 .init(id: "demolink2", title: "Poster ideas", root: "demofolder2", view: .stack, made: after(-9), until: after(-2))]
+    }
+
+    /// A made-up answer on made-up cards.
+    static var driveAnswers: [PocketDriveAnswer] {
+        [.init(id: "demoanswer", by: "Dita", at: Int64((Date().timeIntervalSince1970 - 3000) * 1000), picks: [.init(f: "democard-Sekar-depan", n: "Sekar depan.png"), .init(f: "democard-Laras-depan", n: "Laras depan.png")],
+               notes: [.init(f: "democard-Raka-depan", n: "Raka depan.png", x: 34, y: 12, t: "Can the name be a bit bigger?"), .init(f: "democard-Raka-depan", n: "Raka depan.png", x: 62, y: 66, t: "This orange is too loud")])]
     }
 
     /// Made-up readings: last night and this morning.

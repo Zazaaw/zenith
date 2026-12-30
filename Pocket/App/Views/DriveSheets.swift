@@ -244,6 +244,34 @@ private struct LookPicker: View {
     }
 }
 
+/// Only opening it, or also picking the good ones and marking what feels off.
+private struct AskPicker: View {
+    @Binding var asks: Bool
+    @Binding var most: Int
+    let folder: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                DriveChip(title: "Just open it", on: !asks) { asks = false }
+                DriveChip(title: "Pick and mark", on: asks) { asks = true }
+            }
+            if asks {
+                VStack(alignment: .leading, spacing: 0) {
+                    if folder {
+                        Text("How many can they pick?").font(K.sans(15, bold: true)).padding(.horizontal, 4).padding(.top, 20).padding(.bottom, 10)
+                        HStack(spacing: 8) { ForEach([0, 1, 2, 3, 5], id: \.self) { each in DriveChip(title: each == 0 ? "Any" : "\(each)", on: most == each) { most = each } } }
+                    }
+                    Text("They star the ones they like, press a spot that feels off and write why. You read it here.")
+                        .font(K.sans(14)).foregroundStyle(K.muted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.top, 12)
+                }
+                .transition(.opacity.combined(with: .offset(y: -8)))
+            }
+        }
+        .animation(Motion.spring, value: asks)
+    }
+}
+
 private func question(_ text: String) -> some View { Text(text).font(K.sans(15, bold: true)).padding(.horizontal, 4).padding(.top, 24).padding(.bottom, 10) }
 
 /// What's really inside, laid out the way it will open. The pictures glide
@@ -373,6 +401,8 @@ struct DriveShareSheet: View {
     @State private var title = ""
     @State private var look = PocketDriveLink.Look.grid
     @State private var life: PocketDriveLife? = .days(7)
+    @State private var asks = false
+    @State private var most = 0
     @State private var made: PocketDriveLink?
     @State private var making = false
     @State private var trouble: DriveTrouble?
@@ -392,6 +422,7 @@ struct DriveShareSheet: View {
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PocketShots.drive)) { note in
             if let name = note.object as? String, name.hasPrefix("look-"), let next = PocketDriveLink.Look(rawValue: String(name.dropFirst(5))) { look = next }
+            if note.object as? String == "ask" { asks = true; most = 3 }
         }
         #endif
         .onAppear { if title.isEmpty { title = String(PocketDrivePresentation.title(item).prefix(120)) } }
@@ -408,6 +439,7 @@ struct DriveShareSheet: View {
                 .padding(.horizontal, 16).frame(height: 54).surface(radius: 18)
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(typing ? K.fg : .clear, lineWidth: 1.5))
                 .onChange(of: title) { if title.count > 120 { title = String(title.prefix(120)) } }
+            question("What they can do"); AskPicker(asks: $asks, most: $most, folder: item.folder)
             if item.folder { question("How it opens"); LookPicker(look: $look) }
             question("Open for")
             LifePicker(life: $life)
@@ -431,7 +463,7 @@ struct DriveShareSheet: View {
         guard !making, let life else { return }
         making = true; typing = false; trouble = nil
         Task {
-            let answer = await DriveStore.shared.share(item, title: title, view: look, life: life)
+            let answer = await DriveStore.shared.share(item, title: title, view: look, life: life, review: asks, most: item.folder ? most : 0)
             making = false
             switch answer {
             case .success(let link): Haptics.success(); withAnimation(Motion.spring) { made = link }
@@ -450,8 +482,12 @@ struct DriveLinkSheet: View {
     @State private var busy = false
     @State private var trouble: DriveTrouble?
     @State private var removing = false
+    @State private var asks: Bool
+    @State private var most: Int
+    @State private var answers: [PocketDriveAnswer]?
 
     init(link: PocketDriveLink) {
+        _asks = State(initialValue: link.asks); _most = State(initialValue: link.most ?? 0)
         _link = State(initialValue: link); _look = State(initialValue: link.view); _life = State(initialValue: link.until == nil ? .always : nil)
     }
 
@@ -463,9 +499,13 @@ struct DriveLinkSheet: View {
                 Text(link.title).font(K.sans(32, bold: true)).tracking(-0.9).lineLimit(4).padding(.horizontal, 4)
                 Text(PocketDrivePresentation.line(link, now: Date()) + ".").font(K.sans(16)).foregroundStyle(K.muted).contentTransition(.numericText())
                     .padding(.horizontal, 4).padding(.top, 6).padding(.bottom, 24)
+                if let answers {
+                    ForEach(answers) { DriveAnswerView(answer: $0, most: link.most).padding(.bottom, 34) }
+                } else if (link.answers ?? 0) > 0 { Skeleton(height: 190, radius: 26).padding(.bottom, 34) }
                 if open { LinkCard(link: link).transition(.blurReplace) }
                 question(open ? "Open for, from now" : "Open it again for")
                 LifePicker(life: $life).disabled(busy)
+                question("What they can do"); AskPicker(asks: $asks, most: $most, folder: link.folder != 0).disabled(busy)
                 if link.folder != 0 {
                     question("How it opens"); LookPicker(look: $look).disabled(busy)
                     FolderPreview(root: link.root, look: look).padding(.top, 14)
@@ -484,6 +524,15 @@ struct DriveLinkSheet: View {
         // Picking a time also opens a link that was closed.
         .onChange(of: life) { _, next in if let next { change(.init(life: next, shut: false)) } }
         .onChange(of: look) { _, next in if next != link.view { change(.init(view: next)) } }
+        .onChange(of: asks) { _, next in if next != link.asks { change(.init(review: next)) } }
+        .onChange(of: most) { _, next in if next != link.most ?? 0 { change(.init(most: next)) } }
+        .task {
+            guard (link.answers ?? 0) > 0 || link.asks else { return }
+            switch await DriveStore.shared.answers(link) {
+            case .success(let all): withAnimation(Motion.spring) { answers = all }
+            case .failure(let why): if !Task.isCancelled { withAnimation(Motion.spring) { answers = []; trouble = why } }
+            }
+        }
         .confirmationDialog("Delete this link?", isPresented: $removing, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { remove() }
         } message: { Text("The address stops working for good. The files stay in your Drive.") }
@@ -497,7 +546,7 @@ struct DriveLinkSheet: View {
                 busy = false; trouble = why
                 // A time that didn't take can be pressed again.
                 if why != nil { life = nil }
-                if let next = DriveStore.shared.links?.first(where: { $0.id == link.id }) { link = next; look = next.view; if next.shut != 0 { life = nil } }
+                if let next = DriveStore.shared.links?.first(where: { $0.id == link.id }) { link = next; look = next.view; asks = next.asks; most = next.most ?? 0; if next.shut != 0 { life = nil } }
             }
             if why == nil { Haptics.success() } else { Haptics.failure() }
         }
@@ -509,5 +558,102 @@ struct DriveLinkSheet: View {
             if let why = await DriveStore.shared.remove(link) { busy = false; trouble = why; Haptics.failure() } else { Haptics.success(); dismiss() }
         }
     }
+}
+
+// MARK: - Answers
+
+/// What one person said: how many they picked, those pictures, and each
+/// marked picture whole, with its spots numbered.
+private struct DriveAnswerView: View {
+    let answer: PocketDriveAnswer
+    let most: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(PocketDrivePresentation.said(answer, most: most)).font(K.sans(27, bold: true)).tracking(-0.8).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(answer.sent.formatted(.relative(presentation: .named, unitsStyle: .wide).locale(Locale(identifier: "en_GB"))).capitalizedFirst + ".").font(K.sans(15)).foregroundStyle(K.muted).padding(.top, 3)
+            if !answer.picks.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(Array(answer.picks.enumerated()), id: \.element.f) { index, pick in
+                            let item = PocketDriveItem(id: pick.f, name: pick.n, kind: "", look: true)
+                            VStack(alignment: .leading, spacing: 8) {
+                                DriveWhole(item: item, tint: DriveInk.at(index), height: 132) { Color.clear }
+                                Label(PocketDrivePresentation.title(item), systemImage: "star.fill").font(K.sans(14, bold: true)).labelStyle(TightLabel()).lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .scrollIndicators(.hidden).scrollClipDisabled().padding(.horizontal, -20).padding(.top, 16)
+            }
+            ForEach(Array(answer.marked.enumerated()), id: \.element.id) { index, each in
+                VStack(alignment: .leading, spacing: 12) {
+                    DriveWhole(item: .init(id: each.id, name: each.name, kind: "", look: true), tint: DriveInk.at(index), big: true, height: nil) {
+                        GeometryReader { geometry in
+                            ForEach(Array(each.notes.enumerated()), id: \.offset) { number, note in
+                                NoteNumber(number: number + 1).overlay(Circle().strokeBorder(K.bg, lineWidth: 2.5).padding(-2.5))
+                                    .position(x: geometry.size.width * note.x / 100, y: geometry.size.height * note.y / 100)
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(each.notes.enumerated()), id: \.offset) { number, note in
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                NoteNumber(number: number + 1)
+                                Text(verbatim: note.t).font(K.sans(16)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .padding(.top, 24)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+    }
+}
+
+private struct NoteNumber: View {
+    let number: Int
+    var body: some View { Text("\(number)").font(K.sans(13, bold: true)).monospacedDigit().foregroundStyle(K.inverse).frame(width: 27, height: 27).background(K.fg, in: Circle()) }
+}
+
+private struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View { HStack(spacing: 6) { configuration.icon.font(.system(size: 11)); configuration.title } }
+}
+
+/// A picture never cut: as wide as there is room, or as tall as asked.
+private struct DriveWhole<Marks: View>: View {
+    let item: PocketDriveItem
+    let tint: Color
+    var big = false
+    let height: CGFloat?
+    @ViewBuilder let marks: () -> Marks
+    @State private var image: UIImage?
+    @State private var missing = false
+
+    var body: some View {
+        let edge = RoundedRectangle(cornerRadius: 22, style: .continuous), ratio = image.map { $0.size.width / max(1, $0.size.height) } ?? 1.5
+        ZStack {
+            K.card
+            if let image { Image(uiImage: image).resizable().transition(.opacity) }
+            else if missing { Image(systemName: "photo").font(.system(size: 30, weight: .semibold)).foregroundStyle(tint) }
+        }
+        .overlay { if image != nil { marks() } }
+        .frame(width: height.map { $0 * ratio }, height: height)
+        .aspectRatio(ratio, contentMode: .fit)
+        .clipShape(edge).overlay(edge.strokeBorder(K.border, lineWidth: 1))
+        .animation(Motion.quick, value: image)
+        .task(id: item.id) { image = await DriveStore.shared.picture(item, big: big); missing = image == nil }
+        .accessibilityHidden(true)
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 // Dibuat oleh Faiz Hazim Hawari · skill-ui-ux

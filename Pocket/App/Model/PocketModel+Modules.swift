@@ -96,7 +96,7 @@ extension PocketModel {
         case .renew:
             return PocketRenewPresentation.caption(state?.renew, now: Date())
         case .drive:
-            return PocketDrivePresentation.caption(linked: DriveStore.shared.key != nil, open: DriveStore.shared.openLinks)
+            return PocketDrivePresentation.caption(linked: DriveStore.shared.key != nil, open: DriveStore.shared.openLinks, fresh: DriveStore.shared.freshAnswers)
         case .projects:
             return PocketProjectsPresentation.caption(ProjectsStore.shared.projects)
         case .power:

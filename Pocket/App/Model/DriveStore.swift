@@ -48,6 +48,8 @@ final class DriveStore {
         key = PocketDemo.isOn ? PocketDriveKey(code: "zenith-files://connect?host=demo.invalid&key=" + String(repeating: "demo", count: 10)) : DriveKeychain.load()
     }
 
+    /// Answers nobody has read here yet.
+    var freshAnswers: Int { (links ?? []).reduce(0) { $0 + ($1.fresh ?? 0) } }
     var openLinks: Int? { links.map { all in all.filter { $0.isOpen(now: Date()) }.count } }
 
     // MARK: Connecting
@@ -139,10 +141,10 @@ final class DriveStore {
 
     func address(_ link: PocketDriveLink) -> URL? { site.flatMap { URL(string: "\($0)/s/\(link.id)") } }
 
-    func share(_ item: PocketDriveItem, title: String, view: PocketDriveLink.Look, life: PocketDriveLife) async -> Result<PocketDriveLink, DriveTrouble> {
-        let now = Date(), change = PocketDriveChange(root: item.id, title: title, view: view, life: life)
+    func share(_ item: PocketDriveItem, title: String, view: PocketDriveLink.Look, life: PocketDriveLife, review: Bool, most: Int) async -> Result<PocketDriveLink, DriveTrouble> {
+        let now = Date(), change = PocketDriveChange(root: item.id, title: title, view: view, life: life, review: review, most: most)
         if PocketDemo.isOn {
-            let link = PocketDriveLink(id: "demo\(links?.count ?? 0)", title: title, root: item.id, view: view, made: 0, until: life.closes(from: now).map { Int64($0.timeIntervalSince1970 * 1000) })
+            let link = PocketDriveLink(id: "demo\(links?.count ?? 0)", title: title, root: item.id, view: view, made: 0, until: life.closes(from: now).map { Int64($0.timeIntervalSince1970 * 1000) }, review: review ? 1 : 0, most: most)
             links = [link] + (links ?? []); return .success(link)
         }
         let made: Result<PocketDriveLink, DriveTrouble> = await result {
@@ -159,13 +161,19 @@ final class DriveStore {
             var next = link
             if let shut = change.shut { next.shut = shut ? 1 : 0 }
             if let view = change.view { next.view = view }
+            if let review = change.review { next.review = review ? 1 : 0 }
+            if let most = change.most { next.most = most }
             if let life = change.life { next.until = life.closes(from: Date()).map { Int64($0.timeIntervalSince1970 * 1000) } }
             changed = .success(next)
         } else {
             changed = await result { try await self.ask(self.key?.request("PATCH", "links/" + link.id, body: change.body(now: Date()))) }
         }
         switch changed {
-        case .success(let next): if let index = links?.firstIndex(where: { $0.id == next.id }) { links?[index] = next }; return nil
+        case .success(var next):
+            // Only the list counts the answers.
+            next.answers = next.answers ?? links?.first { $0.id == next.id }?.answers
+            next.fresh = next.fresh ?? links?.first { $0.id == next.id }?.fresh
+            if let index = links?.firstIndex(where: { $0.id == next.id }) { links?[index] = next }; return nil
         case .failure(let why): return why
         }
     }
@@ -178,6 +186,22 @@ final class DriveStore {
         }
         links?.removeAll { $0.id == link.id }
         return nil
+    }
+
+    // MARK: Answers
+
+    /// What people sent back, newest first. What is read here stops being new.
+    func answers(_ link: PocketDriveLink) async -> Result<[PocketDriveAnswer], DriveTrouble> {
+        struct Answers: Decodable, Sendable { var reviews: [PocketDriveAnswer] }
+        struct Read: Decodable, Sendable { var id: String }
+        if PocketDemo.isOn { return .success(PocketDemo.driveAnswers) }
+        let all: Result<Answers, DriveTrouble> = await result { try await self.ask(self.key?.request("GET", "reviews/" + link.id)) }
+        guard case .success(let box) = all else { if case .failure(let why) = all { return .failure(why) }; return .success([]) }
+        if let last = box.reviews.map(\.at).max(), box.reviews.contains(where: { $0.seen == 0 }) {
+            let read: Result<Read, DriveTrouble> = await result { try await self.ask(self.key?.request("PATCH", "reviews/" + link.id, body: Data("{\"seen\":\(last)}".utf8))) }
+            if case .success = read, let index = links?.firstIndex(where: { $0.id == link.id }) { links?[index].fresh = 0; links?[index].answers = box.reviews.count }
+        }
+        return .success(box.reviews)
     }
 
     // MARK: Asking
