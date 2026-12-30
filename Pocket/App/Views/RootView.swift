@@ -101,6 +101,8 @@ struct RootView: View {
             PocketNotices.shared.route = nil
             if model.pairing != nil { model.go(to: route) }
         }
+        // A ringing alarm comes over whatever is open.
+        .onChange(of: AlarmStore.shared.cover, initial: true) { _, cover in AlarmStage.show(cover) }
         .sheet(isPresented: $model.showingFiles) {
             FilesSheet().environment(model)
         }
@@ -169,7 +171,7 @@ struct RootView: View {
     /// These pages bring their own scrolling and bar.
     private static func scrollsItself(_ tab: PocketModel.Tab) -> Bool {
         guard case .module(let module) = tab else { return false }
-        return [.projects, .power, .motor, .places].contains(module)
+        return [.projects, .power, .motor, .places, .alarm].contains(module)
     }
 
     @ViewBuilder
@@ -189,6 +191,7 @@ struct RootView: View {
         case .module(.power): PowerView(now: now)
         case .module(.motor): MotorView(now: now)
         case .module(.places): PlacesView()
+        case .module(.alarm): AlarmView(now: now)
         // Files opens as a sheet (`PocketModel.open`); never a page.
         case .module(.files), .module(.camera), .shelf: ShelfView(now: now)
         }

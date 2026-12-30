@@ -42,6 +42,9 @@ enum PocketShots {
     /// Asks Places' page to open a sheet or show a reminder, by name (nil: close the sheet).
     static let places = Notification.Name("PocketShotsPlaces")
 
+    /// Asks Alarm's page to ring, or its ring page for a step, by name (nil: close).
+    static let alarm = Notification.Name("PocketShotsAlarm")
+
     private static var started = false
 
     static func run(_ model: PocketModel) async {
@@ -121,7 +124,7 @@ enum PocketShots {
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
             (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
-            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"),
+            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"), (.module(.alarm), "alarm"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -217,6 +220,19 @@ enum PocketShots {
                 await snapPage("places-\(theme)")
                 for name in ["note", "add", "pin"] { ask(name); await wait(2); snap("places-\(theme)-" + name); ask(nil); await wait(1) }
                 ask("none"); await wait(2); snap("places-\(theme)-none"); ask("full")
+            }
+            UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
+        }
+        if only == nil || only == "alarm" {
+            func ask(_ name: String?) { NotificationCenter.default.post(name: alarm, object: name) }
+            for theme in ["light", "dark"] {
+                UserDefaults.standard.set(theme, forKey: ThemeChoice.key)
+                model.tab = .module(.alarm)
+                await wait(2.4)
+                await snapPage("alarm-\(theme)")
+                ask("night"); await wait(1); snap("alarm-\(theme)-night"); ask("off"); await wait(1); snap("alarm-\(theme)-off"); ask("full")
+                for name in ["ring", "quiet", "meter", "morning"] { ask(name); await wait(1.4); snap("alarm-\(theme)-" + name) }
+                ask(nil); await wait(1)
             }
             UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
         }

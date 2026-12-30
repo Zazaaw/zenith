@@ -24,6 +24,10 @@ struct QuietPage<Buttons: View, Content: View>: View {
     var back: (() -> Void)?
     /// Over a picture of its own (Alarm's sky) the bar stays clear until it scrolls.
     var clear = false
+    /// The first words' colour over that picture, the picture, and what sits across from Back.
+    var ink: Color?
+    var backdrop: AnyView?
+    var corner: AnyView?
     @ViewBuilder let buttons: Buttons
     @ViewBuilder let content: Content
     @State private var titled = false
@@ -34,8 +38,8 @@ struct QuietPage<Buttons: View, Content: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 13) {
-                        Text(bold).font(K.sans(43, bold: true)).tracking(-1.6).lineHeight(.exact(points: 45)).contentTransition(.numericText())
-                        if !rest.isEmpty { Text(rest).font(K.sans(16)).foregroundStyle(K.muted).contentTransition(.opacity) }
+                        Text(bold).font(K.sans(43, bold: true)).tracking(-1.6).lineHeight(.exact(points: 45)).contentTransition(.numericText()).foregroundStyle(ink ?? K.fg)
+                        if !rest.isEmpty { Text(rest).font(K.sans(16)).foregroundStyle(ink?.opacity(0.85) ?? K.muted).contentTransition(.opacity) }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .animation(Motion.respecting(reduceMotion, Motion.spring), value: bold + rest)
@@ -46,6 +50,7 @@ struct QuietPage<Buttons: View, Content: View>: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20).padding(.top, Self.header + 6).padding(.bottom, 40)
+                .background(alignment: .top) { if let backdrop { backdrop.offset(y: -90) } }
             }
             .scrollIndicators(.hidden)
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 70 } action: { _, past in withAnimation(Motion.quick) { titled = past } }
@@ -60,6 +65,7 @@ struct QuietPage<Buttons: View, Content: View>: View {
             HStack {
                 Button { if let back { back() } else { model.tab = .shelf } } label: { RoundSymbol(symbol: "chevron.left") }.pressable().accessibilityLabel("Back")
                 Spacer()
+                if let corner { corner }
             }
         }
         .padding(.horizontal, 16).frame(height: Self.header - 4)

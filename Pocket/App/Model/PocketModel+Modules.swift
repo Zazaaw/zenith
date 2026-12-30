@@ -105,6 +105,8 @@ extension PocketModel {
             return PocketMotorPresentation.caption(MotorStore.shared.motor, now: Date())
         case .places:
             return PocketPlacesPresentation.caption(PlacesStore.shared.places)
+        case .alarm:
+            return PocketAlarmPresentation.caption(AlarmStore.shared.alarm, now: Date())
         }
     }
 }
@@ -135,6 +137,7 @@ extension PocketModuleID {
         case .power: "Power"
         case .motor: "Motor"
         case .places: "Places"
+        case .alarm: "Alarm"
         }
     }
 
@@ -153,6 +156,7 @@ extension PocketModuleID {
         case .power: "bolt.fill"
         case .motor: "moped.fill"
         case .places: "mappin.and.ellipse"
+        case .alarm: "alarm.fill"
         }
     }
 
@@ -171,6 +175,7 @@ extension PocketModuleID {
         case .power: K.amber
         case .motor: K.red
         case .places: K.emerald
+        case .alarm: K.amber
         }
     }
 }

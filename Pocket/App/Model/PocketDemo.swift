@@ -167,6 +167,12 @@ enum PocketDemo {
         return places
     }
 
+    static func alarm(now: Date) -> PocketAlarm {
+        var alarm = PocketAlarm()
+        alarm.on = true
+        return alarm
+    }
+
     static func projects(now: Date, down: Bool = false) -> PocketProjects {
         let names = ["Portfolio", "Onward", "Zenith", "Absenin", "Studio", "Style Kit", "Lantai 11", "Kopi Senja", "Karya", "Laundry", "Rumah Buku", "Panggung", "Taman", "Pasar Malam", "Arsip", "Bengkel"]
         let speeds = [960, 2300, 640, 1500, 1200, 1900, 930, 3200, 2400, 770, 3500, 1400, 460, 500, 140, 1300]

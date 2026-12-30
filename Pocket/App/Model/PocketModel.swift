@@ -214,6 +214,7 @@ final class PocketModel {
         WidgetCenter.shared.reloadTimelines(ofKind: "PocketTerminal")
         PocketFollow.shared.sync()
         Task { await PocketNotices.shared.opened(paired: pairing != nil) }
+        AlarmStore.shared.opened()
         guard let pairing else { return }
         start(pairing)
     }
@@ -239,6 +240,7 @@ final class PocketModel {
             if tab == .module(.power) { PowerStore.shared.asked = true }
         case .motor: open(PocketModuleID.motor)
         case .places: open(PocketModuleID.places)
+        case .alarm: open(PocketModuleID.alarm)
         }
     }
 
