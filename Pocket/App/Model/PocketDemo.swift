@@ -98,6 +98,20 @@ enum PocketDemo {
         .init(kind: .other, name: "Gym", detail: "Member card", label: .other, number: "20260117", drawn: 0),
     ]
 
+    static let driveSpace = PocketDriveSpace(limit: 5 * 1_099_511_627_776, used: 423 * 1_073_741_824)
+    static let driveFiles: [PocketDriveItem] = [
+        .init(id: "demofolder1", name: "Logos", folder: true, kind: "FOLDER"), .init(id: "demofolder2", name: "Photos, December", folder: true, kind: "FOLDER"),
+        .init(id: "demofile001", name: "Brand book.pdf", kind: "PDF", size: 8_400_000, at: "2026-12-29T09:12:00Z"),
+        .init(id: "demofile002", name: "Teaser.mp4", kind: "MP4", size: 61_000_000, at: "2026-12-28T14:40:00Z"),
+        .init(id: "demofile003", name: "Budget", kind: "SHEET", at: "2026-12-27T08:00:00Z"), .init(id: "demofile004", name: "Poster.jpg", kind: "JPG", size: 4_100_000, look: true, at: "2026-12-20T08:00:00Z"),
+    ]
+    static var driveLinks: [PocketDriveLink] {
+        let now = Date().timeIntervalSince1970
+        func after(_ days: Double) -> Int64 { Int64((now + days * 86_400) * 1000) }
+        return [.init(id: "demolink1", title: "Logos for the printer", root: "demofolder1", made: after(-1), until: after(6)),
+                .init(id: "demolink2", title: "Poster ideas", root: "demofolder2", view: .stack, made: after(-9), until: after(-2))]
+    }
+
     static func state(now: Date = Date()) -> PocketMacState {
         var state = PocketMacState(
             macName: macName,

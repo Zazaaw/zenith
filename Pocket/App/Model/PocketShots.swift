@@ -26,6 +26,9 @@ enum PocketShots {
     /// Asks Deck's page to open the folder with this id (nil: back to the top).
     static let deckFolder = Notification.Name("PocketShotsDeckFolder")
 
+    /// Asks Drive's page to open one of its sheets by name (nil: close it).
+    static let drive = Notification.Name("PocketShotsDrive")
+
     private static var started = false
 
     static func run(_ model: PocketModel) async {
@@ -104,7 +107,7 @@ enum PocketShots {
         let tabs: [(PocketModel.Tab, String)] = [
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
-            (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"),
+            (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -117,6 +120,17 @@ enum PocketShots {
             await snapPage("page-\(page.rawValue)")
             model.showingPage = nil
             await wait(1)
+        }
+        if only == nil || only == "drive" {
+            model.tab = .module(.drive)
+            await wait(1.5)
+            for name in ["browse", "file", "share", "link"] {
+                NotificationCenter.default.post(name: drive, object: name)
+                await wait(1.8)
+                snap("drive-" + name)
+                NotificationCenter.default.post(name: drive, object: nil)
+                await wait(1.2)
+            }
         }
         if only == nil || only == "deck" {
             model.tab = .module(.deck)

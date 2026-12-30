@@ -72,7 +72,7 @@ targets:
         UIAppFonts:
           - PlusJakartaSans-Medium.ttf
           - PlusJakartaSans-ExtraBold.ttf
-        NSCameraUsageDescription: Pocket uses the camera to scan the pairing code Zenith shows on your Mac, to take photos that land on your Mac, and to scan cards into your Wallet.
+        NSCameraUsageDescription: Pocket uses the camera to scan the pairing code Zenith shows on your Mac, to take photos that land on your Mac, to scan cards into your Wallet, and to scan the code that connects Drive.
         NSPhotoLibraryAddUsageDescription: Pocket Camera keeps a copy of each shot in your photo library.
         NSFaceIDUsageDescription: Pocket asks for Face ID before it opens your Wallet, sends a reply to Claude Code on your Mac, or unlocks your Mac.
         NSMicrophoneUsageDescription: Pocket listens while you dictate a reply to Claude Code or text for your Mac.

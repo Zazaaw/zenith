@@ -95,6 +95,8 @@ extension PocketModel {
             return "opens with Face ID"
         case .renew:
             return PocketRenewPresentation.caption(state?.renew, now: Date())
+        case .drive:
+            return PocketDrivePresentation.caption(linked: DriveStore.shared.key != nil, open: DriveStore.shared.openLinks)
         }
     }
 }
@@ -120,6 +122,7 @@ extension PocketModuleID {
         case .deck: "Deck"
         case .wallet: "Wallet"
         case .renew: "Renew"
+        case .drive: "Drive"
         }
     }
 
@@ -133,6 +136,7 @@ extension PocketModuleID {
         case .deck: "square.grid.3x3.fill"
         case .wallet: "wallet.bifold.fill"
         case .renew: "arrow.triangle.2.circlepath"
+        case .drive: "externaldrive.fill.badge.icloud"
         }
     }
 
@@ -146,6 +150,7 @@ extension PocketModuleID {
         case .deck: K.blue
         case .wallet: K.teal
         case .renew: K.leaf
+        case .drive: DriveInk.at(0)
         }
     }
 }
