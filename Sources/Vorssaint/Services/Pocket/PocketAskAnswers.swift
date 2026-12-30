@@ -11,6 +11,7 @@ import Foundation
 /// edges off; captions go small.
 enum PocketAskAnswers {
     static func answer(_ ask: PocketAsk, done: @escaping (PocketFilesReply.Body) -> Void) {
+        if ask.kind == .meeting { meeting(ask, done: done); return }
         guard !ask.jpeg.isEmpty, ask.jpeg.count <= PocketAsk.maxBytes else {
             done(.failed("That picture is too big to ask about."))
             return
@@ -32,6 +33,22 @@ enum PocketAskAnswers {
                 }
             case .failure(let failure):
                 done(.failed(failure.line))
+            }
+        }
+    }
+
+    /// A meeting's words, without its sound: nothing of them is kept here.
+    private static func meeting(_ ask: PocketAsk, done: @escaping (PocketFilesReply.Body) -> Void) {
+        guard let text = ask.text, !text.isEmpty, text.utf8.count <= PocketMeetingFormat.maxBytes + 1000 else {
+            done(.failed("That meeting is too long to read at once."))
+            return
+        }
+        let language = ZenithGPTSupport.Language.current()
+        ZenithGPT.ask(instructions: PocketMeetingFormat.instructions(language: language.name), text: text, json: true, long: true) { result in
+            switch result {
+            // An answer with nothing in it: the meeting had nothing to note.
+            case .success(let reply): done(.answer(PocketAskFormat.parse(reply, kind: .meeting, looks: []) ?? PocketAnswer(meeting: PocketMeetingNotes())))
+            case .failure(let failure): done(.failed(failure.line))
             }
         }
     }

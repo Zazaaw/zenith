@@ -19,6 +19,8 @@ enum ZenithGPTSupport {
     static let completions = URL(string: "https://api.openai.com/v1/chat/completions")!
     static let models = URL(string: "https://api.openai.com/v1/models")!
     static let timeout: TimeInterval = 40
+    /// A whole meeting to read, and more to say about it.
+    static let longTimeout: TimeInterval = 100
 
     /// The language answers come in.
     enum Language: String, CaseIterable, Identifiable {
@@ -96,7 +98,7 @@ enum ZenithGPTSupport {
     /// A Chat Completions body: the instructions, then the text and the
     /// pictures, at `detail` ("low" or "high"). `json` asks for one object.
     static func body(model: String, instructions: String, text: String, jpegs: [Data] = [], detail: String = "low",
-                     json: Bool) -> Data {
+                     json: Bool, long: Bool = false) -> Data {
         var content: [[String: Any]] = [["type": "text", "text": text]]
         for jpeg in jpegs {
             content.append(["type": "image_url",
@@ -105,7 +107,7 @@ enum ZenithGPTSupport {
         var body: [String: Any] = [
             "model": model,
             "messages": [["role": "system", "content": instructions], ["role": "user", "content": content]],
-            "max_completion_tokens": isReasoning(model) ? 4000 : 600,
+            "max_completion_tokens": isReasoning(model) ? (long ? 9000 : 4000) : (long ? 2400 : 600),
         ]
         if isReasoning(model) { body["reasoning_effort"] = "low" }
         if json { body["response_format"] = ["type": "json_object"] }

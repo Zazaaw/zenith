@@ -62,6 +62,8 @@ enum ZenithGPTTests {
             suite.expect(ZenithGPTSupport.isReasoning("gpt-6-luna") && ZenithGPTSupport.isReasoning("gpt-6.1-terra"), "GPT-6")
             let luna = object(ZenithGPTSupport.body(model: "gpt-6-luna", instructions: "i", text: "t", json: true))
             suite.expect(luna["reasoning_effort"] as? String == "low" && luna["max_completion_tokens"] as? Int == 4000, "room to think")
+            let meeting = object(ZenithGPTSupport.body(model: "gpt-6-luna", instructions: "i", text: "t", json: true, long: true))
+            suite.expect(meeting["max_completion_tokens"] as? Int == 9000, "more room for a whole meeting")
         }
         suite.run("gpt: the framing grid") {
             func jpeg(width: Int, height: Int) -> Data? {

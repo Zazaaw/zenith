@@ -3,7 +3,7 @@
 
 import Foundation
 
-// Zenith fork: questions Pocket Camera puts to GPT through the Mac. The
+// Zenith fork: questions Pocket puts to GPT through the Mac. The
 // phone sends a small JPEG and what it wants; the Mac holds the OpenAI key,
 // asks, and answers with plain fields. Nothing is asked unless the person
 // taps: no frame leaves the phone on its own.
@@ -15,6 +15,8 @@ public struct PocketAsk: Codable, Hashable, Sendable {
         case shot
         /// A shot in the gallery: a name for the file and a line about it.
         case caption
+        /// What was said in a meeting, as `text`, without a picture: its notes.
+        case meeting
     }
 
     public var kind: Kind
@@ -24,9 +26,11 @@ public struct PocketAsk: Codable, Hashable, Sendable {
     /// `.shot`: the viewfinder's shape (width / height); the JPEG is exactly what it shows.
     /// The answer's box is the view's shape already, so the Mac needn't read it.
     public var aspect: Double?
+    /// `.meeting`: the words, each line with its second.
+    public var text: String?
 
-    public init(kind: Kind, jpeg: Data, looks: [String] = [], aspect: Double? = nil) {
-        self.kind = kind; self.jpeg = jpeg; self.looks = looks; self.aspect = aspect
+    public init(kind: Kind, jpeg: Data = Data(), looks: [String] = [], aspect: Double? = nil, text: String? = nil) {
+        self.kind = kind; self.jpeg = jpeg; self.looks = looks; self.aspect = aspect; self.text = text
     }
 
     /// The picture stays under this: it rides inside a sealed relay message.
@@ -54,16 +58,20 @@ public struct PocketAnswer: Codable, Hashable, Sendable {
     public var title: String?
     /// `.caption`: one sentence about the photo.
     public var caption: String?
+    /// `.meeting`: what it came down to.
+    public var meeting: PocketMeetingNotes?
 
     public init(tip: String? = nil, subject: String? = nil, line: String? = nil, crop: PocketBox? = nil,
-                look: String? = nil, exposure: Double? = nil, title: String? = nil, caption: String? = nil) {
+                look: String? = nil, exposure: Double? = nil, title: String? = nil, caption: String? = nil,
+                meeting: PocketMeetingNotes? = nil) {
         self.tip = tip; self.subject = subject; self.line = line; self.crop = crop
         self.look = look; self.exposure = exposure; self.title = title; self.caption = caption
+        self.meeting = meeting
     }
 
     public var isEmpty: Bool {
         tip == nil && subject == nil && line == nil && crop == nil && look == nil && exposure == nil
-            && title == nil && caption == nil
+            && title == nil && caption == nil && meeting == nil
     }
 }
 
@@ -109,12 +117,14 @@ public enum PocketAskFormat {
             no hashtags, no emoji.
             Write both in \(language).
             """
+        case .meeting: return PocketMeetingFormat.instructions(language: language)
         }
     }
 
     /// Reads GPT's reply. Accepts the JSON object alone or wrapped in prose
     /// or a code fence; a look that isn't one of `looks` is dropped.
     public static func parse(_ reply: String, kind: PocketAsk.Kind, looks: [String]) -> PocketAnswer? {
+        if kind == .meeting { return PocketMeetingFormat.parse(reply).map { PocketAnswer(meeting: $0) } }
         guard let start = reply.firstIndex(of: "{"), let end = reply.lastIndex(of: "}"), start < end,
               let data = String(reply[start...end]).data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
@@ -141,6 +151,7 @@ public enum PocketAskFormat {
         case .caption:
             answer.title = text("title", limit: 80).map(fileName).flatMap { $0.isEmpty ? nil : $0 }
             answer.caption = text("caption", limit: 200)
+        case .meeting: break
         }
         return answer.isEmpty ? nil : answer
     }

@@ -81,26 +81,26 @@ enum ZenithGPT {
     // MARK: Asking
 
     /// One question: instructions, text, and pictures. A key that can't use
-    /// the model is asked again with the next one.
+    /// the model is asked again with the next one. `long`: a whole meeting to read.
     static func ask(instructions: String, text: String, jpegs: [Data] = [], detail: String = "low",
-                    json: Bool = false, done: @escaping Done) {
-        ask(order, instructions: instructions, text: text, jpegs: jpegs, detail: detail, json: json, done: done)
+                    json: Bool = false, long: Bool = false, done: @escaping Done) {
+        ask(order, instructions: instructions, text: text, jpegs: jpegs, detail: detail, json: json, long: long, done: done)
     }
 
     private static func ask(_ models: [String], instructions: String, text: String, jpegs: [Data], detail: String,
-                            json: Bool, done: @escaping Done) {
+                            json: Bool, long: Bool, done: @escaping Done) {
         guard let key else { done(.failure(Failure(line: ZenithGPTSupport.noKey))); return }
-        var request = URLRequest(url: ZenithGPTSupport.completions, timeoutInterval: ZenithGPTSupport.timeout)
+        var request = URLRequest(url: ZenithGPTSupport.completions, timeoutInterval: long ? ZenithGPTSupport.longTimeout : ZenithGPTSupport.timeout)
         request.httpMethod = "POST"
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = ZenithGPTSupport.body(model: models[0], instructions: instructions, text: text,
-                                                 jpegs: jpegs, detail: detail, json: json)
+                                                 jpegs: jpegs, detail: detail, json: json, long: long)
         send(request) { result in
             if case .failure(let failure) = result, let status = failure.status, [403, 404].contains(status), models.count > 1 {
                 refused.insert(models[0])
                 ask(Array(models.dropFirst()), instructions: instructions, text: text, jpegs: jpegs, detail: detail,
-                    json: json, done: done)
+                    json: json, long: long, done: done)
                 return
             }
             done(result.flatMap { data in
