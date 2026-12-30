@@ -193,18 +193,23 @@ public enum PocketMeterReader {
 
     /// Moves digits about until they stand out the most: the display lies a little behind the print.
     private static func settle(_ image: Gray, _ view: View, _ row: Row, _ which: Range<Int>, around start: Point = Point(0, 0), reach: Double, step: Double) -> (shift: Point, sure: Double)? {
-        var best: (shift: Point, sure: Double)?
+        var tried: [(shift: Point, sure: Double, ink: Double)] = []
         let steps = Int((reach / step).rounded())
         for i in -steps...steps {
             for j in -steps...steps {
                 let shift = Point(start.x + Double(i) * step, start.y + Double(j) * step)
-                var sum = 0.0
-                for index in which { sum += darkness(image, view, row, index, shift: shift).map { digit($0).1 } ?? -1 }
-                let sure = sum / Double(which.count)
-                if sure > best?.sure ?? -.infinity { best = (shift, sure) }
+                var sum = 0.0, ink = 0.0
+                for index in which {
+                    guard let bars = darkness(image, view, row, index, shift: shift) else { sum -= 1; continue }
+                    sum += digit(bars).1; ink += bars.reduce(0) { $0 + max($1, 0) }
+                }
+                tried.append((shift, sum / Double(which.count), ink))
             }
         }
-        return best
+        // A little off, a 3 stands out as clearly as a 1 made of its right side:
+        // among the places about as sure, the one that leaves the least ink out.
+        guard let most = tried.map(\.sure).max() else { return nil }
+        return tried.filter { $0.sure >= most - abs(most) * 0.15 }.max { $0.ink < $1.ink }.map { ($0.shift, $0.sure) }
     }
 
     /// The least a digit's bars must stand out for it to count.
