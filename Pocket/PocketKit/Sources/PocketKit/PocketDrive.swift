@@ -85,12 +85,59 @@ public struct PocketDriveLink: Codable, Hashable, Sendable, Identifiable {
     public var made: Int64
     public var until: Int64?
     public var shut: Int
+    /// 1 when people are asked to pick and to mark what feels off.
+    public var review: Int?
+    /// How many they may pick; 0 or nothing for as many as they like.
+    public var most: Int?
+    /// How many people answered, and how many of those are new. Only the list of links says.
+    public var answers: Int?
+    public var fresh: Int?
 
-    public init(id: String, title: String, root: String, folder: Int = 1, view: Look = .grid, made: Int64, until: Int64?, shut: Int = 0) {
+    public init(id: String, title: String, root: String, folder: Int = 1, view: Look = .grid, made: Int64, until: Int64?, shut: Int = 0,
+                review: Int? = nil, most: Int? = nil, answers: Int? = nil, fresh: Int? = nil) {
         self.id = id; self.title = title; self.root = root; self.folder = folder; self.view = view; self.made = made; self.until = until; self.shut = shut
+        self.review = review; self.most = most; self.answers = answers; self.fresh = fresh
     }
+    public var asks: Bool { review == 1 }
     public var closes: Date? { until.map { Date(timeIntervalSince1970: Double($0) / 1000) } }
     public func isOpen(now: Date) -> Bool { shut == 0 && (closes.map { $0 > now } ?? true) }
+}
+
+/// What one person sent back: the ones they picked, and spots that feel off.
+public struct PocketDriveAnswer: Codable, Hashable, Sendable, Identifiable {
+    public struct Pick: Codable, Hashable, Sendable {
+        /// The file, and its name when they answered.
+        public var f: String, n: String
+        public init(f: String, n: String) { self.f = f; self.n = n }
+    }
+    public struct Note: Codable, Hashable, Sendable {
+        /// Where on the picture, in percent from the top left.
+        public var f: String, n: String, x: Double, y: Double, t: String
+        public init(f: String, n: String, x: Double, y: Double, t: String) { self.f = f; self.n = n; self.x = x; self.y = y; self.t = t }
+    }
+    /// One picture with everything marked on it.
+    public struct Marked: Hashable, Sendable, Identifiable {
+        public var id: String, name: String, notes: [Note]
+    }
+    public var id: String
+    public var by: String
+    public var at: Int64
+    public var seen: Int
+    public var picks: [Pick]
+    public var notes: [Note]
+    public init(id: String, by: String, at: Int64, seen: Int = 0, picks: [Pick], notes: [Note]) {
+        self.id = id; self.by = by; self.at = at; self.seen = seen; self.picks = picks; self.notes = notes
+    }
+    public var sent: Date { Date(timeIntervalSince1970: Double(at) / 1000) }
+    /// Picture by picture, in the order they were marked.
+    public var marked: [Marked] {
+        var all: [Marked] = []
+        for note in notes {
+            if let index = all.firstIndex(where: { $0.id == note.f }) { all[index].notes.append(note) }
+            else { all.append(.init(id: note.f, name: PocketDrivePresentation.title(.init(id: note.f, name: note.n, kind: "")), notes: [note])) }
+        }
+        return all
+    }
 }
 
 /// How long a link stays open.
@@ -115,8 +162,11 @@ public struct PocketDriveChange: Sendable {
     public var view: PocketDriveLink.Look?
     public var life: PocketDriveLife?
     public var shut: Bool?
-    public init(root: String? = nil, title: String? = nil, view: PocketDriveLink.Look? = nil, life: PocketDriveLife? = nil, shut: Bool? = nil) {
-        self.root = root; self.title = title; self.view = view; self.life = life; self.shut = shut
+    public var review: Bool?
+    public var most: Int?
+    public init(root: String? = nil, title: String? = nil, view: PocketDriveLink.Look? = nil, life: PocketDriveLife? = nil, shut: Bool? = nil,
+                review: Bool? = nil, most: Int? = nil) {
+        self.root = root; self.title = title; self.view = view; self.life = life; self.shut = shut; self.review = review; self.most = most
     }
     public func body(now: Date, calendar: Calendar = .current) -> Data? {
         var all: [String: Any] = [:]
@@ -124,6 +174,8 @@ public struct PocketDriveChange: Sendable {
         if let title { all["title"] = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)) }
         if let view { all["view"] = view.rawValue }
         if let shut { all["shut"] = shut }
+        if let review { all["review"] = review }
+        if let most { all["most"] = min(20, max(0, most)) }
         if let life { all["until"] = life.closes(from: now, calendar: calendar).map { Int64($0.timeIntervalSince1970 * 1000) as Any } ?? NSNull() }
         return try? JSONSerialization.data(withJSONObject: all, options: .sortedKeys)
     }
@@ -237,8 +289,24 @@ public enum PocketDrivePresentation {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: end)).day ?? 0
         return days == 1 ? "Closes tomorrow" : "Closes in \(days) days"
     }
-    public static func caption(linked: Bool, open: Int?) -> String {
+    /// The row of a link: answers first, since that's what one looks for.
+    public static func row(_ link: PocketDriveLink, now: Date, calendar: Calendar = .current) -> String {
+        let end = line(link, now: now, calendar: calendar)
+        guard link.asks || (link.answers ?? 0) > 0 else { return end }
+        let all = link.answers ?? 0, new = link.fresh ?? 0
+        let said = new > 0 ? "\(new) new answer\(new == 1 ? "" : "s")" : all == 0 ? "No answer yet" : "\(all) answer\(all == 1 ? "" : "s")"
+        return said + ". " + end
+    }
+    /// "Dita picked 2 of 3."
+    public static func said(_ answer: PocketDriveAnswer, most: Int?) -> String {
+        let who = answer.by.isEmpty ? "Someone" : answer.by, count = answer.picks.count
+        guard count > 0 else { return who + " left \(answer.notes.count) note\(answer.notes.count == 1 ? "" : "s")." }
+        if let most, most > 1 { return who + " picked \(count) of \(max(most, count))." }
+        return who + (count == 1 ? " picked one." : " picked \(count).")
+    }
+    public static func caption(linked: Bool, open: Int?, fresh: Int = 0) -> String {
         guard linked else { return "connect it once" }
+        if fresh > 0 { return fresh == 1 ? "1 new answer" : "\(fresh) new answers" }
         guard let open else { return "all of Google Drive" }
         return open == 0 ? "nothing shared" : open == 1 ? "1 link open" : "\(open) links open"
     }

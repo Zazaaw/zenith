@@ -59,6 +59,37 @@ import Testing
         #expect(line("2026-12-31T12:00:00Z") == "Closes tomorrow" && line("2027-01-06T10:00:00Z") == "Closes in 7 days")
     }
 
+    @Test func aLinkThatAsksSaysWhoAnswered() {
+        let now = at("2026-12-30T10:00:00Z")
+        func row(_ review: Int?, _ answers: Int?, _ fresh: Int?) -> String {
+            PocketDrivePresentation.row(.init(id: "x", title: "T", root: "r", made: 0, until: nil, review: review, answers: answers, fresh: fresh), now: now, calendar: utc)
+        }
+        #expect(row(nil, nil, nil) == "Open, no end date" && row(0, 0, 0) == "Open, no end date")
+        #expect(row(1, 0, 0) == "No answer yet. Open, no end date" && row(1, 3, 0) == "3 answers. Open, no end date")
+        #expect(row(1, 3, 1) == "1 new answer. Open, no end date" && row(0, 2, 2) == "2 new answers. Open, no end date")
+        #expect(PocketDrivePresentation.caption(linked: true, open: 2, fresh: 1) == "1 new answer" && PocketDrivePresentation.caption(linked: true, open: 2, fresh: 0) == "2 links open")
+    }
+
+    @Test func readsAnAnswerPictureByPicture() throws {
+        let json = #"{"id":"a","by":"Dita","at":1798624800000,"seen":0,"picks":[{"f":"1","n":"One.png"},{"f":"2","n":"Two.png"}],"notes":[{"f":"3","n":"Three.png","x":10,"y":20.5,"t":"Bigger"},{"f":"1","n":"One.png","x":1,"y":2,"t":"Yes"},{"f":"3","n":"Three.png","x":90,"y":80,"t":"Softer"}]}"#
+        var answer = try JSONDecoder().decode(PocketDriveAnswer.self, from: Data(json.utf8))
+        #expect(answer.marked.map(\.name) == ["Three", "One"] && answer.marked[0].notes.map(\.t) == ["Bigger", "Softer"])
+        #expect(PocketDrivePresentation.said(answer, most: 3) == "Dita picked 2 of 3." && PocketDrivePresentation.said(answer, most: 0) == "Dita picked 2.")
+        // The limit was lowered after they answered.
+        #expect(PocketDrivePresentation.said(answer, most: 1) == "Dita picked 2.")
+        answer.picks.removeLast(); answer.by = ""
+        #expect(PocketDrivePresentation.said(answer, most: 1) == "Someone picked one.")
+        answer.picks = []
+        #expect(PocketDrivePresentation.said(answer, most: 3) == "Someone left 3 notes.")
+    }
+
+    @Test func oldAndNewLinksBothRead() throws {
+        let old = #"{"id":"x","title":"T","root":"r","folder":1,"view":"grid","made":1,"until":null,"shut":0}"#
+        let new = #"{"id":"x","title":"T","root":"r","folder":1,"view":"grid","made":1,"until":null,"shut":0,"review":1,"most":3,"answers":2,"fresh":1}"#
+        let first = try JSONDecoder().decode(PocketDriveLink.self, from: Data(old.utf8)), second = try JSONDecoder().decode(PocketDriveLink.self, from: Data(new.utf8))
+        #expect(!first.asks && first.fresh == nil && second.asks && second.most == 3 && second.fresh == 1)
+    }
+
     @Test func countsRoomAsGoogleDoes() {
         let giga: Int64 = 1_073_741_824, sentence = PocketDrivePresentation.sentence(.init(limit: 5 * 1024 * giga, used: 423 * giga))
         #expect(sentence.value == "4.6 TB free" && sentence.rest == "423 GB of your Google Drive is in use." && sentence.tone == .plain)
