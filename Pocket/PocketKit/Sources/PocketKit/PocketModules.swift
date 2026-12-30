@@ -27,6 +27,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case power
     /// Motor: the motorbike's kilometres, oil, fuel, tyres and plate.
     case motor
+    /// Places: reminders that speak when you reach or leave somewhere.
+    case places
     public var id: String { rawValue }
 
     /// A name kept by an earlier build: E-money is in the Wallet now.
