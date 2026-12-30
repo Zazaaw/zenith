@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Satu Visual
+
+import Foundation
+import Testing
+@testable import PocketKit
+
+@Suite struct PocketDriveTests {
+    private let secret = String(repeating: "aB3_", count: 10)
+    private var utc: Calendar { var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "UTC")!; return calendar }
+    private func at(_ text: String) -> Date { try! Date(text, strategy: .iso8601) }
+
+    @Test func readsOnlyItsOwnCode() {
+        #expect(PocketDriveKey(code: "zenith-files://connect?host=files.example.dev&key=\(secret)")?.host == "files.example.dev")
+        for code in ["https://connect?host=files.example.dev&key=\(secret)", "zenith-files://other?host=files.example.dev&key=\(secret)",
+                     "zenith-files://connect?host=files.example.dev&key=short", "zenith-files://connect?host=localhost&key=\(secret)",
+                     "zenith-files://connect?host=a@files.example.dev&key=\(secret)", "zenith-files://connect?host=files.example.dev/x&key=\(secret)",
+                     "zenith-files://connect?key=\(secret)", ""] { #expect(PocketDriveKey(code: code) == nil, "\(code)") }
+    }
+
+    @Test func asksOverHTTPSWithTheKeyInAHeader() throws {
+        let key = try #require(PocketDriveKey(code: "zenith-files://connect?host=files.example.dev&key=\(secret)"))
+        let request = try #require(key.request("GET", "drive", query: ["q": "a & b"]))
+        #expect(request.url?.absoluteString == "https://files.example.dev/desk/drive?q=a%20%26%20b")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + secret)
+        #expect(request.url?.absoluteString.contains(secret) == false)
+    }
+
+    @Test func readsWhatTheServerSends() throws {
+        let folder = try JSONDecoder().decode(PocketDriveFolder.self, from: Data(#"{"id":"r","name":"My Drive","up":null,"files":[{"id":"a","name":"Cover.final.jpg","folder":false,"kind":"JPG","size":2400000,"look":true,"at":"2026-12-30T02:44:41.123Z"},{"id":"b","name":"Logos v1.2 final","folder":true,"kind":"FOLDER","size":0,"look":false,"at":null}]}"#.utf8))
+        #expect(folder.files[0].changed != nil && folder.files[1].changed == nil)
+        #expect(PocketDrivePresentation.title(folder.files[0]) == "Cover.final" && PocketDrivePresentation.title(folder.files[1]) == "Logos v1.2 final")
+        #expect(PocketDrivePresentation.meta(folder.files[0]) == "JPG, 2.4 MB" && PocketDrivePresentation.meta(folder.files[1]) == "Folder")
+        let link = try JSONDecoder().decode(PocketDriveLink.self, from: Data(#"{"id":"x","title":"T","root":"r","folder":1,"view":"stack","made":1,"until":null,"shut":0,"url":"u"}"#.utf8))
+        #expect(link.view == .stack && link.isOpen(now: .now))
+    }
+
+    @Test func changesSayOnlyWhatChanged() throws {
+        let now = Date(timeIntervalSince1970: 1000)
+        func text(_ change: PocketDriveChange) throws -> String { String(decoding: try #require(change.body(now: now, calendar: utc)), as: UTF8.self) }
+        #expect(try text(.init(life: .always)) == #"{"until":null}"#)
+        #expect(try text(.init(life: .days(7))) == #"{"until":605800000}"#)
+        #expect(try text(.init(shut: true)) == #"{"shut":true}"#)
+        #expect(try text(.init(root: "r", title: " ID cards \n", view: .list)) == #"{"root":"r","title":"ID cards","view":"list"}"#)
+    }
+
+    @Test func aPickedDayCountsToItsEnd() {
+        let end = PocketDriveLife.date(at("2027-01-06T09:00:00Z")).closes(from: .now, calendar: utc)
+        #expect(end == at("2027-01-06T23:59:59Z"))
+    }
+
+    @Test func saysWhenALinkCloses() {
+        let now = at("2026-12-30T10:00:00Z")
+        func line(_ end: String?, shut: Int = 0) -> String {
+            PocketDrivePresentation.line(.init(id: "x", title: "T", root: "r", made: 0, until: end.map { Int64(at($0).timeIntervalSince1970 * 1000) }, shut: shut), now: now, calendar: utc)
+        }
+        #expect(line(nil) == "Open, no end date" && line(nil, shut: 1) == "Closed" && line("2026-12-30T09:00:00Z") == "Closed by itself")
+        #expect(line("2026-12-30T10:20:00Z") == "Closes within the hour" && line("2026-12-30T11:30:00Z") == "Closes in 1 hour")
+        #expect(line("2026-12-31T12:00:00Z") == "Closes tomorrow" && line("2027-01-06T10:00:00Z") == "Closes in 7 days")
+    }
+
+    @Test func countsRoomAsGoogleDoes() {
+        let giga: Int64 = 1_073_741_824, sentence = PocketDrivePresentation.sentence(.init(limit: 5 * 1024 * giga, used: 423 * giga))
+        #expect(sentence.value == "4.6 TB free" && sentence.rest == "423 GB of your Google Drive is in use." && sentence.tone == .plain)
+        #expect(PocketDrivePresentation.sentence(.init(limit: 15 * giga, used: 15 * giga - giga / 2)).tone == .attention)
+        #expect(PocketDrivePresentation.size(0) == "" && PocketDrivePresentation.size(400) == "1 KB" && PocketDrivePresentation.size(126_000_000) == "126 MB")
+        #expect(PocketDrivePresentation.caption(linked: true, open: 1) == "1 link open")
+    }
+}

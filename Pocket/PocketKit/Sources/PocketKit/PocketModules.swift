@@ -19,6 +19,8 @@ public enum PocketModuleID: String, Codable, CaseIterable, Hashable, Sendable, I
     case wallet
     /// Renew: how long the apps signed for 7 days have left, and doing it now.
     case renew
+    /// Drive: all of Google Drive, and links that open just one folder of it.
+    case drive
     public var id: String { rawValue }
 
     /// A name kept by an earlier build: E-money is in the Wallet now.
