@@ -58,13 +58,15 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Pocket shows where you are while you pin a place on the map. It stays on this iPhone.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Pocket listens while you dictate a reply to Claude Code or text for your Mac.</string>
+	<string>Pocket listens while you dictate a reply to Claude Code or text for your Mac, and records a meeting when you ask it to. Recordings stay on this iPhone.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Pocket counts the steps that stop your alarm.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Pocket Camera keeps a copy of each shot in your photo library.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Pocket puts your tasks from a meeting in Reminders when you ask it to.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Pocket turns what you dictate into text, for a reply to Claude Code or for your Mac.</string>
+	<string>Pocket turns what you dictate into text, for a reply to Claude Code or for your Mac, and writes down what's said in a meeting you record.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>PocketKeychainGroup</key>
@@ -78,6 +80,7 @@
 	<array>
 		<string>fetch</string>
 		<string>bluetooth-peripheral</string>
+		<string>audio</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>

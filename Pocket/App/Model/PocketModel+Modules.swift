@@ -107,6 +107,8 @@ extension PocketModel {
             return PocketPlacesPresentation.caption(PlacesStore.shared.places)
         case .alarm:
             return PocketAlarmPresentation.caption(AlarmStore.shared.alarm, now: Date())
+        case .meetings:
+            return PocketMeetingsPresentation.caption(MeetingStore.shared.meetings)
         }
     }
 }
@@ -138,6 +140,7 @@ extension PocketModuleID {
         case .motor: "Motor"
         case .places: "Places"
         case .alarm: "Alarm"
+        case .meetings: "Meetings"
         }
     }
 
@@ -157,6 +160,7 @@ extension PocketModuleID {
         case .motor: "moped.fill"
         case .places: "mappin.and.ellipse"
         case .alarm: "alarm.fill"
+        case .meetings: "waveform"
         }
     }
 
@@ -176,6 +180,7 @@ extension PocketModuleID {
         case .motor: K.red
         case .places: K.emerald
         case .alarm: K.amber
+        case .meetings: K.ember
         }
     }
 }

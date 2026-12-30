@@ -44,6 +44,8 @@ enum PocketShots {
 
     /// Asks Alarm's page to ring, or its ring page for a step, by name (nil: close).
     static let alarm = Notification.Name("PocketShotsAlarm")
+    /// Asks Meetings for a step, by name (nil: back to the page).
+    static let meetings = Notification.Name("PocketShotsMeetings")
 
     private static var started = false
 
@@ -124,7 +126,7 @@ enum PocketShots {
             (.home, "home"), (.claude, "claude"), (.mac, "mac"), (.shelf, "shelf"),
             (.module(.remote), "remote"), (.module(.devices), "devices"), (.module(.throwing), "throw"),
             (.module(.deck), "deck"), (.module(.wallet), "wallet"), (.module(.renew), "renew"), (.module(.drive), "drive"),
-            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"), (.module(.alarm), "alarm"),
+            (.module(.projects), "projects"), (.module(.power), "power"), (.module(.motor), "motor"), (.module(.places), "places"), (.module(.alarm), "alarm"), (.module(.meetings), "meetings"),
         ]
         for (tab, name) in tabs where only == nil || only == name {
             model.tab = tab
@@ -220,6 +222,19 @@ enum PocketShots {
                 await snapPage("places-\(theme)")
                 for name in ["note", "add", "pin"] { ask(name); await wait(2); snap("places-\(theme)-" + name); ask(nil); await wait(1) }
                 ask("none"); await wait(2); snap("places-\(theme)-none"); ask("full")
+            }
+            UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
+        }
+        if only == nil || only == "meetings" {
+            func ask(_ name: String?) { NotificationCenter.default.post(name: meetings, object: name) }
+            for theme in ["light", "dark"] {
+                UserDefaults.standard.set(theme, forKey: ThemeChoice.key)
+                model.tab = .module(.meetings)
+                await wait(2.4)
+                await snapPage("meetings-\(theme)")
+                ask("ask"); await wait(1.2); snap("meetings-\(theme)-ask"); ask("record"); await wait(1.4); ask("said"); await wait(0.8); snap("meetings-\(theme)-said")
+                ask("result"); await wait(1.4); await snapPage("meetings-\(theme)-result"); ask("play"); await wait(1.2); snap("meetings-\(theme)-play")
+                ask(nil); await wait(1)
             }
             UserDefaults.standard.removeObject(forKey: ThemeChoice.key)
         }

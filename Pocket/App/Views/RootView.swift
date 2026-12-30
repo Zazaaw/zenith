@@ -171,7 +171,7 @@ struct RootView: View {
     /// These pages bring their own scrolling and bar.
     private static func scrollsItself(_ tab: PocketModel.Tab) -> Bool {
         guard case .module(let module) = tab else { return false }
-        return [.projects, .power, .motor, .places, .alarm].contains(module)
+        return [.projects, .power, .motor, .places, .alarm, .meetings].contains(module)
     }
 
     @ViewBuilder
@@ -192,6 +192,7 @@ struct RootView: View {
         case .module(.motor): MotorView(now: now)
         case .module(.places): PlacesView()
         case .module(.alarm): AlarmView(now: now)
+        case .module(.meetings): MeetingsView(now: now)
         // Files opens as a sheet (`PocketModel.open`); never a page.
         case .module(.files), .module(.camera), .shelf: ShelfView(now: now)
         }

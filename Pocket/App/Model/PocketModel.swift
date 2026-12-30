@@ -241,6 +241,7 @@ final class PocketModel {
         case .motor: open(PocketModuleID.motor)
         case .places: open(PocketModuleID.places)
         case .alarm: open(PocketModuleID.alarm)
+        case .meetings: open(PocketModuleID.meetings)
         }
     }
 

@@ -167,6 +167,26 @@ enum PocketDemo {
         return places
     }
 
+    /// Invented meetings. Nobody in them is real.
+    static func meetings(now: Date) -> [PocketMeeting] {
+        let said: [(Double, String)] = [(4, "Oke, kita mulai dari halaman depan website dulu ya."), (11, "Menurutku fotonya kebesaran, tombol daftarnya jadi nggak kelihatan."),
+                                        (19, "Setuju. Fotonya dikecilin, tombolnya naik ke atas."), (27, "Formulirnya gimana? Banyak yang berhenti di tengah."), (34, "Kita potong jadi tiga pertanyaan aja."),
+                                        (41, "Bisa selesai kapan?"), (45, "Halaman depan Rabu, formulirnya Jumat."), (52, "Sip, Senin kita lihat bareng.")]
+        func day(_ away: Int) -> String { (Calendar.current.date(byAdding: .day, value: away, to: now) ?? now).formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()) }
+        var last = PocketMeeting(id: "demo-1", began: now.addingTimeInterval(-3600), seconds: 58, name: "Website revision",
+                                 levels: (0..<58).map { Float(0.1 + abs(sin(Double($0) * 0.29) * cos(Double($0) * 0.11)) * 0.9) }, lines: said.map { .init(at: $0.0, text: $0.1) })
+        last.notes = PocketMeetingNotes(title: "Website revision", bold: "Smaller photo, shorter form.", rest: "Ready to look at on Monday.",
+                                        points: [.init(text: "The photo hides the sign up button", at: 11), .init(text: "People stop halfway through the form", at: 27)],
+                                        decisions: [.init(text: "A smaller photo, and the button moves up", at: 19), .init(text: "The form gets three questions", at: 34)],
+                                        tasks: [.init(id: "t1", text: "Fix the home page", at: 45, day: day(2), who: "Faiz", mine: true), .init(id: "t2", text: "Shorten the form", at: 45, day: day(4), who: "Faiz", mine: true),
+                                                .init(id: "t3", text: "Look at it together", at: 52, day: day(5), who: "everyone")])
+        var weekly = PocketMeeting(id: "demo-2", began: now.addingTimeInterval(-2 * 86_400), seconds: 32 * 60, name: "Weekly catch up")
+        weekly.notes = PocketMeetingNotes(bold: "The launch moves a week.", tasks: [.init(id: "t4", text: "Tell the printer", at: 40, who: "Rina")])
+        var photos = PocketMeeting(id: "demo-3", began: now.addingTimeInterval(-8 * 86_400), seconds: 18 * 60, name: "Photos for the profile page")
+        photos.notes = PocketMeetingNotes(bold: "Everyone picks one.", tasks: [.init(id: "t5", text: "Send the photos", at: 12, mine: true, done: true)])
+        return [last, weekly, photos]
+    }
+
     static func alarm(now: Date) -> PocketAlarm {
         var alarm = PocketAlarm()
         alarm.on = true
@@ -587,6 +607,8 @@ enum PocketDemo {
                                             look: ask.looks.dropFirst().first, exposure: -1.0 / 3))
             case .caption:
                 return .answer(PocketAnswer(title: "Morning light by the window", caption: "Soft light through the glass and a quiet start to the day."))
+            case .meeting:
+                return .answer(PocketAnswer(meeting: meetings(now: Date())[0].notes))
             }
         case .download, .deliver, .cancel:
             return .failed("Not in the demo.")
